@@ -2,8 +2,8 @@
 import { useSyncExternalStore } from "react";
 import { api } from "./lib";
 
-/** What the desktop app adds to the page. Undefined in a browser. */
-export type Desktop = { chooseFolder(): Promise<string | null>; pathOf(file: File): string };
+/** What the desktop app adds to the page. Undefined in a browser. `remote` means the library is on another computer. */
+export type Desktop = { chooseFolder(): Promise<string | null>; pathOf(file: File): string; remote: boolean; retry(): Promise<void> };
 declare global { interface Window { bookhound?: Desktop } }
 
 export const KINDS = [".pdf", ".epub", ".txt", ".md", ".html", ".htm", ".eml"];
@@ -33,7 +33,8 @@ export async function addDropped(data: DataTransfer) {
   const files: Item[] = [];
   try {
     for (const { entry, file } of dropped) {
-      const path = file && window.bookhound?.pathOf(file);
+      // A folder on this computer cannot be watched by a library that runs elsewhere, so its files are copied instead.
+      const path = file && !window.bookhound?.remote && window.bookhound?.pathOf(file);
       // The desktop app can watch the folder where it is. A browser can only copy its files.
       if (entry?.isDirectory && path) await api("/folders", { body: { path } });
       else if (entry) files.push(...(await walk(entry)));

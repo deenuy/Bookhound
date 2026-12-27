@@ -17,6 +17,15 @@ export function useApi<T>(path: string | null) {
   return { data, error, reload: load, setData };
 }
 
+/** Where the library is kept, as the server names it, such as "the Mac mini". Until the server answers, it says "this computer". */
+export function useHost() {
+  const [host, setHost] = useState("this computer");
+  useEffect(() => {
+    fetch("/api/ready", { cache: "no-store" }).then((r) => r.json()).then((d) => { if (d.host) setHost(d.host); }).catch(() => {});
+  }, []);
+  return host;
+}
+
 export const Problem = ({ text }: { text: string }) => (text ? <p className="problem" role="alert">{text}</p> : null);
 
 export const Type = ({ of }: { of: string }) => <span className={`type ${of}`}>{TYPE_NAMES[of]}</span>;

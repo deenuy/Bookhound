@@ -19,6 +19,9 @@ export type Recent = { kind: "ask" | "search"; id: string; text: string; at: str
 export const CHANGED = "bh:changed", SIGNED_OUT = "bh:signed-out";
 export const changed = () => dispatchEvent(new Event(CHANGED));
 
+/** True in the desktop app when it only shows a library that runs on another computer, such as a Mac mini. */
+export const remote = () => typeof window !== "undefined" && !!window.bookhound?.remote;
+
 export function searchHref(p: { q?: string; ask?: string; run?: string; mode?: string; type?: string; nb?: number | null }) {
   const s = new URLSearchParams();
   for (const [k, v] of Object.entries(p)) if (v) s.set(k, String(v));

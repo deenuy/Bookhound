@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Bookhound</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; font: 15px/1.5 system-ui; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; }
+  p { margin: 0; opacity: .7; max-width: 60ch; text-align: center; }
+  button { font: inherit; padding: 6px 16px; }
+</style>
+<h1>Can&rsquo;t reach <span id="host">your library</span></h1>
+<p>Check that the computer that keeps your library is awake and connected to Tailscale. Bookhound keeps trying, and opens the library again as soon as it answers.</p>
+<button id="again">Try again</button>
+<script>
+  const host = new URLSearchParams(location.search).get("host");
+  if (host) document.getElementById("host").textContent = host;
+  document.getElementById("again").onclick = () => window.bookhound?.retry();
+</script>
+</html>

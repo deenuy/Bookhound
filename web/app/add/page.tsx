@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { KINDS, upload, useUpload } from "@/adding";
 import { useProgress } from "@/components/Drop";
-import { Problem, Type, useApi } from "@/components/ui";
-import { api } from "@/lib";
+import { Problem, Type, useApi, useHost } from "@/components/ui";
+import { api, remote } from "@/lib";
 
 const DOING: Record<string, string> = { added: "Reading the first pages of", identified: "Reading", extracted: "Indexing" };
 const FOLDER: Record<string, string> = { waiting: "Waiting to be scanned", scanning: "Scanning", watching: "Watching for new files", missing: "Not found. The drive may be disconnected" };
@@ -18,7 +18,8 @@ export default function Add() {
   const [problem, setProblem] = useState("");
   const act = (path: string, body: unknown = {}) => api(path, { method: "POST", body }).then(() => { setProblem(""); reload(); }, (e) => setProblem(e.message));
   async function choose() {
-    if (!window.bookhound) return setBrowsing((b) => !b);
+    // The native picker only sees this computer. A library on another computer is chosen with the browser below.
+    if (!window.bookhound || window.bookhound.remote) return setBrowsing((b) => !b);
     const path = await window.bookhound.chooseFolder();
     if (path) await act("/folders", { path });
   }
@@ -108,6 +109,7 @@ type Status = { ready: boolean; server: boolean; can_download: boolean; offline:
 
 /** Shown until every model is there. After that there is nothing to say about models. */
 function Models() {
+  const host = useHost();
   const { data, error, reload } = useApi<Status>("/models");
   const [step, setStep] = useState<{ model?: string; done?: number; total?: number } | null>(null);
   const [problem, setProblem] = useState("");
@@ -138,10 +140,10 @@ function Models() {
     <section className="models">
       <h2>Models</h2>
       {!data.server ? <>
-        <p>Bookhound runs its AI on this computer with Ollama, which is not running. Install it, open it once, and this page will continue by itself.</p>
-        <a className="button main" href="https://ollama.com/download" target="_blank" rel="noreferrer">Get Ollama</a>
+        <p>Bookhound runs its AI on {host} with Ollama, which is not running there. {remote() ? "Start Ollama on that computer" : "Install it and open it once"}, and this page will continue by itself.</p>
+        {!remote() && <a className="button main" href="https://ollama.com/download" target="_blank" rel="noreferrer">Get Ollama</a>}
       </> : <>
-        <p>These run on this computer. Your documents are not sent anywhere.</p>
+        <p>These run on {host}. Your documents are not sent anywhere.</p>
         <ul>{data.models.map((m) => <li key={m.name}><span>{m.name}</span><span className="quiet">{m.use}</span><span>{m.installed ? "Installed" : step?.model === m.name && step.total ? `${Math.round((step.done! / step.total) * 100)}%` : "Missing"}</span></li>)}</ul>
         {data.can_download && <button className="main" disabled={!!step} onClick={download}>{step ? "Downloading" : "Download models"}</button>}
       </>}

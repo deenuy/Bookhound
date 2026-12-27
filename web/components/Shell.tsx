@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, CHANGED, changed, recentHref, SIGNED_OUT, type Notebook, type Recent } from "@/lib";
 import { readPref, savePref, type Theme } from "@/prefs";
+import { Connection } from "./Connection";
 import { DropAnywhere, Working } from "./Drop";
 import { Icon, Logo, type IconName } from "./Icon";
 import { NotebookDialog } from "./Notebooks";
@@ -22,6 +23,7 @@ export function Shell({ children }: { children: ReactNode }) {
   if (!me) return error ? <main className="signin"><Logo size={56} /><Problem text={error} /><button onClick={reload}>Try again</button></main> : null;
   return (
     <Account.Provider value={{ me, reload: again, stamp }}>
+      <Connection />
       {me.signed_in ? <><Suspense><Sidebar /></Suspense><main>{children}</main><DropAnywhere /></> : <SignIn />}
     </Account.Provider>
   );

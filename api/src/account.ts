@@ -61,12 +61,14 @@ export async function account(app: FastifyInstance) {
     return { user: req.user, owner: req.owner, name: a?.name || req.fullName || req.user, photo: !!a?.photo, password: !!a?.password, signed_in: !a?.password || a.session };
   });
 
-  // For the desktop app: is everything running, and is there work that a sleeping computer would interrupt?
+  // For the desktop app and the page's connection line: is everything running, and where is the library kept?
+  // HOST_LABEL names the computer ("the Mac mini"). It is empty on a computer that is not a server.
+  const host = process.env.HOST_LABEL ?? "";
   app.get("/ready", async (req, reply) => {
     const res = await fetch(`${AI_URL}/ingestion`, { headers: { "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "" } }).catch(() => null);
-    if (!res?.ok) return reply.code(503).send({ ok: false });
+    if (!res?.ok) return reply.code(503).send({ ok: false, host });
     const p = (await res.json()) as { waiting: number; paused: boolean; worker: string; active: unknown[] };
-    return { ok: true, busy: p.waiting > 0 && !p.paused && p.worker !== "stopped" && p.active.length > 0 };
+    return { ok: true, host, busy: p.waiting > 0 && !p.paused && p.worker !== "stopped" && p.active.length > 0 };
   });
 
   app.post<{ Body: { password?: string } }>("/signin", async (req, reply) => {

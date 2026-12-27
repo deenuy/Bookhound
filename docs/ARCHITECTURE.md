@@ -136,6 +136,8 @@ Electron starts Postgres, the Python service, the worker, the API and the web ap
 - A random key is created at every start. Electron adds it to requests from its own window, and the API and Python refuse requests without it.
 - The window is sandboxed and cannot leave the app. Web links open in the normal browser.
 - A service that stops is started again. One that stops five times in a minute is reported.
+- **Remote mode.** With `BOOKHOUND_SERVER` or a `server.json` in the app's data folder (`{"url": "https://..."}`), the app starts no services. It waits for the server, shows "Connecting to" its name, then loads the server's web address. If the server goes away, a page offers "Try again" and keeps trying. Only https is accepted, or `127.0.0.1`. The folder picker is the server's own browser, and a dropped folder is copied, not watched.
+- The page names the server through `HOST_LABEL` in the server's environment, such as "the Mac mini", and shows "Connected to" in a small line while the server answers.
 - If the app itself crashes, the Python processes end by themselves, and the next start stops a leftover Postgres before opening the data.
 - Closing the window on a Mac leaves the app running, so files keep being added. Quitting stops everything, Postgres last.
 
