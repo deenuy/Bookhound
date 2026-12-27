@@ -1,0 +1,49 @@
+"""Postgres access. Plain SQL on purpose: the retrieval queries are the interesting part of this system."""
+from functools import lru_cache
+from pathlib import Path
+
+from pgvector.psycopg import register_vector
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from .config import EMBED_DIMS, settings
+
+HERE = Path(__file__).resolve()
+SCHEMA = next(p for p in (HERE.with_name("schema.sql"), HERE.parents[2] / "db" / "schema.sql") if p.exists())  # installed, then repository
+
+
+@lru_cache
+def pool() -> ConnectionPool:
+    return ConnectionPool(settings().database_url, min_size=1, max_size=8, open=True,
+                          kwargs={"row_factory": dict_row}, configure=register_vector)
+
+
+def rows(sql: str, params=None) -> list[dict]:
+    with pool().connection() as c:
+        cur = c.execute(sql, params)
+        return cur.fetchall() if cur.description else []
+
+
+def one(sql: str, params=None) -> dict | None:
+    r = rows(sql, params)
+    return r[0] if r else None
+
+
+def migrate() -> None:
+    import psycopg
+    with psycopg.connect(settings().database_url) as c:
+        c.execute("SELECT pg_advisory_xact_lock(7331)")  # the server and the worker start together
+        c.execute(SCHEMA.read_text())
+
+
+def check_embedding_profile(replace: bool = False) -> None:
+    """Refuse to run when the configured embedding model differs from the one that built the index."""
+    s = settings()
+    if replace:
+        rows("DELETE FROM embedding_profile")
+    rows("INSERT INTO embedding_profile (model, dims) VALUES (%s, %s) ON CONFLICT DO NOTHING", (s.embed_name, EMBED_DIMS))
+    p = one("SELECT model, dims FROM embedding_profile")
+    if (p["model"], p["dims"]) != (s.embed_name, EMBED_DIMS):
+        raise RuntimeError(
+            f"The index was built with {p['model']} at {p['dims']} dimensions but the configuration says "
+            f"{s.embed_name} at {EMBED_DIMS}. Run `bookhound regenerate-embeddings` or restore the old setting.")

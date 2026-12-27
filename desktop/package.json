@@ -1,0 +1,22 @@
+{
+  "name": "bookhound-desktop",
+  "productName": "Bookhound",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Agentic search over your own library of PDFs and EPUBs",
+  "author": "Deenu Gengiti",
+  "main": "src/main.js",
+  "scripts": {
+    "runtime": "bash scripts/build-runtime.sh",
+    "start": "electron .",
+    "pack": "electron-builder --mac dir -c.mac.identity=-",
+    "dist": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2"
+  }
+}

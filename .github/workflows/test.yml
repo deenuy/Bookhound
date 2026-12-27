@@ -1,0 +1,24 @@
+name: test
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: bookhound, POSTGRES_PASSWORD: bookhound, POSTGRES_DB: bookhound }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: uv sync --extra dev && uv run pytest
+        working-directory: ai
+      - run: python3 .claude/hooks/test_guard.py && node infra/release.mjs check
+      - run: npm ci && npm run build && npm run typecheck

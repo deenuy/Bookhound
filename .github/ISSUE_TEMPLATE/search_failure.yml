@@ -1,0 +1,25 @@
+name: Search or answer that failed
+description: A document was not found, or an answer was wrong
+labels: [search quality, needs triage]
+body:
+  - type: markdown
+    attributes:
+      value: These reports are as useful as code. Issues are public, so change names and wording if the documents are private.
+  - type: textarea
+    id: query
+    attributes: { label: What you searched for or asked }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: What should have come back, description: Describe the document and the passage. A description is enough }
+    validations: { required: true }
+  - type: textarea
+    id: actual
+    attributes: { label: What came back instead }
+    validations: { required: true }
+  - type: textarea
+    id: diagnosis
+    attributes: { label: What the diagnosis said, description: "Choose \"Expected a document that is not here?\" on the search page. It names the stage that lost it" }
+  - type: input
+    id: setup
+    attributes: { label: Models and library size, placeholder: "qwen3.5:9b, qwen3-embedding:0.6b, 600 documents" }

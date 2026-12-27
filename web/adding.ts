@@ -1,0 +1,67 @@
+// Uploads and drops, shared by the Add page and the drop area that covers every page.
+import { useSyncExternalStore } from "react";
+import { api } from "./lib";
+
+/** What the desktop app adds to the page. Undefined in a browser. */
+export type Desktop = { chooseFolder(): Promise<string | null>; pathOf(file: File): string };
+declare global { interface Window { bookhound?: Desktop } }
+
+export const KINDS = [".pdf", ".epub", ".txt", ".md", ".html", ".htm", ".eml"];
+type Upload = { total: number; done: number; name: string; skipped: number; error: string };
+let state: Upload | null = null;
+const listeners = new Set<() => void>();
+const set = (s: Upload | null) => { state = s; listeners.forEach((f) => f()); };
+export const useUpload = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => state, () => null);
+
+type Item = { file: File; name: string };
+
+/** Everything inside a dropped folder, with its path kept so subfolders become collections. */
+async function walk(entry: FileSystemEntry, prefix = ""): Promise<Item[]> {
+  if (entry.name.startsWith(".")) return [];
+  if (entry.isFile) return [{ file: await new Promise<File>((ok, no) => (entry as FileSystemFileEntry).file(ok, no)), name: prefix + entry.name }];
+  const reader = (entry as FileSystemDirectoryEntry).createReader(), out: Item[] = [];
+  for (;;) { // readEntries returns at most a hundred at a time
+    const batch = await new Promise<FileSystemEntry[]>((ok, no) => reader.readEntries(ok, no));
+    if (!batch.length) return out;
+    for (const e of batch) out.push(...(await walk(e, `${prefix}${entry.name}/`)));
+  }
+}
+
+export async function addDropped(data: DataTransfer) {
+  // Entries are only readable during the event, so collect them before the first await.
+  const dropped = [...data.items].filter((i) => i.kind === "file").map((i) => ({ entry: i.webkitGetAsEntry(), file: i.getAsFile() }));
+  const files: Item[] = [];
+  try {
+    for (const { entry, file } of dropped) {
+      const path = file && window.bookhound?.pathOf(file);
+      // The desktop app can watch the folder where it is. A browser can only copy its files.
+      if (entry?.isDirectory && path) await api("/folders", { body: { path } });
+      else if (entry) files.push(...(await walk(entry)));
+      else if (file) files.push({ file, name: file.name });
+    }
+  } catch (e) {
+    return set({ total: 0, done: 0, name: "", skipped: 0, error: (e as Error).message });
+  }
+  if (files.length) await upload(files);
+}
+
+export async function upload(items: Item[]) {
+  const wanted = items.filter((i) => KINDS.some((k) => i.name.toLowerCase().endsWith(k)));
+  let s: Upload = { total: wanted.length, done: 0, name: "", skipped: items.length - wanted.length, error: "" };
+  set(s);
+  const failed: string[] = [];
+  for (const { file, name } of wanted) {
+    set((s = { ...s, name: file.name }));
+    try {
+      const res = await fetch(`/api/uploads?name=${encodeURIComponent(name)}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: file });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "The upload stopped");
+    } catch (e) {
+      failed.push(`${file.name}. ${(e as Error).message}`);
+    }
+    set((s = { ...s, done: s.done + 1 }));
+    // Start processing early on, instead of after the last of ten thousand files.
+    if (s.done % 50 === 0) api("/uploads/done", { method: "POST", body: {} }).catch(() => {});
+  }
+  if (wanted.length > failed.length) await api("/uploads/done", { method: "POST", body: {} }).catch((e) => failed.push(e.message));
+  set({ ...s, name: "", error: failed.length ? `${failed.length} could not be added. ${failed.slice(0, 3).join(" ")}` : "" });
+}

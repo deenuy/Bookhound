@@ -1,0 +1,28 @@
+name: Bug
+description: Something is broken
+labels: [bug, needs triage]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Leave out document titles, paths and passages you would not want strangers to read. Report security and privacy problems on the Security tab instead.
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: What you did, what you expected and what you saw instead }
+    validations: { required: true }
+  - type: dropdown
+    id: form
+    attributes: { label: How you run it, options: [make start or make demo, Mac app, Mac mini server, Something else] }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, description: From the Account page, or the commit, placeholder: "0.3" }
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes: { label: Computer, placeholder: "macOS version, chip and memory" }
+  - type: input
+    id: models
+    attributes: { label: Models, description: The chat and embedding models, or offline }
+  - type: textarea
+    id: logs
+    attributes: { label: Logs, description: "From .dev/logs, or Help and then Show logs in the Mac app. Remove anything private", render: text }

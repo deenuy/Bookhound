@@ -1,0 +1,160 @@
+"""The only file that talks to models. Everything else asks for text, JSON or vectors."""
+import base64
+import json
+import re
+from collections.abc import Iterator
+from functools import lru_cache
+
+import httpx
+import numpy as np
+from openai import OpenAI
+from pydantic import BaseModel
+
+from ..config import EMBED_DIMS, settings
+from ..tracing import model_call
+from . import offline
+
+# Qwen3 embeddings are instruction aware on the query side only.
+QUERY_INSTRUCTION = "Instruct: Given a question, retrieve passages from technical books and papers that answer it\nQuery: "
+
+
+def is_offline() -> bool:
+    return settings().model_provider == "offline"
+
+
+@lru_cache
+def _client(base_url: str) -> OpenAI:
+    return OpenAI(base_url=base_url, api_key=settings().model_api_key, timeout=300, max_retries=2)
+
+
+def embed(texts: list[str], query: bool = False) -> np.ndarray:
+    """Returns L2-normalised float32 vectors of shape (n, EMBED_DIMS)."""
+    s = settings()
+    with model_call("embed_query" if query else "embed", s.embed_name, "embedding") as usage:
+        if is_offline():
+            vecs = offline.embed(texts)
+        else:
+            inputs = [QUERY_INSTRUCTION + t for t in texts] if query else texts
+            r = _client(s.embed_base_url).embeddings.create(model=s.embed_model, input=inputs, encoding_format="float")
+            vecs = np.array([d.embedding for d in r.data], dtype=np.float32)
+            usage["in"] = r.usage.prompt_tokens if r.usage else 0
+    if vecs.shape != (len(texts), EMBED_DIMS):
+        raise RuntimeError(f"Expected {(len(texts), EMBED_DIMS)} from {s.embed_name}, got {vecs.shape}")
+    return vecs / np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-9)
+
+
+def _ollama() -> str | None:
+    """The base address when the endpoint is Ollama, which can list and download models."""
+    base = settings().model_base_url.removesuffix("/").removesuffix("/v1")
+    try:
+        return base if httpx.get(base + "/api/version", timeout=2).status_code == 200 else None
+    except httpx.HTTPError:
+        return None
+
+
+def needed() -> dict[str, str]:
+    """Model name to what it is for. One model can serve several purposes."""
+    s, out = settings(), {}
+    for name, use in ((s.embed_model, "search by meaning"), (s.chat_model, "answers"), (s.vision_model if s.vision_mode != "off" else "", "recognising documents"),
+                      (s.decision_model, "quick checks")):
+        if name:
+            out[name] = f"{out[name]} and {use}" if name in out else use
+    return out
+
+
+def status() -> dict:
+    """What is installed and whether documents can be processed. Checked before every document, so it has to be cheap."""
+    if is_offline():
+        return {"ready": True, "server": True, "can_download": False, "offline": True, "models": []}
+    base = _ollama()
+    if not base:
+        try:  # another OpenAI-compatible endpoint: it only has to answer
+            up = httpx.get(settings().model_base_url.removesuffix("/") + "/models", timeout=5, headers={"Authorization": f"Bearer {settings().model_api_key}"}).status_code == 200
+        except httpx.HTTPError:
+            up = False
+        return {"ready": up, "server": up, "can_download": False, "offline": False, "models": [{"name": n, "use": u, "installed": up} for n, u in needed().items()]}
+    try:
+        have = {m["name"] for m in httpx.get(base + "/api/tags", timeout=5).json()["models"]}
+    except (httpx.HTTPError, KeyError, ValueError):
+        have = set()
+    items = [{"name": n, "use": u, "installed": n in have or n + ":latest" in have} for n, u in needed().items()]
+    return {"ready": all(i["installed"] or i["name"] == settings().decision_model for i in items), "server": True, "can_download": True, "offline": False, "models": items}
+
+
+def download() -> Iterator[dict]:
+    """Downloads whatever is missing through Ollama and reports progress. Stopping and starting again resumes."""
+    base = _ollama()
+    if not base:
+        yield {"error": "Ollama is not running"}
+        return
+    for name in [m["name"] for m in status()["models"] if not m["installed"]]:
+        with httpx.stream("POST", base + "/api/pull", json={"model": name}, timeout=httpx.Timeout(30, read=300)) as r:
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                e = json.loads(line)
+                if "error" in e:
+                    yield {"model": name, "error": e["error"]}
+                    return
+                yield {"model": name, "done": e.get("completed", 0), "total": e.get("total", 0)}
+        yield {"model": name, "installed": True}
+
+
+def _options() -> dict:
+    effort = settings().reasoning_effort
+    return {"temperature": 0.1, **({"reasoning_effort": effort} if effort else {})}
+
+
+def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str, images: list[bytes] = ()) -> T:
+    """Structured output validated by Pydantic, with one repair attempt that shows the model its own error."""
+    s = settings()
+    model = s.vision_model if images else s.chat_model
+    content: list | str = user
+    if images:
+        content = [{"type": "text", "text": user}] + [
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(i).decode()}} for i in images]
+    messages = [{"role": "system", "content": system + "\nReply with JSON that matches this schema:\n" + json.dumps(schema.model_json_schema())},
+                {"role": "user", "content": content}]
+    fmt = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}
+    for attempt in (1, 2):
+        with model_call(purpose, model, input=user) as usage:
+            r = _client(s.model_base_url).chat.completions.create(model=model, messages=messages, response_format=fmt, **_options())
+            text = usage["output"] = r.choices[0].message.content or ""
+            if r.usage:
+                usage["in"], usage["out"] = r.usage.prompt_tokens, r.usage.completion_tokens
+        try:
+            return schema.model_validate_json(re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip())
+        except ValueError as e:
+            if attempt == 2:
+                raise
+            messages += [{"role": "assistant", "content": text}, {"role": "user", "content": f"That was not valid: {e}. Reply with corrected JSON only."}]
+    raise AssertionError("unreachable")
+
+
+def stream_text(purpose: str, system: str, user: str) -> Iterator[str]:
+    s = settings()
+    with model_call(purpose, s.chat_model, input=user) as usage:
+        parts = []
+        for ev in _client(s.model_base_url).chat.completions.create(
+                model=s.chat_model, stream=True, stream_options={"include_usage": True},
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **_options()):
+            if ev.usage:
+                usage["in"], usage["out"] = ev.usage.prompt_tokens, ev.usage.completion_tokens
+            if ev.choices and (t := ev.choices[0].delta.content):
+                parts.append(t)
+                yield t
+        usage["output"] = "".join(parts)
+
+
+@lru_cache
+def _cross_encoder():
+    from sentence_transformers import CrossEncoder
+    return CrossEncoder(settings().rerank_model, max_length=1024)
+
+
+def rerank(query: str, passages: list[str]) -> list[float] | None:
+    """Cross-encoder scores, or None when no reranker is configured."""
+    if not settings().rerank_model or not passages:
+        return None
+    with model_call("rerank", settings().rerank_model, "retriever"):
+        return [float(x) for x in _cross_encoder().predict([(query, p) for p in passages], batch_size=16)]

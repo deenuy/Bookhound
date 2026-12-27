@@ -1,0 +1,21 @@
+{
+  "name": "bookhound",
+  "version": "0.3.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "dev:ai": "cd ai && uv run uvicorn bookhound.server:app --port 8000 --reload",
+    "dev:api": "npm run dev -w api",
+    "dev:web": "npm run dev -w web",
+    "typecheck": "npm run typecheck -w api && npm run typecheck -w web",
+    "build": "npm run build -w web"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/deenuy/Bookhound/discussions
+    about: Ask for help, or talk about an idea before it is a request.
+  - name: Security or privacy problem
+    url: https://github.com/deenuy/Bookhound/security/advisories/new
+    about: Report it privately. Please do not open a public issue.

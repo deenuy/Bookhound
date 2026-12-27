@@ -1,0 +1,24 @@
+appId: com.deenugengiti.bookhound
+productName: Bookhound
+copyright: Copyright 2026 Deenu Gengiti and contributors
+files: [src/**, package.json]
+extraResources:
+  - { from: runtime, to: runtime, filter: ["**/*"] }
+  - { from: .., to: ., filter: [LICENSE, NOTICE] }
+mac:
+  category: public.app-category.productivity
+  target: [{ target: dmg }, { target: zip }]
+  icon: build/icon.png
+  minimumSystemVersion: "14.0"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.plist
+  entitlementsInherit: build/entitlements.plist
+  extendInfo:
+    NSDocumentsFolderUsageDescription: Bookhound reads the documents you add so that you can search them.
+    NSDownloadsFolderUsageDescription: Bookhound reads the documents you add so that you can search them.
+    NSDesktopFolderUsageDescription: Bookhound reads the documents you add so that you can search them.
+    NSRemovableVolumesUsageDescription: Bookhound reads the documents you add so that you can search them.
+linux: { target: dir, category: Office, icon: build/icon.png }
+npmRebuild: false
+publish: null

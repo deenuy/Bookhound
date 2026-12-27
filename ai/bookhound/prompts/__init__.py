@@ -1,0 +1,55 @@
+"""The instructions given to the language model, one folder for each step and one file for each version.
+
+A file holds exactly what the model reads. `{tools}` is a value filled in by the caller, and a literal brace is written twice.
+Git keeps the history. A second file is for the time when two versions are compared, or when going back must be one line.
+"""
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+# The version in use. Change a line only after `bookhound eval answers` says the new one is better.
+CURRENT = {
+    "plan": "v1",          # split the question and choose tools
+    "reflect": "v1",       # is anything missing
+    "write": "v1",         # the answer, with citations
+    "verify": "v1",        # does each passage support its claim
+    "identify": "v1",      # what a file is, from its first pages
+    "draft_golden": "v1",  # questions for a person to review
+}
+
+
+def _template(name: str) -> str:
+    return (HERE / name / f"{CURRENT[name]}.md").read_text(encoding="utf-8").removesuffix("\n")
+
+
+def get(name: str, **values: str) -> str:
+    """The current text with its values filled in. A value is never read as a template, whatever it contains."""
+    return _template(name).format(**values)
+
+
+def label(name: str) -> str:
+    """Version and fingerprint, such as `v1 3f2a9c1b`. The fingerprint shows when a file was edited without a new version."""
+    return f"{CURRENT[name]} {sha256(_template(name).encode()).hexdigest()[:8]}"
+
+
+@contextmanager
+def trying(choices: dict[str, str]) -> Iterator[None]:
+    """Uses other versions for the length of one eval. It changes the whole process, so the running app never calls it."""
+    for name, version in choices.items():
+        if name not in CURRENT or not re.fullmatch(r"\w+", version) or not (HERE / name / f"{version}.md").is_file():
+            there = ", ".join(sorted(f"{p.parent.name}={p.stem}" for p in HERE.glob("*/*.md")))
+            raise ValueError(f"There is no prompt {name}={version}. There are {there}")
+    before = CURRENT.copy()
+    CURRENT.update(choices)
+    try:
+        yield
+    finally:
+        CURRENT.update(before)
+
+
+for _name in CURRENT:  # a missing file stops the start, and is not discovered halfway through a question
+    _template(_name)

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# One-time setup on the Mac mini. Safe to run again.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
+[ -f .env ] || { cp .env.example .env; echo "Created .env. Set DATA_DIR and ALLOWED_USERS in it, then run this again."; exit 0; }
+
+brew install postgresql@17 pgvector uv ollama
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)' 2>/dev/null || brew install node
+brew services start postgresql@17
+PG="$(brew --prefix postgresql@17)/bin"
+until "$PG/pg_isready" -q; do sleep 1; done
+# Superuser is only needed once, to create the vector extension.
+"$PG/psql" -d postgres -tc "SELECT 1 FROM pg_roles WHERE rolname='bookhound'" | grep -q 1 || "$PG/psql" -d postgres -c "CREATE ROLE bookhound LOGIN PASSWORD 'bookhound'"
+"$PG/psql" -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bookhound'" | grep -q 1 || "$PG/createdb" -O bookhound bookhound
+"$PG/psql" -d bookhound -c "CREATE EXTENSION IF NOT EXISTS vector"
+
+(cd ai && uv sync --extra dev)
+npm install
+npm run build
+infra/services.sh
+
+until curl -sf http://127.0.0.1:11434/api/version >/dev/null; do sleep 1; done
+set -a; . ./.env; set +a
+for m in "$CHAT_MODEL" "$VISION_MODEL" "$EMBED_MODEL" "${DECISION_MODEL:-}"; do [ -z "$m" ] || ollama pull "$m"; done
+echo "Ready. Open the app, choose Add, and point it at your folders."

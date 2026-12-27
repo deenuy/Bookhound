@@ -1,0 +1,21 @@
+{"question": "What is vocabulary mismatch in search?", "document": "Practical Retrieval Systems", "page": 4, "answerable": true, "reviewed": true}
+{"question": "What do k1 and b control in BM25?", "document": "Practical Retrieval Systems", "page": 5, "answerable": true, "reviewed": true}
+{"question": "Why is vector search poor at exact product codes?", "document": "Practical Retrieval Systems", "page": 6, "answerable": true, "reviewed": true}
+{"question": "Why does reciprocal rank fusion use ranks instead of scores?", "document": "Practical Retrieval Systems", "page": 7, "answerable": true, "reviewed": true}
+{"question": "How many candidates should a cross-encoder rerank?", "document": "Practical Retrieval Systems", "page": 8, "answerable": true, "reviewed": true}
+{"question": "What is interleaving and why use it over an A/B test?", "document": "Practical Retrieval Systems", "page": 9, "answerable": true, "reviewed": true}
+{"question": "What does a rising zero result rate point to?", "document": "Practical Retrieval Systems", "page": 9, "answerable": true, "reviewed": true}
+{"question": "What kinds of memory does an agent have?", "document": "Agents in Production", "page": 5, "answerable": true, "reviewed": true}
+{"question": "How do you decide which agent component to improve next?", "document": "Agents in Production", "page": 6, "answerable": true, "reviewed": true}
+{"question": "How should an agent defend against indirect prompt injection?", "document": "Agents in Production", "page": 7, "answerable": true, "reviewed": true}
+{"question": "What text is added to a passage before embedding it?", "document": "Contextual Headers Improve Passage Retrieval in Long Documents", "page": 3, "answerable": true, "reviewed": true}
+{"question": "Why does collaborative filtering fail with one user?", "document": "Recommendations for a Single Reader", "page": 2, "answerable": true, "reviewed": true}
+{"question": "Why can filtering after a nearest neighbour scan return too few results?", "document": "Filtered Vector Search Under Permissions", "page": 2, "answerable": true, "reviewed": true}
+{"question": "How do several workers take jobs from Postgres without blocking?", "document": "Postgres is a good enough job queue", "page": 1, "answerable": true, "reviewed": true}
+{"question": "Why should model servers run outside containers on a Mac?", "document": "What unified memory changes for local models", "page": 1, "answerable": true, "reviewed": true}
+{"question": "Do people trust search results more when they see why they matched?", "document": "State of Enterprise Search", "page": 1, "answerable": true, "reviewed": true}
+{"question": "What goes wrong when chunks are too large?", "document": "Notes on chunk size", "page": 1, "answerable": true, "reviewed": true}
+{"question": "What was the closing price of gold yesterday?", "document": null, "page": null, "answerable": false, "reviewed": true}
+{"question": "Which stairway did the Harbour Street claimant fall on?", "document": null, "page": null, "answerable": false, "reviewed": true}
+{"question": "How do I prune an apple tree in winter?", "document": null, "page": null, "answerable": false, "reviewed": true}
+{"question": "Why read an agent trace from the first step?", "document": "A Field Guide to Agent Failures", "page": 1, "answerable": true, "reviewed": true}

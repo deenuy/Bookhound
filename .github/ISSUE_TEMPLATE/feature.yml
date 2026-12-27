@@ -1,0 +1,17 @@
+name: Feature request
+description: Something Bookhound should do
+labels: [enhancement, needs triage]
+body:
+  - type: markdown
+    attributes:
+      value: Please look at ROADMAP.md and docs/DECISIONS.md first. If a decision there stands in the way, say what has changed since.
+  - type: textarea
+    id: problem
+    attributes: { label: The problem, description: What you are trying to do and what gets in the way }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What you would like, description: If you have a solution in mind }
+  - type: textarea
+    id: measure
+    attributes: { label: How we would know it works, description: "For search or answers, which questions should improve" }

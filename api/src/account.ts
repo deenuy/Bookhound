@@ -1,0 +1,117 @@
+// The account: name, picture and an optional password.
+// Identity still comes from Tailscale or the desktop app. The password keeps other people who use the same computer or device out.
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { AI_URL } from "./ai.ts";
+import { rows } from "./db.ts";
+
+const COOKIE = "bh_session", DAYS = 30, TRIES = 5, PAUSE = 30_000;
+// The only things that answer before sign-in: what the sign-in page itself needs.
+const OPEN = new Set(["GET /api/me", "GET /api/ready", "GET /api/account/photo", "POST /api/signin", "POST /api/signout"]);
+
+const derive = promisify(scrypt) as (password: string, salt: string, length: number) => Promise<Buffer>;
+const digest = (token: string) => createHash("sha256").update(token).digest("hex");
+const cookie = (req: FastifyRequest) => /(?:^|;\s*)bh_session=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1];
+
+const matches = async (password: string, stored: string) => {
+  const [salt, hash] = stored.split(":");
+  return timingSafeEqual(await derive(password, salt, 32), Buffer.from(hash, "hex"));
+};
+
+const state = async (req: FastifyRequest) => {
+  const token = cookie(req);
+  const [a] = await rows(`SELECT name, photo IS NOT NULL AS photo, password,
+      EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = a.user_id AND s.token = $2 AND s.created_at > now() - make_interval(days => ${DAYS})) AS session
+    FROM accounts a WHERE user_id = $1`, [req.user, token ? digest(token) : ""]);
+  return a as { name: string; photo: boolean; password: string | null; session: boolean } | undefined;
+};
+
+export async function signedIn(req: FastifyRequest): Promise<boolean> {
+  if (OPEN.has(`${req.method} ${req.routeOptions.url}`)) return true;
+  const a = await state(req);
+  return !a?.password || a.session;
+}
+
+const setCookie = (req: FastifyRequest, reply: FastifyReply, token: string) => {
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  reply.header("set-cookie", `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${token ? DAYS * 86400 : 0}${secure}`);
+};
+const startSession = async (req: FastifyRequest, reply: FastifyReply) => {
+  const token = randomBytes(32).toString("base64url");
+  await rows(`DELETE FROM sessions WHERE created_at < now() - make_interval(days => ${DAYS})`);
+  await rows(`INSERT INTO sessions (token, user_id) VALUES ($1, $2)`, [digest(token), req.user]);
+  setCookie(req, reply, token);
+};
+
+export async function account(app: FastifyInstance) {
+  const wrong = new Map<string, { n: number; at: number }>();
+  /** Throws unless the password is right. Five wrong ones in a row mean a half-minute wait. */
+  const check = async (req: FastifyRequest, password: unknown, stored: string) => {
+    const w = wrong.get(req.user) ?? { n: 0, at: 0 };
+    if (w.n >= TRIES && Date.now() - w.at < PAUSE) throw Object.assign(new Error("Too many tries. Wait half a minute, then try again."), { statusCode: 429 });
+    wrong.set(req.user, { n: w.n + 1, at: Date.now() }); // counted before the slow check, so tries can not be run side by side
+    if (typeof password !== "string" || password.length > 200 || !(await matches(password, stored)))
+      throw Object.assign(new Error("That password is not right."), { statusCode: 403 });
+    wrong.delete(req.user);
+  };
+
+  app.get("/me", async (req) => {
+    const a = await state(req);
+    return { user: req.user, owner: req.owner, name: a?.name || req.fullName || req.user, photo: !!a?.photo, password: !!a?.password, signed_in: !a?.password || a.session };
+  });
+
+  // For the desktop app: is everything running, and is there work that a sleeping computer would interrupt?
+  app.get("/ready", async (req, reply) => {
+    const res = await fetch(`${AI_URL}/ingestion`, { headers: { "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "" } }).catch(() => null);
+    if (!res?.ok) return reply.code(503).send({ ok: false });
+    const p = (await res.json()) as { waiting: number; paused: boolean; worker: string; active: unknown[] };
+    return { ok: true, busy: p.waiting > 0 && !p.paused && p.worker !== "stopped" && p.active.length > 0 };
+  });
+
+  app.post<{ Body: { password?: string } }>("/signin", async (req, reply) => {
+    const a = await state(req);
+    if (a?.password) { await check(req, req.body?.password, a.password); await startSession(req, reply); }
+    return { ok: true };
+  });
+
+  app.post("/signout", async (req, reply) => {
+    await rows(`DELETE FROM sessions WHERE token = $1`, [digest(cookie(req) ?? "")]);
+    setCookie(req, reply, "");
+    return { ok: true };
+  });
+
+  app.patch<{ Body: { name?: string } }>("/account", async (req, reply) => {
+    const name = String(req.body?.name ?? "").trim().slice(0, 80);
+    if (!name) return reply.code(400).send({ error: "Enter a name." });
+    await rows(`INSERT INTO accounts (user_id, name) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET name = $2`, [req.user, name]);
+    return { ok: true };
+  });
+
+  // The page shrinks the picture to 256 pixels before it sends it.
+  app.put<{ Body: { jpeg?: string } }>("/account/photo", { bodyLimit: 400_000 }, async (req, reply) => {
+    const photo = Buffer.from(String(req.body?.jpeg ?? ""), "base64");
+    if (photo.length < 4 || photo.readUInt16BE(0) !== 0xffd8) return reply.code(400).send({ error: "That picture could not be read." });
+    await rows(`INSERT INTO accounts (user_id, photo) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET photo = $2`, [req.user, photo]);
+    return { ok: true };
+  });
+  app.delete("/account/photo", async (req) => { await rows(`UPDATE accounts SET photo = NULL WHERE user_id = $1`, [req.user]); return { ok: true }; });
+  app.get("/account/photo", async (req, reply) => {
+    const [a] = await rows(`SELECT photo FROM accounts WHERE user_id = $1 AND photo IS NOT NULL`, [req.user]);
+    if (!a) return reply.code(404).send({ error: "No picture" });
+    return reply.header("cache-control", "private, no-cache").type("image/jpeg").send(a.photo);
+  });
+
+  // An empty new password removes it. Either way every other device has to sign in again.
+  app.post<{ Body: { current?: string; password?: string } }>("/account/password", async (req, reply) => {
+    const a = await state(req), next = req.body?.password ?? "";
+    if (a?.password) await check(req, req.body?.current, a.password);
+    if (typeof next !== "string" || next.length > 200 || (next && next.length < 8)) return reply.code(400).send({ error: "Use at least 8 characters." });
+    const salt = randomBytes(16).toString("hex");
+    const stored = next ? `${salt}:${(await derive(next, salt, 32)).toString("hex")}` : null;
+    await rows(`INSERT INTO accounts (user_id, password) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET password = $2`, [req.user, stored]);
+    await rows(`DELETE FROM sessions WHERE user_id = $1`, [req.user]);
+    if (stored) await startSession(req, reply); else setCookie(req, reply, "");
+    return { ok: true };
+  });
+}

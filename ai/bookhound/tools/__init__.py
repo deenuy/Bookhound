@@ -1,0 +1,31 @@
+"""The agent's tools. All of them read, none of them write, and every one runs inside the caller's scope.
+
+That is the main defence against instructions hidden in a document: the worst a hijacked plan can do is another search.
+
+To add a tool, write its file and list it in TOOLS. The planner's prompt and the names it may use follow from that list.
+"""
+from typing import Literal
+
+from ..retrieval.search import Scope
+from ..tracing import span
+from . import get_outline, read_pages, recall_answers, search_library, search_passages
+from .base import Call, Tool
+
+# In the order the planner reads them.
+TOOLS: dict[str, Tool] = {m.TOOL.name: m.TOOL for m in (search_passages, search_library, read_pages, recall_answers, get_outline)}
+
+
+# A call that can only name a tool from the list above.
+class ToolCall(Call):
+    tool: Literal[tuple(TOOLS)]
+
+
+def run(call: ToolCall, scope: Scope) -> tuple[list[dict], str]:
+    """Returns (evidence passages, note for the planner). A failing tool returns a note, not an exception."""
+    with span(call.tool, "tool", input=call.model_dump(exclude_none=True)) as s:
+        try:
+            evidence, note = TOOLS[call.tool].run(call, scope)
+        except Exception as e:
+            evidence, note = [], f"failed: {e}"
+        s.update(output={"note": note, "passages": len(evidence)})
+        return evidence, note

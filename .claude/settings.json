@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"" }]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git status*)", "Bash(git log*)", "Bash(git diff*)",
+      "Bash(make check*)", "Bash(make test*)", "Bash(make standards*)", "Bash(make status*)",
+      "Bash(npm run typecheck*)"
+    ],
+    "deny": [
+      "Bash(rm -rf *)", "Bash(git reset --hard*)", "Bash(git push --force *)", "Bash(git push -f*)",
+      "Bash(dropdb *)", "Bash(tailscale funnel*)"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+[project]
+name = "bookhound-ai"
+version = "0.3.0"
+license = "Apache-2.0"
+description = "Ingestion, search, agent, recommender and evals for Bookhound"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115", "uvicorn>=0.32", "pydantic-settings>=2.6",
+  "psycopg[binary,pool]>=3.2", "pgvector>=0.3.6", "numpy>=2.0",
+  "pypdfium2>=5.0", "pillow>=11.0", "beautifulsoup4>=4.12", "nh3>=0.2.18",
+  "ocrmac>=1.0; sys_platform == 'darwin'",
+  "openai>=2.0", "httpx>=0.27", "langgraph>=1.0", "langfuse>=5.0", "typer>=0.15",
+]
+[project.optional-dependencies]
+ocr = ["docling>=2.100"]                 # scanned and layout-heavy files
+rerank = ["sentence-transformers>=5.0"]  # local cross-encoder
+dev = ["pytest>=8.0", "reportlab>=4.2"]
+[project.scripts]
+bookhound = "bookhound.cli:app"
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+[tool.hatch.build.targets.wheel]
+packages = ["bookhound"]
+[tool.hatch.build.targets.wheel.force-include]
+"../db/schema.sql" = "bookhound/schema.sql"
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::bs4.XMLParsedAsHTMLWarning"]

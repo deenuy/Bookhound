@@ -1,0 +1,15 @@
+node_modules
+.next
+.venv
+__pycache__
+*.egg-info
+.env
+library-sample
+.pytest_cache
+*.tsbuildinfo
+next-env.d.ts
+web/public/pdfjs
+.DS_Store
+.dev
+.idea
+.jbeval

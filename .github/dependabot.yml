@@ -1,0 +1,7 @@
+# One grouped pull request a month for each part, so updates do not bury other work.
+version: 2
+updates:
+  - { package-ecosystem: npm, directory: /, schedule: { interval: monthly }, groups: { node: { patterns: ["*"] } }, labels: [dependencies] }
+  - { package-ecosystem: npm, directory: /desktop, schedule: { interval: monthly }, groups: { desktop: { patterns: ["*"] } }, labels: [dependencies] }
+  - { package-ecosystem: uv, directory: /ai, schedule: { interval: monthly }, groups: { python: { patterns: ["*"] } }, labels: [dependencies] }
+  - { package-ecosystem: github-actions, directory: /, schedule: { interval: monthly }, groups: { actions: { patterns: ["*"] } }, labels: [dependencies] }

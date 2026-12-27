@@ -1,0 +1,96 @@
+"""The research agent, as a LangGraph state machine.
+
+    plan -> act -> reflect -> write -> verify -> done
+             ^________|         ^________|
+          (at most 2 extra rounds)  (at most 1 revision)
+
+The four patterns from Andrew Ng's agentic AI course map to nodes: planning (plan), tool use (act),
+reflection (reflect, verify) and specialised roles (planner, researcher, writer, checker each have their own prompt).
+The path is fixed and only the content of each step is up to the model. That keeps cost bounded and lets
+every node be evaluated alone.
+
+Inside reflect and verify, a small decision model answers the yes/no questions it is sure about. The LLM handles the rest.
+"""
+import time
+import uuid
+from collections.abc import Callable
+
+from langgraph.graph import END, START, StateGraph
+from psycopg.types.json import Jsonb
+
+from .. import db, tracing
+from ..llm import models
+from ..retrieval.search import Scope
+from . import nodes
+from .nodes import sources_of, split_claims
+from .state import State
+
+MAX_ROUNDS = 2      # extra research rounds after the first
+MAX_REVISIONS = 1
+MAX_SECONDS = 180
+
+
+def _late(s: State) -> bool:
+    return time.monotonic() - s["started"] > MAX_SECONDS
+
+
+def after_act(s: State) -> str:
+    enough = s["simple"] and s["evidence"]
+    return "write" if enough or s["rounds"] > MAX_ROUNDS or _late(s) else "reflect"
+
+
+def after_reflect(s: State) -> str:
+    return "act" if s["calls"] and s["rounds"] <= MAX_ROUNDS and not _late(s) else "write"
+
+
+def after_verify(s: State) -> str:
+    c = s["checks"]
+    return "write" if c["unsupported"] and s["revisions"] <= MAX_REVISIONS and not models.is_offline() and not _late(s) else END
+
+
+def build():
+    g = StateGraph(State)
+    for node in (nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify):
+        g.add_node(node.__name__, node)
+    g.add_edge(START, "plan")
+    g.add_edge("plan", "act")
+    g.add_conditional_edges("act", after_act, ["reflect", "write"])
+    g.add_conditional_edges("reflect", after_reflect, ["act", "write"])
+    g.add_edge("write", "verify")
+    g.add_conditional_edges("verify", after_verify, ["write", END])
+    return g.compile()
+
+
+GRAPH = build()
+
+
+def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
+        thread_id: uuid.UUID | None = None) -> dict:
+    """Runs the graph, streams progress through `emit`, stores the run and returns it."""
+    rid = str(uuid.uuid4())
+    tracing.run_id.set(rid)
+    scope.for_ai = True  # the agent never sees a collection that opted out
+    start, steps, state = time.monotonic(), [], {}
+    with tracing.span("ask", "agent", input=question, metadata={"run_id": rid}) as root:
+        for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start},
+                                       stream_mode=["custom", "values"], config={"recursion_limit": 20}):
+            if kind == "values":
+                state = data
+            else:
+                if data["type"] == "step":
+                    data["ms"] = int((time.monotonic() - start) * 1000)
+                    steps.append(data)
+                emit(data)
+        root.update(output=state["answer"], metadata={"checks": state["checks"]})
+    cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}
+    sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
+    result = {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"],
+              "latency_ms": int((time.monotonic() - start) * 1000)}
+    db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,answer,sources,steps,checks,latency_ms,thread_id,notebook_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
+            (rid, scope.user, question, scope.document_id, result["answer"], Jsonb(sources), Jsonb(steps), Jsonb(state["checks"]), result["latency_ms"],
+             thread_id, scope.user, scope.notebook_id, scope.user))
+    for doc in {x["document_id"] for x in sources if x["cited"]}:
+        db.rows("INSERT INTO events (user_id, document_id, kind, source) VALUES (%s,%s,'cited','answer')", (scope.user, doc))
+    emit({"type": "done", **result})
+    return result

@@ -1,0 +1,47 @@
+"""What moves between the steps of the graph, and the shapes the model must answer in."""
+from typing import TypedDict
+
+from pydantic import BaseModel, Field
+
+from ..retrieval.search import Scope
+from ..tools import ToolCall
+
+
+class Plan(BaseModel):
+    question: str = Field(description="The question rewritten to stand alone, using the conversation if needed")
+    simple: bool = Field(description="True when one search is clearly enough")
+    parts: list[str] = Field(description="What a complete answer must cover, one short phrase each", max_length=5)
+    calls: list[ToolCall] = Field(min_length=1, max_length=4)
+
+
+class Reflection(BaseModel):
+    missing: list[str] = Field(description="Parts the passages do not cover yet. Empty when ready to write")
+    calls: list[ToolCall] = Field(default=[], max_length=3)
+
+
+class Verdict(BaseModel):
+    claim: int
+    supported: bool
+    reason: str = Field(description="Under fifteen words")
+
+
+class Verdicts(BaseModel):
+    verdicts: list[Verdict]
+
+
+class State(TypedDict, total=False):
+    question: str
+    history: list[dict]
+    scope: Scope
+    page: int | None
+    started: float
+    simple: bool
+    parts: list[str]
+    calls: list[ToolCall]
+    notes: list[str]
+    tried: list[str]
+    evidence: list[dict]
+    rounds: int
+    revisions: int
+    answer: str
+    checks: dict
