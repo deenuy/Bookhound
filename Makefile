@@ -60,7 +60,7 @@ index: install .env ## Build the vector index, once, after the first bulk load
 	@$(DEV) with-db $(CLI) build-search-index
 
 ## Check
-test: doctor install .env ## Python tests. Needs the database, no models
+test: doctor install .env ## Python and api tests. Needs the database, no models
 	@$(DEV) test
 
 standards: ## Safety hook, one version everywhere, links and writing rules

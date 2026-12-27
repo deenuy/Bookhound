@@ -1,0 +1,55 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { Problem, useApi } from "@/components/ui";
+import { api, readHref, type Run } from "@/lib";
+
+type Count = { name: string; n: number };
+type Failed = { id: string; question: string; step: string | null; note: string; mode: string | null };
+type Reviews = { next: Run | null; waiting: number; done: number; good: number; modes: Count[]; paths: Count[]; failed: Failed[] };
+
+// In the order they happen, because only the first thing that went wrong counts. What follows from it is not a second mistake.
+const STEPS: [string, string][] = [["library", "The books do not hold it, or the page was read badly"], ["plan", "It looked for the wrong thing"], ["act", "The right page was not found"],
+  ["reflect", "It stopped looking too early"], ["write", "It had the right page and wrote the wrong thing"], ["verify", "It let a wrong statement through"]];
+const ENOUGH = 20;
+
+export default function Page() {
+  const { data, error, reload } = useApi<Reviews>("/reviews");
+  const [step, setStep] = useState(""), [note, setNote] = useState(""), [mode, setMode] = useState(""), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false);
+  if (!data) return <Problem text={error} />;
+  const r = data.next, bad = data.done - data.good;
+  const save = (id: string, body: object) => { setBusy(true); return api(`/reviews/${id}`, { method: "PUT", body }).then(() => { setStep(""); setNote(""); setMode(""); setProblem(""); reload(); }, (e) => setProblem(e.message)).finally(() => setBusy(false)); };
+  const names = <datalist id="modes">{data.modes.map((m) => <option key={m.name} value={m.name} />)}</datalist>;
+  return (
+    <div className="quality review">
+      <h1>Review answers</h1>
+      <p className="quiet">Read one answer, decide whether it is good, and if not, say what went wrong first. {data.done} read, {data.good} good, {data.waiting} waiting.</p>
+      <Problem text={problem || error} />
+      {names}
+      {r ? <section key={r.id}>
+        <h2>{r.question}</h2>
+        <p className="answer">{r.answer}</p>
+        <details><summary>{r.sources.length} passages it had</summary><ol>{r.sources.map((s) => <li key={s.n} value={s.n}><Link href={readHref(s, "review")} target="_blank">{s.title}, page {s.page}</Link>{s.cited ? "" : <span className="quiet"> not cited</span>}<p className="quiet">{s.text}</p></li>)}</ol></details>
+        <details><summary>{r.steps.length} steps it took</summary><ol>{r.steps.map((s, i) => <li key={i}><b>{s.name}</b> {s.text} {s.query && <span className="quiet">{s.query}</span>}</li>)}</ol></details>
+        <p><button className="primary" disabled={busy} data-click="review.good" onClick={() => save(r.id, { good: true })}>Good answer</button></p>
+        <form onSubmit={(e) => { e.preventDefault(); save(r.id, { good: false, step, note, mode: mode || undefined }); }}>
+          <h3>Or: what went wrong first?</h3>
+          {STEPS.map(([name, text]) => <label key={name}><input type="radio" name="step" value={name} checked={step === name} onChange={() => setStep(name)} /> {text} <span className="quiet">{name}</span></label>)}
+          <label>What you saw, in your own words<textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          <label>Name of this kind of mistake, once you know it<input list="modes" maxLength={60} value={mode} onChange={(e) => setMode(e.target.value)} /></label>
+          <button disabled={busy || !step || !note.trim()} data-click="review.bad">Not good</button>
+        </form>
+      </section> : <p>{data.done ? "You have read every answer." : <>Nothing to read yet. <Link href="/search">Ask your library something</Link> first.</>}</p>}
+      {bad > 0 && <section>
+        <h2>What goes wrong</h2>
+        <p className="quiet">{bad < ENOUGH ? `${bad} of about ${ENOUGH} mistakes. Keep reading until new ones stop appearing, then fix the most common.` : "Fix the most common first."}</p>
+        <table><thead><tr><th>From one step to the one that failed</th><th>Times</th></tr></thead><tbody>{data.paths.map((p) => <tr key={p.name}><th>{p.name}</th><td>{p.n}</td></tr>)}</tbody></table>
+        {data.modes.length > 0 && <table><thead><tr><th>Kind of mistake</th><th>Times</th><th>Of all answers read</th></tr></thead><tbody>{data.modes.map((m) => <tr key={m.name}><th>{m.name}</th><td>{m.n}</td><td>{Math.round((100 * m.n) / data.done)}%</td></tr>)}</tbody></table>}
+        <h3>Your notes</h3>
+        <p className="quiet">Read them together and give the same name to notes that describe the same mistake.</p>
+        <ul>{data.failed.map((f) => <li key={f.id}>{f.note} <span className="quiet">{f.question}</span> <input aria-label={`Kind of mistake: ${f.note}`} list="modes" maxLength={60} defaultValue={f.mode ?? ""} placeholder="Name it"
+          onBlur={(e) => { const name = e.target.value.trim(); if (name !== (f.mode ?? "")) save(f.id, { good: false, step: f.step ?? undefined, note: f.note, mode: name || undefined }); }} /></li>)}</ul>
+      </section>}
+    </div>
+  );
+}

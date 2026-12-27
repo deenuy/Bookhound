@@ -14,7 +14,8 @@ export default function Quality() {
   const collections = useApi<{ name: string; ai_enabled: boolean; members: number; documents: number }[]>("/collections");
   const [problem, setProblem] = useState("");
   const suite = (n: string) => data?.evals.find((e: any) => e.suite === n);
-  const r = suite("retrieval"), a = suite("answers"), d = suite("decisions");
+  const r = suite("retrieval"), a = suite("answers"), d = suite("decisions"), c = suite("checker");
+  const range = (e: any, k: string) => e?.config.range?.[k] && <span className="quiet"> likely {pct(e.config.range[k][0])} to {pct(e.config.range[k][1])}</span>;
   if (!data) return <Problem text={error} />;
   const s = data.search;
   const counts = Object.fromEntries(data.stages.map((x: any) => [x.stage, x.n]));
@@ -38,12 +39,18 @@ export default function Quality() {
           <tbody>{METHODS.map((m) => <tr key={m}><th>{m}</th>{METRICS.map((k) => { const x: number = r.metrics[m][k]; return <td key={k} className={!k.endsWith("ms") && x === Math.max(...METHODS.map((o) => r.metrics[o][k])) ? "best" : ""}>{x?.toFixed(k.endsWith("ms") ? 1 : 2)}</td>; })}</tr>)}</tbody></table>
           <p>Compared with keyword search alone, hybrid ranks the right page higher for {r.config.helped} questions and lower for {r.config.hurt.length}.</p>
           {r.config.hurt.length > 0 && <ul>{r.config.hurt.map((h: any) => <li key={h.question}>{h.question} <span className="quiet">from {h["keyword rank"]} to {h["hybrid rank"]}</span></li>)}</ul>}
-          <p className="quiet">{r.config.questions} questions, embeddings from {r.config.embed}, {new Date(r.created_at).toLocaleDateString()}</p></> : <p className="quiet">Run <code>bookhound eval retrieval</code> to fill this in.</p>}
+          <p className="quiet">{r.config.questions} questions{r.config.range && <>, recall@5 of hybrid{range(r, "recall@5")}</>}, embeddings from {r.config.embed}, {new Date(r.created_at).toLocaleDateString()}</p></> : <p className="quiet">Run <code>bookhound eval retrieval</code> to fill this in.</p>}
       </section>
       <section>
         <h2>Answers, and what broke first when they failed</h2>
-        {a ? <table><tbody>{Object.entries<any>(a.metrics).filter(([k]) => k !== "failure causes").map(([k, v]) => <tr key={k}><th>{k === "p50_ms" ? "typical time" : k}</th><td>{k === "p50_ms" ? ms(v) : pct(v)}</td></tr>)}
+        {a ? <table><tbody>{Object.entries<any>(a.metrics).filter(([k]) => k !== "failure causes").map(([k, v]) => <tr key={k}><th>{k === "p50_ms" ? "typical time" : k}</th><td>{k === "p50_ms" ? ms(v) : pct(v)}{range(a, k)}</td></tr>)}
           {Object.entries<any>(a.metrics["failure causes"]).map(([k, v]) => <tr key={k}><th>failed at {k}</th><td>{v}</td></tr>)}</tbody></table> : <p className="quiet">Run <code>bookhound eval answers</code> to fill this in.</p>}
+        <p><Link href="/review">Review answers</Link> <span className="quiet">Read what your library told you, and name what goes wrong.</span></p>
+      </section>
+      <section>
+        <h2>Can the checker be trusted?</h2>
+        {c ? <table><tbody>{Object.entries<any>(c.metrics).map(([k, v]) => <tr key={k}><th>{k}</th><td>{v == null ? "none yet" : typeof v === "number" && !k.startsWith("labels") && !k.startsWith("claims") ? pct(v) : String(v)}</td></tr>)}</tbody></table>
+          : <p className="quiet">Every statement in an answer is checked by a model. Run <code>bookhound eval checker</code> to compare it with your own judgement.</p>}
       </section>
       <section>
         <h2>Decision model</h2>

@@ -110,7 +110,7 @@ def watch(stop=lambda: False) -> None:
                 time.sleep(4)
                 continue
             report("processing")
-            if not ingest.process_documents(limit=1):
+            if not ingest.process_documents(limit=1, background=True):
                 time.sleep(3)
         else:
             if last != "idle":

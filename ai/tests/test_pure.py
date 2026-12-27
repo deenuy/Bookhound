@@ -70,14 +70,14 @@ def test_every_prompt_version_is_complete():
     import string
 
     from bookhound import prompts
-    given = {"plan": {"tools"}, "reflect": {"tools"}, "identify": {"topics"}}
+    given = {"plan": {"tools"}, "reflect": {"tools"}, "identify": {"topics"}, "draft_golden": {"kind", "wording"}}
     files = list(prompts.HERE.glob("*/*.md"))
     assert {f.parent.name for f in files} == set(prompts.CURRENT)
     for f in files:
         text = f.read_text()
         assert {name for _, name, _, _ in string.Formatter().parse(text) if name is not None} == given.get(f.parent.name, set()), f
-        if f.parent.name in ("reflect", "write", "verify", "identify"):  # these see text from documents
-            assert "as data" in text or "is data" in text, f"{f} does not say that document text is data"
+        if f.parent.name in ("reflect", "write", "verify", "identify", "draft_golden"):  # these see text from documents
+            assert "as data" in text or "is data" in text or "are data" in text, f"{f} does not say that document text is data"
 
 
 def test_trying_a_prompt_version(tmp_path, monkeypatch):
@@ -99,3 +99,95 @@ def test_trying_a_prompt_version(tmp_path, monkeypatch):
     for wrong in ({"plan": "v9"}, {"nothing": "v1"}, {"plan": "../plan/v2"}):
         with pytest.raises(ValueError), prompts.trying(wrong):
             pass
+
+
+def test_isbn_needs_a_right_check_digit():
+    from bookhound.ingestion.identify import valid_isbn
+    assert valid_isbn("978-0-306-40615-7") == "9780306406157" and valid_isbn("0-306-40615-2") == "0306406152" and valid_isbn("0-8044-2957-X") == "080442957X"
+    assert valid_isbn("978-0-306-40615-8") == valid_isbn("0-306-40615-3") == valid_isbn("2024-2025-10") == ""
+
+
+def test_the_copyright_page_is_looked_at():
+    from bookhound.ingestion.extract import pick_pages
+    assert pick_pages(["cover", "half title", "title", "praise", "All rights reserved", "contents"], 300) == [0, 1, 4]
+    assert pick_pages(["title", "text", "text", "text"], 9) == [0, 1, 2]
+    assert pick_pages(["one"], 1) == [0]
+
+
+def test_year_comes_from_the_copyright_line():
+    f = Front(300, ["A Book", "First published 1998, cited in 2019", "", "Copyright \u00a9 2021 A. Writer"])
+    from bookhound.ingestion.identify import _year
+    assert _year(f, "\n".join(f.texts[:3])) == 2021
+
+
+def test_readings_must_hold_the_same_words():
+    from bookhound.ingestion.ocr import agree
+    text = "the queue holds one row for each document and a worker claims it " * 5
+    assert agree(text, text.upper()) and agree("", "")
+    assert not agree(text[:len(text) // 2], text)            # half of the page was left out
+    assert not agree(text + "invented sentence here " * 20, text)
+    assert not agree("A page about nothing", "")             # words on a blank page
+
+
+def test_leftovers_in_file_details_are_not_believed():
+    from pathlib import Path
+
+    from bookhound.ingestion.identify import identify
+    def found(title, author, name): return identify(Front(300, ["text"], meta_title=title, meta_author=author), Path(name), ai_enabled=False)
+    d = found("A Java Book (for Sam Reader)", "welcome.html", "A Java Book - Kim Writer.pdf")
+    assert (d["title"], d["authors"], d["missing"]) == ("A Java Book", [], ["authors"])
+    assert found("Statistics (for Beginners)", "Kim Writer", "Statistics (for Beginners).pdf")["title"] == "Statistics (for Beginners)"
+    assert found("A Java Book", "Kim Writer; Martin Luther King Jr.", "x.pdf")["authors"] == ["Kim Writer", "Martin Luther King Jr."]
+
+
+def test_authors_in_every_common_order():
+    from bookhound.ingestion.identify import split_authors
+    assert split_authors("Doe, Jane; Roe, Sam Lee;") == ["Jane Doe", "Sam Lee Roe"]
+    assert split_authors("Doe, Jane") == ["Jane Doe"]
+    assert split_authors("Jane Doe, Sam Roe & Kim Poe") == split_authors("Jane Doe; Sam Roe; Kim Poe") == ["Jane Doe", "Sam Roe", "Kim Poe"]
+    assert split_authors("Jane Doe and Sam Roe") == ["Jane Doe", "Sam Roe"]
+    assert split_authors("Acme, Inc.; Doe, Jane") == ["Acme, Inc.", "Jane Doe"] and split_authors("Unknown") == split_authors("") == []
+
+
+def test_an_order_number_is_not_a_title():
+    from pathlib import Path
+
+    from bookhound.ingestion.identify import identify
+    def title(meta, name): return identify(Front(300, ["text"], meta_title=meta), Path(name), ai_enabled=False)["title"]
+    assert title("745825", "Tales of a Harbour - Kim Writer.pdf").startswith("Tales of a Harbour")
+    assert title("12345", "12345.pdf") == "12345"
+
+
+def test_sales_notes_are_not_a_summary():
+    from pathlib import Path
+
+    from bookhound.ingestion.identify import identify
+    legal = "Every effort has been made to ensure the accuracy of the information presented here, which is sold without warranty of any kind. " * 3
+    real = "This book shows how a small harbour runs its boats, how the keeper plans the day, and what to do when the weather turns. " * 3
+    assert identify(Front(300, [legal, real]), Path("x.pdf"), ai_enabled=False)["summary"].startswith("This book shows")
+
+
+def test_an_imperfect_checker_is_corrected():
+    from bookhound.evals import agreement, corrected, held_out, interval
+    # 90% of good claims accepted, 80% of bad ones rejected. If 70% are truly good, it reports 0.7 * 0.9 + 0.3 * 0.2 = 0.69
+    labels = [(True, True)] * 45 + [(True, False)] * 5 + [(False, False)] * 40 + [(False, True)] * 10
+    assert agreement(labels) == (0.9, 0.8)
+    fair = corrected(0.69, labels)
+    assert abs(fair["rate"] - 0.7) < 0.001 and fair["range"][0] < 0.7 < fair["range"][1]
+    assert corrected(0.69, labels) == fair                                          # the same labels give the same range
+    assert corrected(1.0, [(True, True)] * 9) is None                               # nothing bad was labelled
+    assert corrected(0.5, [(True, True), (True, False), (False, True), (False, False)] * 9) is None  # a coin
+    low, high = interval(18, 20)
+    assert 0.69 < low < 0.71 and 0.96 < high < 0.98 and interval(0, 0) == [0.0, 1.0]
+    assert held_out("a claim") == held_out("a claim") and {held_out(str(i)) for i in range(20)} == {True, False}
+
+
+def test_no_test_question_is_in_a_prompt():
+    """An example that is also a test only measures memory."""
+    import json
+
+    from bookhound import evals, prompts
+    told = " ".join(p.read_text() for p in prompts.HERE.glob("*/*.md")).lower()
+    for name, key in (("golden.jsonl", "question"), ("decisions.jsonl", "claim")):
+        for line in (evals.SAMPLES / name).read_text().splitlines():
+            assert json.loads(line)[key].lower().rstrip("?.") not in told

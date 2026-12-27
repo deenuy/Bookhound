@@ -13,3 +13,4 @@ web/public/pdfjs
 .dev
 .idea
 .jbeval
+/data/

@@ -30,11 +30,11 @@ flowchart LR
 ```
 
 1. **Add.** Folders are chosen in the app and scanned again every ten minutes. Dropped files are copied to a folder of their own. Identity is the hash of the content, so a renamed or copied file is not processed twice. The top-level folder becomes the collection.
-2. **Identify.** The first three pages are rendered as images. Rules look for signals such as an ISBN, an arXiv number or an abstract. If they are not sure, a decision model reads the text. If that is not sure either, the vision model looks at the images. The evidence is stored and shown, and a reader's correction always wins.
-3. **Extract.** The text layer is read directly. Files whose pages are mostly pictures go to OCR: Docling if installed, then the text recognition built into macOS, then Tesseract. An EPUB is split into pages at its own chapter and paragraph boundaries. Repeated headers and footers are removed.
+2. **Identify.** The first ten pages are read and kept, which usually reaches the copyright and contents pages. Rules look for signals such as an ISBN, an arXiv number or an abstract. If they are not sure, a decision model reads the text. If that is not sure either, the vision model looks at images of the cover, the title page and the copyright page. It is also asked when the title or authors are missing, and then it fills only what the rules did not find. An answer it can not give properly leaves the rules' entry in place. The evidence is stored and shown, and a reader's correction always wins.
+3. **Extract.** The text layer is read directly. Each page that is a picture with little text goes to OCR: Docling if installed, then the text recognition built into macOS, then Tesseract. An EPUB is split into pages at its own chapter and paragraph boundaries. Repeated headers and footers are removed. Each OCR page is stored as it is read, so a long scan resumes where it stopped and no page is read twice. In a file that is mostly scans, `OCR_MODEL` can read the page as well, and its text is used only when it holds nearly the same words as the classical engine's. An EPUB that a Mac unpacked into a folder is read as one book.
 4. **Embed.** Each passage is embedded together with its title and chapter, because a passage that begins with "this method" means nothing alone. The stored text is unchanged, so quotations stay exact.
 
-Postgres is the queue. A worker takes a document with `FOR UPDATE SKIP LOCKED` and a lease, so a crash releases the work after a timeout. Every document is identified before any is embedded.
+Postgres is the queue. A worker takes a document with `FOR UPDATE SKIP LOCKED` and a lease, so a crash releases the work after a timeout. Every document is identified before any is embedded. Background work gives way to questions, because cataloguing and answering share a model: it stops between documents and batches while the library is paused, and for three minutes after a question. Stopping this way does not count as a failed attempt.
 
 ## Search (`retrieval/search.py`)
 
@@ -90,12 +90,41 @@ The thresholds start out of range, so at first the model only shadows the LLM. E
 
 Candidates come from documents close to recent reading, documents read on the same day, documents cited in the reader's answers, and topics not read lately. They are scored with visible weights and then diversified. Each one shows its reason. Impressions are logged as well as opens, so a learned ranker can replace the weights later.
 
-## Measuring quality (`evals.py`, `retrieval/diagnose.py`)
+A document also gains from clicks: what the reader keeps coming back to, and other documents on the same subjects. `trending.py` returns these with a value between 0 and 1 and a reason, like every other source.
+
+## Clicks (`web/clicks.ts`, `api/src/activity.ts`, `api/src/stream.ts`)
+
+```mermaid
+flowchart LR
+  B[Page: one listener, small batches] -->|POST /api/clicks| A[api: checks codes, adds the reader]
+  A -->|NATS_URL set| N[(JetStream log, 7 days)]
+  N -->|consumer, acknowledged after the write| S[store]
+  A -->|no broker, or it is away| S
+  S -->|once for each id| P[(clicks in Postgres)]
+  P --> R[trending, usage, suggestions]
+  S -.->|wakes| L[Activity page: server-sent events]
+```
+
+- **What a click holds.** An id made in the browser, a session and a number in it, one of four names (`document.click`, `page.click`, `link.click`, `button.click`), the list it was in, the place in that list, and the ids of the document, page and search. The patterns the api accepts have no room for a title or a query.
+- **Nothing waits for it.** The page collects clicks for a second and a half and sends them in the background. When the page is hidden it uses a beacon, which can not be repeated, so a click in the last moment can be lost if the server is away. Every other batch is kept and sent again.
+- **At least once, stored once.** A batch may be sent, delivered or replayed twice. The key is the reader and the click's id, so the second copy changes nothing. Order comes from the session and its number, and totals do not depend on order.
+- **When the broker is away,** the api writes to Postgres itself and tries the broker again every five seconds. When Postgres is away, clicks already in the stream wait there. New ones wait in the page, because the api checks sign-in in Postgres before every route.
+- **Permissions.** `store` leaves out a document that the reader may not open. Every total, the list and the live view filter by `user_id` and `VISIBLE`. The live view does not forward messages: a stored click only makes it run the page's own query again. Trends are each reader's own. A shared "popular here" list would show one reader what another reads.
+- **Trending** is one SQL function, `trending()`, used by the page and the suggestions. A day with a click counts 1, a day with reading 2, a day with a highlight 3, and each is halved every 7 days. Counting days and not clicks keeps one long evening from deciding it. Clicks in the two lists it feeds are left out.
+- **Off and delete.** A trigger refuses new rows for a reader who turned recording off, whichever program writes them. Only their place in each book is still kept. Deleting stores the time first, then clears the stream and the tables, so a late or replayed click is refused. Clicks are kept for 400 days.
+
+How to check it, query it, extend it and present it is in [CLICKSTREAM-GUIDE.md](CLICKSTREAM-GUIDE.md).
+
+## Measuring quality (`evals.py`, `retrieval/diagnose.py`, `api/src/reviews.ts`)
+
+The method, step by step, is in [EVALS-GUIDE.md](EVALS-GUIDE.md).
 
 | Question | How it is answered |
 | --- | --- |
 | Is retrieval better? | Reviewed questions, keyword against meaning against hybrid, with the questions that got worse listed by name |
 | Are answers right? | Right page cited, claims supported, declines when it should. Each failure is assigned to extraction, retrieval, writing or support |
+| What goes wrong in real answers? | The Review page. A person reads an answer, says pass or fail, and names the first step that failed. Counted by kind and by the step before it |
+| Can the checker be trusted? | Compared with a person's labels, on a half that is never shown. Its error rates then correct the rate it reports for real answers, with a 95% range |
 | Does it work in use? | Click position, zero result rate, searches with no click, latency |
 | Why can't I find my document? | `diagnose.py` follows one document through every stage and names the first that lost it. For a document that reached the index it also shows the evidence: which words it contains and how rare they are, its best similarity and rank, what fusion made of both, and where each retriever alone would have put it. Counted by cause it is a roadmap. Replayed after a change it shows what was fixed |
 
@@ -150,3 +179,18 @@ Electron starts Postgres, the Python service, the worker, the API and the web ap
 - Tables and figures are read as text only.
 - Contacts, matters and other short structured records are not a content type yet.
 - The Rust candidates are chunking and header removal, which are pure functions with tests. Neither is worth porting until profiling shows it matters.
+
+## Graphs and traces
+
+New to LangGraph or Langfuse? Start with [TRACING-GUIDE.md](TRACING-GUIDE.md).
+
+| Feature | Graph | Trace |
+|---|---|---|
+| Ingestion | `ingestion/ingest.py`: one graph with a start for each stage, and a loop over batches of passages | `ingest: identify`, `ingest: extract`, `ingest: embed`. One session holds all stages of a document |
+| Identification | `ingestion/identify.py`: rules, a decision model, vision | Inside `ingest: identify` |
+| Search | `retrieval/search.py`: words and meaning side by side, then fusion, an optional reranker and the explanation | `search page`, or a step of an answer |
+| Recommendations | `retrieval/recommend.py`: interests, five generators side by side, ranking, diversity | `recommend` |
+| Answers | `agent/graph.py`: plan, act, reflect, write, verify | `ask`. Its id is the run's id in Postgres, and one session holds a conversation |
+| Evaluation | None, it runs the graphs above | `eval: ...`, with every metric as a score. Each graded answer also carries `eval: passed` |
+
+`tracing.step` turns a node into a span and records counts, never content. A run that stops to make room for a question ends early without being marked as an error.

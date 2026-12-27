@@ -22,12 +22,12 @@ export default function Home() {
       </section>
       <Problem text={shelf.error} />
       {shelf.data && (shelf.data.items.length ? (
-        <Shelf title="Recently added" note={`The newest of your ${shelf.data.total.toLocaleString()} documents.`} href="/library" docs={shelf.data.items} />
+        <Shelf title="Recently added" note={`The newest of your ${shelf.data.total.toLocaleString()} documents.`} href="/library" docs={shelf.data.items} surface="shelf.new" />
       ) : <section className="first"><p>Your shelf is empty. Drop a folder of books and papers here, or choose one.</p><Link className="button main" href="/add">Add documents</Link></section>)}
-      {!!want.data?.items.length && <Shelf title="Want to read" note="What you would like to read next." href="/library?shelf=want" docs={want.data.items} />}
+      {!!want.data?.items.length && <Shelf title="Want to read" note="What you would like to read next." href="/library?shelf=want" docs={want.data.items} surface="shelf.want" />}
       <div className="two">
-        {!!recent.data?.length && <section><h2>Continue reading</h2>{recent.data.map((d) => <Row key={d.id} d={d}><p><Link href={`/read/${d.id}?page=${d.last_page}&from=home`}>Open at page {d.last_page}</Link></p></Row>)}</section>}
-        {!!next.data?.length && <section><h2>Read next</h2>{next.data.map((d) => <Row key={d.id} d={d}><p className="why">{d.reason}</p></Row>)}</section>}
+        {!!recent.data?.length && <section data-surface="continue"><h2>Continue reading</h2>{recent.data.map((d) => <Row key={d.id} d={d}><p><Link href={`/read/${d.id}?page=${d.last_page}&from=home`}>Open at page {d.last_page}</Link></p></Row>)}</section>}
+        {!!next.data?.length && <section data-surface="next"><h2>Read next</h2>{next.data.map((d) => <Row key={d.id} d={d}><p className="why">{d.reason}</p></Row>)}</section>}
       </div>
     </div>
   );

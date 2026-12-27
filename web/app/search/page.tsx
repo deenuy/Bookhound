@@ -33,7 +33,7 @@ function Search() {
     api("/search", { body: { q, mode, notebook_id: nb, doc_type: type || null } }).then((r) => { if (live) { setResult(r); changed(); } }, (e) => live && setError(e.message));
     return () => { live = false; };
   }, [q, mode, nb, type]);
-  const clicked = (rank: number, document_id: number) => result && api(`/searches/${result.id}/click`, { body: { rank, document_id } }).catch(() => {});
+  const rank = (p?: Passage) => (result && p ? result.passages.indexOf(p) + 1 : 0) || 1; // the place of a passage, which the click on it carries
   const asking = !!(question || run);
   // One entry for each document, in the order of its best passage. A document found by its name comes first, even when no passage in it matched.
   const groups: { d: About; hits: Passage[] }[] = [];
@@ -55,7 +55,7 @@ function Search() {
             <select value={type} aria-label="Kind of document" onChange={(e) => router.replace(searchHref({ q, mode, nb, type: e.target.value }))}><option value="">All kinds</option>{Object.entries(TYPE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             {result && <span>{result.latency_ms} ms</span>}
           </div>
-          {result && (groups.length ? groups.map((g) => <Group key={g.d.id} q={q} mode={mode} d={g.d} hits={g.hits} open={(p) => clicked(p ? result.passages.indexOf(p) + 1 : 1, g.d.id)} />)
+          {result && (groups.length ? <div data-surface="search" data-search={result.id}>{groups.map((g) => <Group key={g.d.id} q={q} mode={mode} d={g.d} hits={g.hits} rank={rank} />)}</div>
             : <p className="empty">{type ? `Nothing matched in this kind of document. Choose All kinds to search everything.` : "No passage matched. Try fewer words, or switch to Meaning."}</p>)}
           {result && <Lost key={q} q={q} />}
         </>
@@ -119,20 +119,20 @@ type About = Doc & { passages?: number; chapters?: number };
 const chapter = (p: Passage) => p.section.split(" > ")[0];
 
 /** One document with its best passages, and everything else it holds on the same words. */
-function Group({ q, mode, d, hits, open }: { q: string; mode: string; d: About; hits: Passage[]; open: (p?: Passage) => void }) {
+function Group({ q, mode, d, hits, rank }: { q: string; mode: string; d: About; hits: Passage[]; rank: (p?: Passage) => number }) {
   const [all, setAll] = useState<Passage[] | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const n = mode === "meaning" ? 0 : d.passages ?? 0;
   const load = () => { setBusy(true); api<{ passages: Passage[] }>("/search", { body: { q, mode: "keyword", document_id: d.id, k: 50 } }).then((r) => { setAll(r.passages.filter((p) => p.why.words.length).slice(0, n).sort((a, b) => a.page - b.page || a.id - b.id)); setError(""); }, (e) => setError(e.message)).finally(() => setBusy(false)); };
   const chapters = [...new Set(all?.map(chapter))];
   return (
-    <article className="hit">
-      <Link href={`/doc/${d.id}`} onClick={() => open(hits[0])} tabIndex={-1} aria-hidden><Cover d={{ ...d, stage: d.stage ?? "ready" }} /></Link>
+    <article className="hit" data-rank={rank(hits[0])}>
+      <Link href={`/doc/${d.id}`} tabIndex={-1} aria-hidden><Cover d={{ ...d, stage: d.stage ?? "ready" }} /></Link>
       <div>
-        <h2><Link href={`/doc/${d.id}`} onClick={() => open(hits[0])}>{d.title}</Link></h2>
+        <h2><Link href={`/doc/${d.id}`}>{d.title}</Link></h2>
         <p className="meta"><Type of={d.doc_type} />{d.year && <span>{d.year}</span>}{d.authors.length > 0 && <span>{d.authors.slice(0, 3).join(", ")}</span>}</p>
         {!hits.length && <p className="summary">{d.summary}</p>}
-        {!all && hits.map((p) => <Found key={p.id} p={p} onOpen={() => open(p)} />)}
-        {all && chapters.map((c) => <section key={c}>{c && <h3>{c}</h3>}{all.filter((p) => chapter(p) === c).map((p) => <Found key={p.id} p={p} short onOpen={() => open()} />)}</section>)}
+        {!all && hits.map((p) => <Found key={p.id} p={p} rank={rank(p)} />)}
+        {all && chapters.map((c) => <section key={c}>{c && <h3>{c}</h3>}{all.filter((p) => chapter(p) === c).map((p) => <Found key={p.id} p={p} short rank={1} />)}</section>)}
         {all && n > all.length && <p className="quiet">The best {all.length} of {n.toLocaleString()} are shown.</p>}
         {n > hits.length && <button className="expand" aria-expanded={!!all} disabled={busy} onClick={() => (all ? setAll(null) : load())}><Icon name="next" />{all ? "Show only the best" : `${n.toLocaleString()} results${d.chapters ? ` in ${d.chapters} ${d.chapters === 1 ? "chapter" : "chapters"}` : ""}`}</button>}
         <Problem text={error} />
@@ -142,7 +142,7 @@ function Group({ q, mode, d, hits, open }: { q: string; mode: string; d: About; 
 }
 
 /** One passage. The page number is the link, because the page is what someone came for. */
-function Found({ p, short, onOpen }: { p: Passage; short?: boolean; onOpen: () => void }) {
+function Found({ p, short, rank }: { p: Passage; short?: boolean; rank: number }) {
   const { words, keyword_rank, meaning_rank } = p.why, size = short ? 200 : 320;
   const why = words.length ? `Contains ${words.join(", ")}${meaning_rank && meaning_rank <= 5 ? ", and is close in meaning" : ""}` : "No shared words. Matched by meaning only";
   const stems = words.map((w) => w.toLowerCase().replace(/(ing|ed|es|s|e)$/, "")).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -153,8 +153,8 @@ function Found({ p, short, onOpen }: { p: Passage; short?: boolean; onOpen: () =
   const cut = p.text.length > first + size ? p.text.lastIndexOf(" ", first + size) : p.text.length;
   let pos = 0;
   return (
-    <div className="found-in" data-ranks={`${keyword_rank ?? ""}/${meaning_rank ?? ""}`}>
-      <p className="snippet"><Link className="pagechip" href={readHref(p, "search")} onClick={onOpen}>Page {p.page}</Link>{first > 0 && "\u2026 "}{parts.map((x, i) => {
+    <div className="found-in" data-rank={rank} data-ranks={`${keyword_rank ?? ""}/${meaning_rank ?? ""}`}>
+      <p className="snippet"><Link className="pagechip" href={readHref(p, "search")}>Page {p.page}</Link>{first > 0 && "\u2026 "}{parts.map((x, i) => {
         const at = pos; pos += x.length;
         if (at + x.length < first || at > cut) return null;
         return i % 2 ? <mark key={i}>{x}</mark> : x.slice(Math.max(0, first - at), Math.max(0, cut - at));

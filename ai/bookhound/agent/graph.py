@@ -51,7 +51,7 @@ def after_verify(s: State) -> str:
 def build():
     g = StateGraph(State)
     for node in (nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify):
-        g.add_node(node.__name__, node)
+        g.add_node(node.__name__, tracing.step(node))
     g.add_edge(START, "plan")
     g.add_edge("plan", "act")
     g.add_conditional_edges("act", after_act, ["reflect", "write"])
@@ -71,7 +71,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     tracing.run_id.set(rid)
     scope.for_ai = True  # the agent never sees a collection that opted out
     start, steps, state = time.monotonic(), [], {}
-    with tracing.span("ask", "agent", input=question, metadata={"run_id": rid}) as root:
+    with tracing.trace("ask", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start},
                                        stream_mode=["custom", "values"], config={"recursion_limit": 20}):
             if kind == "values":
@@ -82,6 +82,9 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
                     steps.append(data)
                 emit(data)
         root.update(output=state["answer"], metadata={"checks": state["checks"]})
+        tracing.score("answered", bool(state["checks"]["answered"]))
+        if state["checks"].get("claims"):
+            tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
     cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}
     sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
     result = {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"],

@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound"
     library_dir: str = ""   # added once on first start. More folders are added in the app
+    duplicates_dir: str = ""  # extra copies are moved here. Empty: every file stays where it is
     local_key: str = ""     # set by the desktop app. Requests without it are refused
     data_dir: Path = Path.home() / ".bookhound"
 
@@ -45,6 +46,7 @@ class Settings(BaseSettings):
     embed_base_url: str = "http://127.0.0.1:11434/v1"
     embed_model: str = "qwen3-embedding:0.6b"
     vision_mode: str = "uncertain"
+    ocr_model: str = ""     # reads scanned pages, always checked against the classical engine. Empty: the classical engine alone
     rerank_model: str = ""
     min_similarity: float = 0.15  # vectors always have a nearest neighbour, relevant or not. Tune with evals
     decision_base_url: str = "http://127.0.0.1:11434"

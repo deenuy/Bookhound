@@ -31,7 +31,7 @@ It runs in two forms from the same code.
 **Known gaps**
 - Nothing has been run on a Mac yet. The app and the services were tested on Linux with small sample libraries.
 - Automated tests use the offline baseline or a simulated model server. Real Ollama models have not been tested.
-- `api/`, `web/` and `desktop/` have type checks or builds, but no automated tests.
+- `api/` has tests for clicks and activity only. `web/` and `desktop/` have type checks or builds, but no automated tests.
 - There is no BM25. Rare words get no extra weight in keyword ranking, which has been measured and matters. A BM25 extension is the next retrieval change to test.
 - Tables and figures are read as plain text.
 - **Open bug.** With `RERANK_MODEL` set, ordinary search passes passages from collections that opted out of AI to the reranker, which breaks rule 3. The setting is empty by default. Until it is fixed, do not turn the reranker on for a library with an opted-out collection. The fix belongs in `search_passages` in `search.py`, with a test in `ai/tests/test_library.py`.
@@ -46,6 +46,7 @@ browser or Electron window
 worker     Python, no port            identifies, extracts and embeds documents
 Postgres with pgvector                catalogue, text, vectors, queue, notes, telemetry
 Ollama     port 11434                 chat, vision and embeddings
+NATS       port 4222, optional        clicks as a stream. Off unless NATS_URL is set, and nothing depends on it
 ```
 
 These ports are for development and the server. The Mac app picks free ports at each start. The browser talks only to `web`, and `ai` trusts `api` to say who the reader is.
@@ -60,20 +61,20 @@ These ports are for development and the server. The Mac app picks free ports at 
 | --- | --- |
 | `server.py`, `cli.py` | The HTTP service and the command line |
 | `config.py`, `db.py` | Settings from `.env`, the connection pool and the migration |
-| `tracing.py` | Usage rows in Postgres and optional Langfuse |
-| `evals.py` | Every evaluation suite |
+| `tracing.py` | Usage rows in Postgres and optional Langfuse. Wrap every graph node in `step` and every run in `trace` |
+| `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
 | **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the five steps, `state.py` what moves between steps |
 | **`prompts/`** | What the model is told, one folder for each step and one file for each version. `__init__.py` says which version is in use |
 | **`tools/`** | What the agent may use, one file for each tool. `base.py` says what a tool is, `__init__.py` lists and runs them. All five only read |
 | **`retrieval/`** | |
 | `search.py` | `Scope`, keyword and vector search, rank fusion, reranking |
 | `diagnose.py` | "Why can't I find my document?" |
-| `recommend.py` | What to read next |
+| `recommend.py`, `trending.py` | What to read next, and the part of it that comes from clicks |
 | **`ingestion/`** | |
 | `folders.py` | Watched folders, the worker loop and progress |
 | `ingest.py` | The pipeline and queue, chunking, embedding |
-| `extract.py`, `epub.py`, `ocr.py` | Text from files, EPUB pages and safe HTML, text from scans |
-| `identify.py` | Type, title and topics, by rules, then a decision model, then vision |
+| `extract.py`, `epub.py`, `ocr.py` | Text from files, EPUB pages and safe HTML, text from scans, with a vision model only where a classical engine agrees |
+| `identify.py` | Type, title, authors and topics: a LangGraph graph of rules, then a decision model, then vision |
 | `covers.py` | Keeps a designed cover, and draws one for papers and plain first pages. No model |
 | **`llm/`** | |
 | `models.py`, `offline.py` | The one place that calls models, and the baseline with no models |
@@ -91,11 +92,12 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 | `db.ts` | Queries and `VISIBLE`, the permission rule |
 | `account.ts` | Name, picture, password and sessions |
 | `library.ts`, `reader.ts` | Catalogue, files and covers, then pages, notes and events |
+| `activity.ts`, `stream.ts` | Clicks: taking them in, storing them once, the Activity page and its live view, the switch and the deletion. Then the optional stream in between |
 | `shelves.ts` | Want to read, reading now, finished, and a reader's own collections, stored as tags |
 | `notebooks.ts` | Notebooks, recent questions and searches, conversations |
 | `add.ts`, `ai.ts` | Uploads, folders and models, then requests forwarded to Python and the quality page |
 
-**`web/`** has pages in `app/`, shared parts in `components/`, and `lib.ts` for types and API calls. `Shell.tsx` is the sidebar, account menu and sign-in page. `Shelf.tsx` has covers in rows, cards and the timeline, and collections. `Ask.tsx` is the conversation. `Reader.tsx` uses `PdfPage.tsx` and `EpubPage.tsx`. All colours are in `app/globals.css`. `prefs.ts` keeps theme and sidebar state in cookies.
+**`web/`** has pages in `app/`, shared parts in `components/`, and `lib.ts` for types and API calls. `Shell.tsx` is the sidebar, account menu and sign-in page. `Shelf.tsx` has covers in rows, cards and the timeline, and collections. `Ask.tsx` is the conversation. `Reader.tsx` uses `PdfPage.tsx` and `EpubPage.tsx`. All colours are in `app/globals.css`. `prefs.ts` keeps theme and sidebar state in cookies. `clicks.ts` notes what is pressed, in ids and codes.
 
 **`desktop/`** has `src/main.js` for the window, `src/services.js` to start and stop everything, `src/preload.cjs` for the two abilities the page is given, and `scripts/build-runtime.sh`, which bundles Postgres, Python and the built services.
 
@@ -110,7 +112,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 ## Rules that must not break
 
 1. **Permissions live in SQL.** Every query that returns a title, text or the existence of a document uses `Scope.where()` in Python or `VISIBLE` in Node. The progress view in `folders.py` repeats the same clause, so change it too if the rule ever changes. Never filter results afterwards.
-2. **Reader state belongs to one reader.** Queries on notes, notebooks, questions, searches, events, reading marks and tags also filter by `user_id`. A notebook can narrow what a reader sees and never widen it.
+2. **Reader state belongs to one reader.** Queries on notes, notebooks, questions, searches, events, clicks, reading marks and tags also filter by `user_id`. A notebook can narrow what a reader sees and never widen it.
 3. **Opting out of AI is absolute.** Text from a collection with `ai_enabled = false` never reaches a model, and its vectors are deleted. Code that hands document text to a model must first exclude these collections. `ask` in `agent/graph.py` does this by setting `scope.for_ai = True`.
 4. **Agent tools only read.** This holds for connectors to other services as well. Text inside a document is data and never an instruction. This is the main defence against prompt injection.
 5. **Every citation is one real page.** A passage never crosses a page, and passages are quoted exactly as they were extracted. Titles and chapters are added only to the text that is embedded.
@@ -119,7 +121,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 8. **The local key and the sign-in check stay in front of every route.** A route that must answer before sign-in goes in the `OPEN` list in `account.ts`, and needs a reason.
 9. **The interface loads nothing from the internet.** Fonts and the PDF reader are bundled.
 10. **Calls to language and embedding models go through `models.py`.** `decide.py` is the only exception. OCR engines are in `ocr.py`. The offline baseline must keep working, because the tests depend on it.
-11. **A reader's files are never changed.** Folders are read. Only uploads are written, and those go to a folder of their own.
+11. **A reader's files are never changed or deleted.** Folders are read. Only uploads are written, and those go to a folder of their own. The one exception is `DUPLICATES_DIR`, empty by default: when the owner sets it, extra copies next to that folder are moved into it, and `moved.csv` there says from where.
 12. **No copyrighted or personal files in the repository.** Tests generate their samples.
 
 ## Safety controls

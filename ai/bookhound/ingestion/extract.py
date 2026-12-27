@@ -2,12 +2,17 @@
 
 At 40,000 files the routing matters more than the parser. Running a layout model on every page would take
 weeks on one machine, so it only runs where the text layer is missing or poor.
+
+The first ten pages are read when a document is catalogued. They reach the title, copyright and contents pages of most
+books. The rest is read later, and a page that needed text recognition is never read twice.
 """
 import email
 import email.policy
 import io
+import logging
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,13 +23,18 @@ from PIL import Image
 
 from . import epub, ocr
 
+logging.getLogger("pypdfium2").setLevel(logging.ERROR)  # it warns about every nested drawing, many times a page
+
 SUPPORTED = {".pdf", ".epub", ".txt", ".md", ".html", ".htm", ".eml"}
+FRONT_PAGES = 10
+LOOKED_AT = 3             # page images shown to a vision model
+COPYRIGHT = re.compile(r"all rights reserved|library of congress|no part of this publication|\bisbn\b", re.I)
 MIN_CHARS_PER_PAGE = 100  # below this, a page that is mostly a picture needs OCR
 
 
 @dataclass
 class Front:
-    """What we know about a document from its first three pages and its container."""
+    """What we know about a document from its first pages and its container."""
     page_count: int
     texts: list[str]
     images: list[bytes] = field(default_factory=list)
@@ -37,6 +47,8 @@ class Front:
     year: int | None = None
     publisher: str = ""
     isbn: str = ""
+    unread: set[int] = field(default_factory=set)  # pages, from 0, that are scans and could not be read yet
+    reader: str = ""                               # what read the scanned pages, when there were any
 
 
 def clean(text: str) -> str:
@@ -88,7 +100,23 @@ def _headline(pdf: pdfium.PdfDocument) -> str:
         page.close()
 
 
-def read_front(path: Path, pages: int = 3) -> Front:
+def _scans(pdf: pdfium.PdfDocument, texts: list[str]) -> list[int]:
+    """Little text alone is not a scan: slides are sparse too. A scan is a page-sized picture with little text."""
+    return [i for i, t in enumerate(texts) if len(t) < MIN_CHARS_PER_PAGE and _is_picture(pdf, i)]
+
+
+def _best_reader(names: list[str]) -> str:
+    """One name for the whole document. The vision model is named if it read any page, because opting out of AI must find it."""
+    return next((n for n in names if n.startswith("vision:")), names[0] if names else "")
+
+
+def pick_pages(texts: list[str], count: int) -> list[int]:
+    """The pages worth looking at: the cover, the title page and the copyright page, which is rarely among the first three."""
+    rights = next((i for i, t in enumerate(texts) if i > 1 and COPYRIGHT.search(t)), None)
+    return sorted({*range(min(LOOKED_AT if rights is None else LOOKED_AT - 1, count)), *([] if rights is None else [rights])})
+
+
+def read_front(path: Path, pages: int = FRONT_PAGES, ai: bool = False) -> Front:
     ext = path.suffix.lower()
     if ext == ".epub":
         book = epub.load(path)
@@ -101,8 +129,20 @@ def read_front(path: Path, pages: int = 3) -> Front:
     pdf = pdfium.PdfDocument(path)
     try:
         n = len(pdf)
+        texts = [_page_text(pdf, i) for i in range(min(pages, n))]
+        scans, names = _scans(pdf, texts), []
+        unread = set(scans)
+        if scans and ocr.available():
+            # A vision model takes many seconds a page, so it reads in phase 2, which gives way to questions.
+            # Pages it should read stay marked as unread. A lone picture page, such as a cover, is not worth it.
+            later = ai and ocr.can_look() and len(scans) > len(texts) / 2
+            for i, text, name in ocr.read(path, scans):
+                texts[i] = clean(text)
+                if not later:
+                    names.append(name)
+                    unread.discard(i)
         images = []
-        for i in range(min(pages, n)):
+        for i in pick_pages(texts, n):
             page = pdf[i]
             w, h = page.get_size()
             bitmap = page.render(scale=min(1000 / max(w, h), 3))
@@ -118,12 +158,9 @@ def read_front(path: Path, pages: int = 3) -> Front:
             if dest and dest.get_index() is not None:
                 outline.append({"level": b.level, "title": clean(b.get_title())[:200], "page": dest.get_index() + 1})
         meta = pdf.get_metadata_dict(skip_empty=True)
-        texts = [_page_text(pdf, i) for i in range(min(pages, n))]
-        if sum(map(len, texts)) < MIN_CHARS_PER_PAGE and _is_picture(pdf, 0) and ocr.available():
-            texts = [clean(t) for t in ocr.engine()[1](path, range(len(texts)))]
         return Front(n, texts, images, outline,
                      clean(meta.get("Title", "")), clean(meta.get("Author", "")), _headline(pdf), w > h,
-                     _page_text(pdf, n - 1))
+                     _page_text(pdf, n - 1), unread=unread, reader=_best_reader(names))
     finally:
         pdf.close()
 
@@ -176,8 +213,13 @@ def _read_text_file(path: Path) -> tuple[list[str], list[dict], str, str]:
     return pages, outline, title, author
 
 
-def read_pages(path: Path) -> tuple[list[str], str]:
-    """All page texts plus the name of the extractor that produced them."""
+def read_pages(path: Path, ai: bool = False, kept: dict[int, str] | None = None, reader: str = "",
+               save: Callable[[int, str, str], None] = lambda i, text, by: None) -> tuple[list[str], str]:
+    """All page texts plus the name of the extractor that produced them.
+
+    `kept` holds pages, from 0, that were stored earlier, and `reader` is what read them. A scanned page found there is
+    not read again. `save` is called after each scanned page, so a long scan resumes where it stopped.
+    """
     if path.suffix.lower() == ".epub":
         return [t for _, t in epub.load(path).pages], "epub"
     if path.suffix.lower() != ".pdf":
@@ -185,14 +227,22 @@ def read_pages(path: Path) -> tuple[list[str], str]:
     pdf = pdfium.PdfDocument(path)
     try:
         texts = [_page_text(pdf, i) for i in range(len(pdf))]
-        # Little text alone is not a scan: slides are sparse too. A scan is a page-sized picture with little text.
-        scanned = [i for i, t in enumerate(texts) if len(t) < MIN_CHARS_PER_PAGE and _is_picture(pdf, i)]
+        scans = _scans(pdf, texts)
     finally:
         pdf.close()
-    if len(scanned) > len(texts) / 2:
-        name, read = ocr.engine()
-        return [clean(t) for t in read(path, range(len(texts)))], name
-    return _strip_running_lines(texts), "pdfium"
+    mostly = len(scans) > len(texts) / 2
+    names = [reader] if reader else []
+    kept = kept or {}
+    todo = [i for i in scans if i not in kept]
+    for i in set(scans) - set(todo):
+        texts[i] = kept[i]
+    if todo and (mostly or ocr.available()):  # a scan with nothing to read it fails here, and says what to install
+        for i, text, name in ocr.read(path, todo, vision=ai and mostly):
+            texts[i] = clean(text)
+            names.append(name)
+            save(i, texts[i], _best_reader(names))
+    by = _best_reader(names)
+    return _strip_running_lines(texts), by if mostly or by.startswith("vision:") else "pdfium"
 
 
 def _strip_running_lines(texts: list[str]) -> list[str]:

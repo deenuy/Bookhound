@@ -74,26 +74,26 @@ export function Reader({ id }: { id: number }) {
   if (!doc) return <Problem text={error} />;
   return (
     <div className="reader">
-      <aside className="contents">
+      <aside className="contents" data-surface="contents">
         <Link href={`/doc/${id}`} className="title">{doc.title}</Link>
         <ol className="toc">{doc.outline.map((o, i) => <li key={i} style={{ paddingLeft: o.level * 14 }}><button aria-current={o === chapter} onClick={() => turn(o.page)}><span>{o.title}</span><span>{o.page}</span></button></li>)}</ol>
         {!doc.outline.length && <p className="quiet">This file has no contents list.</p>}
       </aside>
       <section className="desk">
         <div className="bar">
-          <button onClick={() => turn(page - 1)} disabled={page <= 1}>Previous</button>
+          <button data-click="previous" onClick={() => turn(page - 1)} disabled={page <= 1}>Previous</button>
           <label>Page <input key={page} defaultValue={page} inputMode="numeric" onKeyDown={(e) => e.key === "Enter" && turn(Number(e.currentTarget.value))} onBlur={(e) => turn(Number(e.currentTarget.value))} /> of {total}</label>
-          <button onClick={() => turn(page + 1)} disabled={page >= total}>Next</button>
+          <button data-click="next" onClick={() => turn(page + 1)} disabled={page >= total}>Next</button>
           <span className="gap" />
           {pdf && <button aria-pressed={view === "text"} onClick={() => setView(view === "page" ? "text" : "page")}>Text view</button>}
           {(pdf || epub) && <><button aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.6, z - 0.2))}>−</button><button aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(2.4, z + 0.2))}>+</button></>}
-          <button aria-pressed={!!bookmark} onClick={() => (bookmark ? remove(bookmark) : annotate("bookmark"))}>{bookmark ? "Bookmarked" : "Bookmark"}</button>
+          <button data-click="bookmark" aria-pressed={!!bookmark} onClick={() => (bookmark ? remove(bookmark) : annotate("bookmark"))}>{bookmark ? "Bookmarked" : "Bookmark"}</button>
         </div>
         <Problem text={problem} />
         <div className="stage" onMouseUp={onSelect}>
           {pdf && view === "page" ? <PdfPage url={`/api/files/${id}`} page={page} zoom={zoom} marks={marks} /> : epub ? <EpubPage id={id} page={page} zoom={zoom} marks={marks} onPage={turn} /> : <TextPage id={id} page={page} marks={marks} />}
         </div>
-        {selection && <div className="popup" style={{ left: selection.x, top: selection.y }}><button onClick={() => annotate("highlight", selection.text)}>Highlight</button></div>}
+        {selection && <div className="popup" style={{ left: selection.x, top: selection.y }}><button data-click="highlight" onClick={() => annotate("highlight", selection.text)}>Highlight</button></div>}
       </section>
       <aside className="side">
         <div className="tabs" role="tablist">{(["ask", "notes", "find"] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{{ ask: "Ask", notes: "Notes", find: "Find" }[t]}</button>)}</div>

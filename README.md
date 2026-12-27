@@ -28,7 +28,7 @@ bookhound/
   db/        schema.sql, the whole data model in one file
   desktop/   Electron. Wraps all of the above into a Mac app
   infra/     dev.sh behind the Makefile, release script, Mac mini setup
-  docs/      ARCHITECTURE.md and DECISIONS.md
+  docs/      ARCHITECTURE.md, DECISIONS.md, and guides to clicks, traces and evals
   .claude/   safety hook and the change cycle skill
 ```
 

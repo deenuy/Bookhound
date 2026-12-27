@@ -1,8 +1,11 @@
 """Evals, component by component, then end to end. Every run is stored so a change can be compared with the last one.
 
-Golden questions live in evals/golden.jsonl: {question, document, page, answerable, reviewed}.
+Golden questions live in golden.jsonl: {question, document, page, answerable, reviewed}.
 `document` is a title, so the file survives a rebuilt database. An unanswerable question has no document.
+The files in ai/evals are about the sample library. Questions and claims from a real library go to DATA_DIR/evals,
+which wins when it exists, because text from someone's books does not belong in this repository. docs/EVALS-GUIDE.md has the method.
 """
+import hashlib
 import json
 import math
 import random
@@ -13,26 +16,58 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
-from . import db, prompts
-from .agent import ask
+from . import db, prompts, tracing
+from .agent import ask, nodes
 from .config import settings
-from .llm import decide, models
+from .llm import decide, models, offline
 from .retrieval import diagnose, recommend
 from .retrieval.search import Scope, search_passages
 
-GOLDEN = Path(__file__).resolve().parents[1] / "evals" / "golden.jsonl"
+SAMPLES = Path(__file__).resolve().parents[1] / "evals"
 USER = "eval"
+ENOUGH = 30  # human labels of each kind, below which a rate says little about the checker
+
+
+def own_file(name: str) -> Path:
+    return settings().data_dir.expanduser() / "evals" / name
+
+
+def _items(name: str) -> list[dict]:
+    path = own_file(name) if own_file(name).exists() else SAMPLES / name
+    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+
+
+def _append(name: str, items: list[dict]) -> int:
+    path = own_file(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.writelines(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
+    return len(items)
+
+
+def interval(hits: int, n: int) -> list[float]:
+    """The 95% range for a rate (Wilson). With twenty questions it is wide, and that is the point of showing it."""
+    if not n:
+        return [0.0, 1.0]
+    z, p = 1.96, hits / n
+    middle, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return [round(max((middle - half) / (1 + z * z / n), 0), 3), round(min((middle + half) / (1 + z * z / n), 1), 3)]
 
 
 def load_golden(include_unreviewed: bool = False) -> list[dict]:
-    items = [json.loads(x) for x in GOLDEN.read_text().splitlines() if x.strip()]
-    return [i for i in items if i.get("reviewed") or include_unreviewed]
+    return [i for i in _items("golden.jsonl") if i.get("reviewed") or include_unreviewed]
 
 
 def _save(suite: str, metrics: dict, failures: list, **config) -> dict:
     s = settings()
     config |= {"embed": s.embed_name, "chat": "offline" if models.is_offline() else s.chat_model, "rerank": s.rerank_model}
     db.rows("INSERT INTO eval_runs (suite, config, metrics, failures) VALUES (%s,%s,%s,%s)", (suite, Jsonb(config), Jsonb(metrics), Jsonb(failures)))
+    with tracing.trace(f"eval: {suite}", "evaluator", input=config, output=metrics):
+        for name, value in metrics.items():
+            for part, v in value.items() if isinstance(value, dict) else [("", value)]:
+                if isinstance(v, bool | int | float):
+                    tracing.score(f"{suite}: {name} {part}".strip(), v)
+    tracing.flush()
     return {"suite": suite, "config": config, "metrics": metrics, "failures": failures}
 
 
@@ -65,7 +100,8 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
     moves = [(g["question"], k_ or k + 1, h or k + 1) for g, k_, h in zip(golden, by_mode["keyword"], by_mode["hybrid"])]
     helped = [q for q, old, new in moves if new < old]
     hurt = [{"question": q, "keyword rank": old, "hybrid rank": new} for q, old, new in moves if new > old]
-    return _save("retrieval", metrics, failures, questions=len(golden), helped=len(helped), hurt=hurt)
+    found = sum(r is not None and r <= 5 for r in by_mode["hybrid"])
+    return _save("retrieval", metrics, failures, questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))})
 
 
 def answers(include_unreviewed: bool = False) -> dict:
@@ -86,6 +122,7 @@ def answers(include_unreviewed: bool = False) -> dict:
                 cause = "extraction" if not exists else "retrieval" if not in_evidence else "writing"
             elif c["unsupported"]:
                 cause = "unsupported statement"
+        tracing.score("eval: passed", cause is None, r["id"])  # on the trace of this answer, so a failure can be opened step by step
         if cause:
             failures.append({"question": g["question"], "cause": cause, "run": r["id"], "answer": r["answer"][:300]})
         rows.append(row)
@@ -97,7 +134,8 @@ def answers(include_unreviewed: bool = False) -> dict:
     metrics = {"cites the right page": _rate(yes, "cited_right_page"), "statements supported": round(sum(r["supported"] for r in rows) / claims, 3) if claims else None,
                "declines when it should": round(sum(not r["answered"] for r in no) / len(no), 3) if no else None,
                "p50_ms": statistics.median([r["latency"] for r in rows] or [0]), "failure causes": causes}
-    return _save("answers", metrics, failures, questions=len(rows), prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+    ranges = {"cites the right page": interval(sum(bool(r["cited_right_page"]) for r in yes), len(yes)), "declines when it should": interval(sum(not r["answered"] for r in no), len(no))}
+    return _save("answers", metrics, failures, questions=len(rows), range=ranges, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
 
 
 def _rate(items, key):
@@ -106,8 +144,7 @@ def _rate(items, key):
 
 def decision_model(max_error: float = 0.05) -> dict:
     """Is the probability worth acting on? Thresholds are chosen on one half of the labels and scored on the other."""
-    path = GOLDEN.with_name("decisions.jsonl")
-    items = [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+    items = _claims()
     t = time.perf_counter()
     ps = [decide.probability(i["claim"], i["passage"]) for i in items]
     ms = (time.perf_counter() - t) * 1000 / max(len(items), 1)
@@ -146,6 +183,88 @@ def calibration_error(pairs: list[tuple[float, bool]], bins: int = 5) -> float:
     return total
 
 
+def _claims() -> list[dict]:
+    """Claims that a person has labelled. A drafted one waits with null."""
+    return [i for i in _items("decisions.jsonl") if i.get("supported") is not None]
+
+
+def _judge(claim: str, passage: str) -> bool | None:
+    """The verdict of the same check that every answer gets. None when the model gave none."""
+    if models.is_offline():
+        return offline.overlap(claim, passage) >= 0.6
+    c = {"text": claim, "refs": [1], "ok": None, "reason": ""}
+    return c["ok"] if nodes._check_with_llm([{"text": passage}], [(0, c)]) else None
+
+
+def held_out(claim: str) -> bool:
+    """Which half a label is in. It follows from the text, so adding labels never moves an old one across."""
+    return hashlib.sha256(claim.encode()).digest()[0] % 2 == 1
+
+
+def agreement(pairs: list[tuple[bool, bool]]) -> tuple[float | None, float | None]:
+    """(share of good claims the checker accepts, share of bad claims it rejects) from (person, checker) pairs."""
+    good, bad = [j for y, j in pairs if y], [j for y, j in pairs if not y]
+    return sum(good) / len(good) if good else None, sum(not j for j in bad) / len(bad) if bad else None
+
+
+def corrected(observed: float, pairs: list[tuple[bool, bool]], rounds: int = 2000) -> dict | None:
+    """The true rate behind what an imperfect checker reports (Rogan and Gladen, 1978), with a 95% range from resampling the labels.
+    None when the checker is no better than a coin, because then its reports hold no information."""
+    def estimate(sample):
+        accepts, rejects = agreement(sample)
+        if accepts is None or rejects is None or accepts + rejects <= 1:
+            return None
+        return min(max((observed + rejects - 1) / (accepts + rejects - 1), 0), 1)
+    if (rate := estimate(pairs)) is None:
+        return None
+    draw = random.Random(0)
+    found = sorted(e for _ in range(rounds) if (e := estimate(draw.choices(pairs, k=len(pairs)))) is not None)
+    return {"rate": round(rate, 3), "range": [round(found[int(len(found) * 0.025)], 3), round(found[int(len(found) * 0.975)], 3)]}
+
+
+def checker() -> dict:
+    """Can the checker behind "7 of 7 statements supported" be trusted? It is compared with a person's labels.
+
+    Disagreements are listed for one half only. Improve the prompt with those, and leave the other half unseen, or the score means nothing."""
+    judged = [(i, v) for i in _claims() if (v := _judge(i["claim"], i["passage"])) is not None]
+    tune = [(i["supported"], v) for i, v in judged if not held_out(i["claim"])]
+    test = [(i["supported"], v) for i, v in judged if held_out(i["claim"])]
+    metrics: dict = {"labels to improve it": len(tune), "labels held out": len(test)}
+    for name, pairs in (("while improving", tune), ("held out", test)):
+        accepts, rejects = agreement(pairs)
+        metrics |= {f"accepts good claims, {name}": accepts and round(accepts, 3), f"rejects bad claims, {name}": rejects and round(rejects, 3)}
+    # Only what the model judged. A missing citation is found by code, which does not need correcting.
+    seen = passed = 0
+    for r in db.rows("SELECT checks FROM agent_runs WHERE user_id <> %s AND created_at > now() - interval '30 days' AND (checks->>'claims')::int > 0", (USER,)):
+        c = r["checks"]
+        if c.get("complete", True):
+            by_code = sum(u["reason"] in ("has no citation", "cites a passage that does not exist") for u in c["unsupported"])
+            seen, passed = seen + c["claims"] - by_code, passed + c["supported"]
+    if seen:
+        metrics |= {"claims in real answers": seen, "supported, as reported": round(passed / seen, 3)}
+        if fair := corrected(passed / seen, test):
+            metrics |= {"supported, corrected": fair["rate"], "likely range": "{:.0%} to {:.0%}".format(*fair["range"])}
+    if min(sum(y for y, _ in test), sum(not y for y, _ in test)) < ENOUGH:
+        metrics["note"] = f"Too few labels to trust these rates. Aim for {ENOUGH} good and {ENOUGH} bad claims in the held out half."
+    return _save("checker", metrics, [i | {"checker": v} for i, v in judged if v != i["supported"] and not held_out(i["claim"])], prompt=prompts.label("verify"))
+
+
+def draft_claims(n: int = 40) -> int:
+    """Claims from real answers with the passage they cite, for a person to label. The checker's own view is left out, so it can not sway anyone."""
+    have, bad, good = {i["claim"] for i in _items("decisions.jsonl")}, [], []
+    for r in db.rows("SELECT answer, sources, checks FROM agent_runs WHERE user_id <> %s AND (checks->>'claims')::int > 0 ORDER BY random() LIMIT 400", (USER,)):
+        doubted = {u["text"] for u in r["checks"]["unsupported"]}
+        for c in nodes.split_claims(r["answer"]):
+            passage = next((s["text"] for s in r["sources"] if [s["n"]] == c["refs"]), "")
+            if passage and len(passage) < 1200 and c["text"] not in have:  # a stored source stops at 1200 characters, and half a passage can not be judged
+                have.add(c["text"])
+                (bad if c["text"] in doubted else good).append({"claim": c["text"], "passage": passage, "supported": None})
+    picked = bad[: n // 2]
+    picked += good[: n - len(picked)]
+    random.shuffle(picked)
+    return _append("decisions.jsonl", picked)
+
+
 def reports() -> dict:
     """Runs every open "can't find it" report again and closes the ones search now answers on the first page."""
     open_reports = db.rows("SELECT * FROM search_reports WHERE fixed_at IS NULL ORDER BY id")
@@ -169,8 +288,8 @@ def identification() -> dict:
 
 
 def recommendations(user: str, k: int = 10) -> dict:
-    """Time-split replay: at each first open, would the list built from earlier events have contained it?"""
-    opens = db.rows("SELECT document_id, min(created_at) AS at FROM events WHERE user_id=%s AND kind='open' GROUP BY 1 ORDER BY 2", (user,))
+    """Time-split replay: at each first open, would the list from an hour earlier have contained it? The click that led to the open must not count as a guess."""
+    opens = db.rows("SELECT document_id, min(created_at) - interval '1 hour' AS at FROM events WHERE user_id=%s AND kind='open' GROUP BY 1 ORDER BY 2", (user,))
     test = opens[len(opens) // 2:][-100:]
     if len(opens) < 20:
         return {"suite": "recommendations", "metrics": {"opens so far": len(opens)}, "note": "Needs at least 20 opened documents before a replay means anything."}
@@ -183,21 +302,28 @@ class DraftQuestion(BaseModel):
     usable: bool
 
 
+# What readers ask differs in kind and in wording. Without this a model asks for one fact, in the passage's own words, and search looks better than it is.
+KINDS = ("asks for one fact", "asks how to do something", "asks why something is so", "compares two things")
+WORDING = ("in the terms of an expert", "in everyday words, without the special terms of the passage", "in three to six words, as typed into a search box")
+
+
 def draft_golden(n: int = 50) -> int:
-    """Writes candidate questions from random passages. They count only after a person sets reviewed to true."""
+    """Writes candidate questions from random passages, each with the closest other passage as a trap. They count only after a person sets reviewed to true."""
     if models.is_offline():
         raise RuntimeError("Drafting questions needs a chat model")
-    picks = db.rows("""SELECT c.text, c.page_no, d.title FROM chunks c JOIN documents d ON d.id=c.document_id JOIN collections k ON k.name=d.collection
+    picks = db.rows("""SELECT c.id, c.document_id, c.text, c.page_no, d.title FROM chunks c JOIN documents d ON d.id=c.document_id JOIN collections k ON k.name=d.collection
                        WHERE k.ai_enabled AND c.tokens > 120 ORDER BY random() LIMIT %s""", (n,))
     out = []
-    for p in picks:
-        d = models.ask_json("draft_golden", DraftQuestion, prompts.get("draft_golden"), f"{p['title']}\n\n{p['text']}")
+    for i, p in enumerate(picks):
+        kind, wording = KINDS[i % len(KINDS)], WORDING[i % len(WORDING)]
+        near = db.one("""SELECT c.text FROM chunks c JOIN chunks s ON s.id=%s JOIN documents d ON d.id=c.document_id JOIN collections k ON k.name=d.collection
+                         WHERE k.ai_enabled AND (c.document_id, c.page_no) <> (s.document_id, s.page_no) AND c.embedding IS NOT NULL ORDER BY c.embedding <=> s.embedding LIMIT 1""", (p["id"],))
+        with tracing.trace("draft a golden question"):
+            d = models.ask_json("draft_golden", DraftQuestion, prompts.get("draft_golden", kind=kind, wording=wording),
+                                f"{p['title']}\n\n{p['text']}" + (f"\n\nSimilar passage:\n{near['text'][:1500]}" if near else ""))
         if d.usable:
-            out.append({"question": d.question, "document": p["title"], "page": p["page_no"], "answerable": True, "reviewed": False})
-    random.shuffle(out)
-    with GOLDEN.open("a") as f:
-        f.writelines(json.dumps(o) + "\n" for o in out)
-    return len(out)
+            out.append({"question": d.question, "document": p["title"], "page": p["page_no"], "answerable": True, "reviewed": False, "kind": kind, "wording": wording})
+    return _append("golden.jsonl", out)
 
 
 def check_gate(result: dict, baseline: dict | None, tolerance: float = 0.02) -> list[str]:

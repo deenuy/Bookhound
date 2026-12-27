@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import httpx
 import numpy as np
-from openai import OpenAI
+from openai import APIStatusError, OpenAI
 from pydantic import BaseModel
 
 from ..config import EMBED_DIMS, settings
@@ -56,7 +56,7 @@ def needed() -> dict[str, str]:
     """Model name to what it is for. One model can serve several purposes."""
     s, out = settings(), {}
     for name, use in ((s.embed_model, "search by meaning"), (s.chat_model, "answers"), (s.vision_model if s.vision_mode != "off" else "", "recognising documents"),
-                      (s.decision_model, "quick checks")):
+                      (s.decision_model, "quick checks"), (s.ocr_model, "reading scans")):
         if name:
             out[name] = f"{out[name]} and {use}" if name in out else use
     return out
@@ -78,7 +78,8 @@ def status() -> dict:
     except (httpx.HTTPError, KeyError, ValueError):
         have = set()
     items = [{"name": n, "use": u, "installed": n in have or n + ":latest" in have} for n, u in needed().items()]
-    return {"ready": all(i["installed"] or i["name"] == settings().decision_model for i in items), "server": True, "can_download": True, "offline": False, "models": items}
+    optional = {settings().decision_model, settings().ocr_model}  # there is a way to work without these
+    return {"ready": all(i["installed"] or i["name"] in optional for i in items), "server": True, "can_download": True, "offline": False, "models": items}
 
 
 def download() -> Iterator[dict]:
@@ -105,6 +106,22 @@ def _options() -> dict:
     return {"temperature": 0.1, **({"reasoning_effort": effort} if effort else {})}
 
 
+_unconstrained: set[str] = set()  # models whose server can not hold them to a schema
+
+
+def _create_json(model: str, messages: list, fmt: dict):
+    """Ollama's MLX engine answers 501 when it was built without its grammar library. The prompt holds the schema and the answer is checked, so plain text will do."""
+    create = _client(settings().model_base_url).chat.completions.create
+    if model not in _unconstrained:
+        try:
+            return create(model=model, messages=messages, response_format=fmt, **_options())
+        except APIStatusError as e:
+            if e.status_code != 501:
+                raise
+            _unconstrained.add(model)
+    return create(model=model, messages=messages, **_options())
+
+
 def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str, images: list[bytes] = ()) -> T:
     """Structured output validated by Pydantic, with one repair attempt that shows the model its own error."""
     s = settings()
@@ -118,7 +135,7 @@ def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str
     fmt = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}
     for attempt in (1, 2):
         with model_call(purpose, model, input=user) as usage:
-            r = _client(s.model_base_url).chat.completions.create(model=model, messages=messages, response_format=fmt, **_options())
+            r = _create_json(model, messages, fmt)
             text = usage["output"] = r.choices[0].message.content or ""
             if r.usage:
                 usage["in"], usage["out"] = r.usage.prompt_tokens, r.usage.completion_tokens
@@ -129,6 +146,18 @@ def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str
                 raise
             messages += [{"role": "assistant", "content": text}, {"role": "user", "content": f"That was not valid: {e}. Reply with corrected JSON only."}]
     raise AssertionError("unreachable")
+
+
+def read_page(image: bytes) -> str:
+    """The text of one page image. The caller must check it: a vision model can leave lines out or make them up."""
+    s = settings()
+    with model_call("ocr", s.ocr_model) as usage:
+        r = _client(s.model_base_url).chat.completions.create(model=s.ocr_model, temperature=0, max_tokens=8192, messages=[{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(image).decode()}},
+            {"type": "text", "text": "Text Recognition:"}]}])  # the wording this model was trained on
+        if r.usage:
+            usage["in"], usage["out"] = r.usage.prompt_tokens, r.usage.completion_tokens
+    return re.sub(r"^```\w*$", "", r.choices[0].message.content or "", flags=re.M).strip()
 
 
 def stream_text(purpose: str, system: str, user: str) -> Iterator[str]:

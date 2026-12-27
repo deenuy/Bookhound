@@ -2,6 +2,8 @@
 
 One EPUB section can be very long, so its text is cut into pages of about 3,000 characters. The same page numbers
 are used for search, citations and the reader.
+
+A Mac can show an EPUB as a file when it is really a folder. Such a folder is read as the one book it is.
 """
 import posixpath
 import re
@@ -72,8 +74,39 @@ def split_pages(text: str) -> list[str]:
     return pages + [buf] if buf else pages
 
 
-def _read(z: zipfile.ZipFile, name: str) -> bytes:
-    if z.getinfo(name).file_size > MAX_MEMBER:
+def is_unpacked(path: Path) -> bool:
+    return path.suffix.lower() == ".epub" and path.is_dir() and (path / "META-INF/container.xml").is_file()
+
+
+def files_in(folder: Path) -> list[Path]:
+    """Links are left out, so nothing outside the folder can be reached through it."""
+    return sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink() and not p.name.startswith("."))
+
+
+def measure(path: Path) -> tuple[int, float]:
+    """Size and time of the last change, for a file or an unpacked book."""
+    stats = [p.stat() for p in files_in(path)] if path.is_dir() else [path.stat()]
+    return sum(s.st_size for s in stats), max((s.st_mtime for s in stats), default=0.0)
+
+
+class _Folder:
+    """An unpacked book, with the few methods of ZipFile that are used here."""
+    def __init__(self, path: Path):
+        self.files = {p.relative_to(path).as_posix(): p for p in files_in(path)}
+
+    def __enter__(self): return self
+    def __exit__(self, *_): return None
+    def namelist(self) -> list[str]: return list(self.files)
+    def size(self, name: str) -> int: return self.files[name].stat().st_size
+    def read(self, name: str) -> bytes: return self.files[name].read_bytes()
+
+
+def _open(path: Path) -> "zipfile.ZipFile | _Folder":
+    return _Folder(Path(path)) if Path(path).is_dir() else zipfile.ZipFile(path)
+
+
+def _read(z: "zipfile.ZipFile | _Folder", name: str) -> bytes:
+    if (z.size(name) if isinstance(z, _Folder) else z.getinfo(name).file_size) > MAX_MEMBER:
         raise ValueError(f"{name} is too large to open")
     return z.read(name)
 
@@ -83,19 +116,19 @@ def _join(base: str, href: str) -> str:
 
 
 def load(path: Path) -> Epub:
-    return _load(str(path), path.stat().st_mtime)
+    return _load(str(path), measure(path)[1])
 
 
 @lru_cache(maxsize=4)
 def _load(path: str, _mtime: float) -> Epub:
     from .extract import clean
-    with zipfile.ZipFile(path) as z:
+    with _open(path) as z:
         names = set(z.namelist())
         if "META-INF/encryption.xml" in names:
             methods = set(re.findall(rb'EncryptionMethod[^>]*Algorithm="([^"]+)"', _read(z, "META-INF/encryption.xml")))
             if {m.decode() for m in methods} - FONT_SCRAMBLING:
                 raise ValueError("This EPUB is protected by DRM and can not be read")
-        opf_name = re.search(r'full-path="([^"]+)"', _read(z, "META-INF/container.xml").decode("utf-8", "replace")).group(1)
+        opf_name = re.search(r"""full-path\s*=\s*["']([^"']+)""", _read(z, "META-INF/container.xml").decode("utf-8", "replace")).group(1)
         opf = BeautifulSoup(_read(z, opf_name), "html.parser")
         def meta(tag): return clean(t.get_text(" ", strip=True)) if (t := opf.find("dc:" + tag)) else ""
         book = Epub(title=meta("title"), author="; ".join(clean(a.get_text(" ", strip=True)) for a in opf.find_all("dc:creator")), publisher=meta("publisher"))
@@ -154,14 +187,14 @@ def cover_bytes(path: Path) -> bytes | None:
     book = load(path)
     if not book.cover or book.cover.endswith(".svg"):
         return None
-    with zipfile.ZipFile(path) as z:
+    with _open(path) as z:
         return _read(z, book.cover) if book.cover in z.namelist() else None
 
 
 def image(path: Path, name: str) -> tuple[bytes, str] | None:
     """Only images leave the archive. Scripts, styles and anything else stay inside it."""
     kind = IMAGES.get(Path(name).suffix.lower())
-    with zipfile.ZipFile(path) as z:
+    with _open(path) as z:
         return (_read(z, name), kind) if kind and name in z.namelist() else None
 
 
@@ -172,7 +205,7 @@ def render(path: Path, page: int, doc_id: int) -> dict | None:
         return None
     index = book.pages[page - 1][0]
     name, numbers = book.sections[index], [n for n, (s, _) in enumerate(book.pages, 1) if s == index]
-    with zipfile.ZipFile(path) as z:
+    with _open(path) as z:
         soup = BeautifulSoup(_read(z, name), "html.parser")
     body = soup.body or soup
     for svg in body("svg"):  # publishers often wrap the cover in an svg

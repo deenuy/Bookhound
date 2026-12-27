@@ -115,6 +115,19 @@ def regenerate_embeddings():
     ingest.regenerate_embeddings()
 
 
+@app.command()
+def draw_graphs(name: str = typer.Argument(None, help="answers, ingestion, identification, search or recommendations")):
+    """Print the LangGraph graphs as Mermaid diagrams, drawn from the code."""
+    from .agent import graph
+    from .ingestion import identify
+    from .retrieval import recommend, search
+    graphs = {"answers": graph.GRAPH, "ingestion": ingest.GRAPH, "identification": identify.GRAPH, "search": search.GRAPH, "recommendations": recommend.GRAPH}
+    if name and name not in graphs:
+        raise typer.BadParameter("Choose one of " + ", ".join(graphs))
+    for n in [name] if name else graphs:
+        typer.echo(f"%% {n}\n{graphs[n].get_graph().draw_mermaid()}")
+
+
 @eval_app.command()
 def retrieval(k: int = 10, unreviewed: bool = False, gate: bool = False):
     """Keyword, meaning and hybrid on the same questions. With --gate it fails if hybrid got worse."""
@@ -169,6 +182,23 @@ def decisions(max_error: float = 0.05):
 
 
 @eval_app.command()
+def checker():
+    """Compare the check behind "statements supported" with a person's labels, and correct what it reports."""
+    ready()
+    r = evals.checker()
+    for a, b in r["metrics"].items():
+        typer.echo(f"{a}: {b}")
+    for f in r["failures"]:
+        typer.echo(f"a person said {f['supported']}, the checker said {f['checker']}: {f['claim']}")
+
+
+@eval_app.command()
+def draft_claims(n: int = 40):
+    """Collect claims from real answers, for a person to label. They go to DATA_DIR/evals/decisions.jsonl."""
+    typer.echo(f"{evals.draft_claims(n)} to label in {evals.own_file('decisions.jsonl')}")
+
+
+@eval_app.command()
 def identification():
     typer.echo(evals.identification())
 
@@ -181,7 +211,7 @@ def recommendations(user: str):
 @eval_app.command()
 def draft(n: int = 50):
     """Draft golden questions from random passages, for a person to review."""
-    typer.echo(f"{evals.draft_golden(n)} drafted")
+    typer.echo(f"{evals.draft_golden(n)} to review in {evals.own_file('golden.jsonl')}")
 
 
 if __name__ == "__main__":

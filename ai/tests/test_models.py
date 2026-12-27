@@ -13,6 +13,7 @@ from bookhound.retrieval.search import Scope
 
 REPLIES: dict[str, list] = {}
 SEEN: list[dict] = []
+NO_GRAMMAR: set[str] = set()  # models that answer 501 to structured output
 NOUL: dict[str, float] = {}  # word in the question -> probability returned
 
 
@@ -34,6 +35,8 @@ class Stub(BaseHTTPRequestHandler):
         if self.path.endswith("/embeddings"):
             texts = [t.removeprefix(models.QUERY_INSTRUCTION) for t in body["input"]]
             return self.reply({"object": "list", "model": "m", "data": [{"object": "embedding", "index": i, "embedding": v.tolist()} for i, v in enumerate(offline.embed(texts))], "usage": {"prompt_tokens": 9, "total_tokens": 9}})
+        if "response_format" in body and body["model"] in NO_GRAMMAR:
+            return self.reply({"error": {"message": "structured output is unavailable"}}, 501)
         kind = body["response_format"]["json_schema"]["name"] if "response_format" in body else "write"
         text = REPLIES[kind].pop(0)
         if not body.get("stream"):
@@ -45,9 +48,9 @@ class Stub(BaseHTTPRequestHandler):
             self.wfile.write(("data: " + json.dumps({"id": "1", "object": "chat.completion.chunk", "created": 0, "model": "m", "choices": [{"index": 0, "delta": {"content": part + " "}}]}) + "\n\n").encode())
         self.wfile.write(b"data: [DONE]\n\n")
 
-    def reply(self, obj):
+    def reply(self, obj, status=200):
         data = json.dumps(obj).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(data)))
         self.end_headers()
@@ -177,3 +180,94 @@ def test_a_prompt_on_trial_reaches_the_model(live, tmp_path, monkeypatch):
             ask("What about chunk size?", Scope("me"))
         systems = [b["messages"][0]["content"] for b in SEEN if "messages" in b]
         assert [x.startswith(told) for x in systems] == [False, True, False]
+
+
+FOUND = {"doc_type": "report", "confidence": 0.9, "evidence": ["logo"], "title": "Seen Title", "authors": ["Ada Seen"], "year": 2020, "publisher": "Seen House",
+         "summary": "What it covers.", "topics": ["Databases", "Not on the list"]}
+
+
+def _book(**more):
+    from bookhound.ingestion.extract import Front
+    return Front(300, ["A Handbook", "Copyright 2021. All rights reserved."], images=[b"jpeg"], headline="A Handbook", **more)
+
+
+def test_vision_fills_gaps_without_overruling_sure_rules(live, tmp_path):
+    from bookhound.ingestion.identify import identify
+    REPLIES["Identity"] = [json.dumps(FOUND)]
+    d = identify(_book(), tmp_path / "x.pdf")
+    assert (d["doc_type"], d["type_source"], d["title"], d["year"]) == ("book", "rules", "A Handbook", 2021)  # known already
+    assert (d["authors"], d["publisher"], d["topics"]) == (["Ada Seen"], "Seen House", ["Databases"])
+    SEEN.clear()
+    assert identify(_book(meta_title="A Handbook", meta_author="Known Writer"), tmp_path / "x.pdf")["authors"] == ["Known Writer"]
+    assert SEEN == []  # nothing was missing, so nothing was asked
+
+
+def test_an_unusable_vision_answer_leaves_the_rules(live, tmp_path):
+    from bookhound.ingestion.identify import identify
+    REPLIES["Identity"] = ["not json", "still not json"]
+    d = identify(_book(), tmp_path / "x.pdf")
+    assert (d["doc_type"], d["title"], d["authors"]) == ("book", "A Handbook", []) and "no usable answer" in d["evidence"][-1]
+
+
+def test_a_collection_that_opted_out_reaches_no_model(live, tmp_path, monkeypatch):
+    from bookhound.ingestion import ingest, ocr
+    from test_library import _scan
+    monkeypatch.setattr(settings(), "ocr_model", "ocr-test")
+    monkeypatch.setattr(settings(), "vision_mode", "always")
+    use_decisions(monkeypatch)
+    monkeypatch.setattr(ocr, "engine", lambda: ("fake", lambda _, pages: ["Words that were read from the page by the classical engine." for _ in pages]))
+    db.rows("INSERT INTO collections (name, ai_enabled) VALUES ('Sealed', false) ON CONFLICT (name) DO UPDATE SET ai_enabled=false")
+    _scan(tmp_path / "sealed.pdf")
+    ingest.add_documents(tmp_path, "Sealed")
+    ingest.process_documents()
+    d = db.one("SELECT * FROM documents WHERE collection='Sealed'")
+    assert (d["stage"], d["extractor"]) == ("ready", "fake") and SEEN == []
+    db.rows("DELETE FROM documents WHERE id=%s", (d["id"],))
+
+
+def test_vision_ocr_is_used_only_when_it_agrees_and_goes_when_ai_is_turned_off(live, tmp_path, monkeypatch):
+    from bookhound.ingestion import ingest, ocr
+    from test_library import _scan
+    words = "The keeper wrote the weather down every morning before the boats left the harbour."
+    monkeypatch.setattr(settings(), "ocr_model", "ocr-test")
+    monkeypatch.setattr(settings(), "vision_mode", "off")
+    monkeypatch.setattr(ocr, "engine", lambda: ("fake", lambda _, pages: [words for _ in pages]))
+    REPLIES["write"] = [f"```markdown\n## Log\n{words}\n```", "Something else entirely, which nobody ever wrote on this page.", words[:30]]
+    _scan(tmp_path / "log.pdf")
+    ingest.add_documents(tmp_path, "Logs")
+    ingest.run_stage("identify", ingest.claim("identify"))
+    assert len(REPLIES["write"]) == 3  # cataloguing does not wait for the slow reader
+    ingest.process_documents()
+    d = db.one("SELECT * FROM documents WHERE collection='Logs'")
+    def texts(): return [r["text"] for r in db.rows("SELECT text FROM pages WHERE document_id=%s ORDER BY page_no", (d["id"],))]
+    assert d["extractor"] == "vision:ocr-test" and texts() == [f"## Log\n{words}", words, words]
+    assert db.one("SELECT count(*) AS n FROM model_calls WHERE purpose='ocr' AND model='ocr-test'")["n"] == 3
+    ingest.set_ai("Logs", False)
+    assert texts() == []
+    SEEN.clear()
+    ingest.process_documents()
+    assert texts() == [words] * 3 and SEEN == [] and db.one("SELECT extractor FROM documents WHERE id=%s", (d["id"],))["extractor"] == "fake"
+    db.rows("DELETE FROM documents WHERE id=%s", (d["id"],))
+
+
+def test_a_missing_ocr_model_does_not_stop_the_worker(live, monkeypatch):
+    s = settings()
+    monkeypatch.setattr(s, "ocr_model", "ocr-test")
+    monkeypatch.setattr(models, "_ollama", lambda: "http://ollama")
+    have = [s.embed_model, s.chat_model, s.vision_model]
+    monkeypatch.setattr(models.httpx, "get", lambda *_, **__: models.httpx.Response(200, json={"models": [{"name": n} for n in have]}))
+    state = models.status()
+    assert state["ready"] and [m["name"] for m in state["models"] if not m["installed"]] == ["ocr-test"]
+    have.remove(s.embed_model)
+    assert not models.status()["ready"]
+
+
+def test_a_server_without_structured_output_still_answers(live, monkeypatch):
+    monkeypatch.setattr(models, "_unconstrained", set())
+    monkeypatch.setitem(globals(), "NO_GRAMMAR", {settings().vision_model})
+    from bookhound.ingestion.identify import Identity
+    REPLIES["write"] = ["```json\n" + json.dumps(FOUND) + "\n```", "no json", json.dumps(FOUND)]
+    assert models.ask_json("identify", Identity, "s", "u", [b"x"]).title == "Seen Title"
+    SEEN.clear()
+    assert models.ask_json("identify", Identity, "s", "u", [b"x"]).title == "Seen Title"  # repaired once, as usual
+    assert len(SEEN) == 2 and all("response_format" not in b for b in SEEN)  # the refusal is remembered

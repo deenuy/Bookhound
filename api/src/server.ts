@@ -3,11 +3,13 @@
 import { timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import { account, signedIn } from "./account.ts";
+import { activity } from "./activity.ts";
 import { ai } from "./ai.ts";
 import { add } from "./add.ts";
 import { library } from "./library.ts";
 import { notebooks } from "./notebooks.ts";
 import { reader } from "./reader.ts";
+import { reviews } from "./reviews.ts";
 import { shelves } from "./shelves.ts";
 
 declare module "fastify" {
@@ -59,4 +61,6 @@ await app.register(reader, { prefix: "/api" });
 await app.register(shelves, { prefix: "/api" });
 await app.register(ai, { prefix: "/api" });
 await app.register(add, { prefix: "/api" });
+await app.register(activity, { prefix: "/api" });
+await app.register(reviews, { prefix: "/api" });
 await app.listen({ host: "127.0.0.1", port: Number(process.env.API_PORT ?? 4000) });

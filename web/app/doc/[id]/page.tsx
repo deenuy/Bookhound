@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { use, useState } from "react";
 import { AddToNotebook } from "@/components/Notebooks";
-import { Collections, Marks, type Mark } from "@/components/Shelf";
+import { Collections, Cover, Marks, type Mark } from "@/components/Shelf";
 import { Problem, Row, Type, useApi } from "@/components/ui";
 import { api, citation, TYPE_NAMES, type Doc } from "@/lib";
 
@@ -23,7 +23,7 @@ export default function Document({ params }: { params: Promise<{ id: string }> }
   return (
     <div className="document">
       <aside>
-        <img src={`/api/covers/${id}`} alt={`Cover of ${d.title}`} />
+        <Cover key={`${d.id} ${d.stage}`} d={d} />
         <Link className="button main" href={`/read/${id}?page=${d.last_page ?? 1}&from=doc`}>{d.last_page ? `Continue at page ${d.last_page}` : "Read"}</Link>
         <Marks id={d.id} mark={d.mark} onChange={reload} />
         <AddToNotebook document={Number(id)} />
@@ -47,8 +47,8 @@ export default function Document({ params }: { params: Promise<{ id: string }> }
             </form>)}
           <Problem text={problem} />
         </div>
-        {d.outline.length > 0 && <><h2>Contents</h2><ol className="toc">{d.outline.map((o, i) => <li key={i} style={{ paddingLeft: o.level * 20 }}><Link href={`/read/${id}?page=${o.page}&from=doc`}><span>{o.title}</span><span>{o.page}</span></Link></li>)}</ol></>}
-        {!!similar.data?.length && <><h2>Close to this</h2>{similar.data.map((x) => <Row key={x.id} d={x} />)}</>}
+        {d.outline.length > 0 && <><h2>Contents</h2><ol className="toc" data-surface="contents">{d.outline.map((o, i) => <li key={i} style={{ paddingLeft: o.level * 20 }}><Link href={`/read/${id}?page=${o.page}&from=doc`}><span>{o.title}</span><span>{o.page}</span></Link></li>)}</ol></>}
+        {!!similar.data?.length && <div data-surface="similar"><h2>Close to this</h2>{similar.data.map((x) => <Row key={x.id} d={x} />)}</div>}
       </section>
     </div>
   );

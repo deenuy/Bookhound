@@ -4,6 +4,35 @@ Changes that a person who runs Bookhound would notice, newest first. The format 
 
 Sections are Security, Added, Changed, Fixed and Removed. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## Unreleased
+
+### Added
+
+- **Your library on another computer.** The Mac app can show a library that runs on a Mac mini. It says when it is connected and reconnects by itself.
+- **Better catalogue entries.** The first ten pages are read instead of three, and a vision model fills in a missing title or authors.
+- **A vision model for scans.** Set `OCR_MODEL`, for example to `glm-ocr`. Its text is used only where the built-in text recognition agrees.
+
+- **Every AI step can be followed.** Ingestion, search, recommendations and answers are graphs, and Langfuse shows each run step by step with quality scores. Text is withheld by default.
+
+- **Extra copies out of the way.** Set `DUPLICATES_DIR` and second copies of a book are moved there, with a list of what came from where.
+
+- **Activity.** A new page shows what you come back to, your last 30 days and each click as it happens, and these feed the suggestions. Clicks are kept as ids on your own computer, never as text. You can download them, delete them or turn recording off. The database gets one new table and two columns by itself.
+- **An optional event stream.** Set `NATS_URL` to send clicks through a NATS JetStream server on the same computer. Without it they go straight to the database.
+- **Review answers.** A new page, reached from Quality, shows your own answers one at a time. Say what went wrong first, name the kinds of mistake, and see which is most common.
+- **A checker that is itself checked.** `bookhound eval checker` compares the check behind "statements supported" with your labels and corrects what it reports. Results on Quality now show a likely range. `docs/EVALS-GUIDE.md` explains the method.
+- **A guide to clicks and reviews**, in `docs/CLICKSTREAM-GUIDE.md`: how it works, a runbook for developers and a walkthrough for an interview.
+- **A first-time guide to the traces**, in `docs/TRACING-GUIDE.md`, and `bookhound draw-graphs` to draw every graph from the code.
+
+### Changed
+
+- Indexing gives way while you ask questions, and continues where it stopped.
+
+### Fixed
+
+- An EPUB that was unpacked into a folder is added as one book, not as loose web pages.
+- The services keep working after Postgres restarts.
+- Every cover on a shelf has the same height, and a book without a cover yet shows its title on its own page.
+
 ## What's New in Bookhound 0.3.0 - 2026-12-26
 
 The first public release.

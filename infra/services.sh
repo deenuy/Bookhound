@@ -37,6 +37,13 @@ curl -sf http://127.0.0.1:11434/api/version >/dev/null && [ ! -f "$AGENTS/com.bo
 service ollama "$ROOT" "$OLLAMA" serve
 service ai "$ROOT/ai" "$UV" run uvicorn bookhound.server:app --host 127.0.0.1 --port 8000
 service worker "$ROOT/ai" "$UV" run bookhound process-documents --watch
+# The click stream, only when .env asks for it. The api works without it and joins when it appears. The token is read at start, so it is not in the plist.
+setting() { sed -n "s/^$1=//p" "$ROOT/.env" | tail -1; }
+if [ -n "$(setting NATS_URL)" ]; then
+  if NATS="$(command -v nats-server)" && [ -n "$(setting NATS_TOKEN)" ] && [ -n "$(setting DATA_DIR)" ]; then
+    service stream "$ROOT" /bin/sh -c 'NATS_TOKEN="$(sed -n s/^NATS_TOKEN=//p .env)" exec "$0" -c infra/nats.conf --store_dir "$1/stream"' "$NATS" "$(setting DATA_DIR)"
+  else echo "NATS_URL is set, but nats-server, NATS_TOKEN or DATA_DIR is missing. Clicks go straight to Postgres."; fi
+fi
 service api "$ROOT/api" "$NODE" --env-file=../.env src/server.ts
 service web "$ROOT/web" "$NODE" ../node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
 

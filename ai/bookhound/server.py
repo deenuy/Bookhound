@@ -78,10 +78,12 @@ def health():
 def do_search(body: SearchIn, x_user: str = Header()):
     start = time.perf_counter()
     scope = Scope(x_user, document_id=body.document_id, doc_type=body.doc_type, topic=body.topic, notebook_id=body.notebook_id)
-    passages = search.search_passages(body.q, scope, body.k, body.mode, per_document=body.k if body.document_id else 3)
-    documents = [] if body.document_id else search.search_library(body.q, scope, 6)
-    about = {} if body.document_id else search.describe_matches(body.q, list({p.document_id for p in passages}), scope)
-    ms, sid = int((time.perf_counter() - start) * 1000), str(uuid.uuid4())
+    sid = str(uuid.uuid4())
+    with tracing.trace("search page", id=sid, user=x_user, input=body.q):
+        passages = search.search_passages(body.q, scope, body.k, body.mode, per_document=body.k if body.document_id else 3)
+        documents = [] if body.document_id else search.search_library(body.q, scope, 6)
+        about = {} if body.document_id else search.describe_matches(body.q, list({p.document_id for p in passages}), scope)
+    ms = int((time.perf_counter() - start) * 1000)
     if not body.document_id:
         db.rows("""INSERT INTO searches (id,user_id,query,mode,results,latency_ms,notebook_id)
                    VALUES (%s,%s,%s,%s,%s,%s,(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
@@ -96,7 +98,8 @@ class DiagnoseIn(BaseModel):
 
 @app.post("/diagnose")
 def do_diagnose(body: DiagnoseIn, x_user: str = Header()):
-    return diagnose.diagnose(body.q, body.looking_for, x_user)
+    with tracing.trace("diagnose", user=x_user, input=body.q):
+        return diagnose.diagnose(body.q, body.looking_for, x_user)
 
 
 @app.post("/ask")
@@ -149,7 +152,8 @@ def do_recommend(k: int = 8, x_user: str = Header()):
 def do_similar(doc_id: int, x_user: str = Header()):
     if not db.one("SELECT 1 AS x FROM documents d WHERE d.id=%(src)s AND " + Scope(x_user).where()[0], Scope(x_user).where()[1] | {"src": doc_id}):
         raise HTTPException(404)
-    return recommend.similar_documents(doc_id, Scope(x_user), 6)
+    with tracing.trace("similar", "retriever", user=x_user, metadata={"document": doc_id}):
+        return recommend.similar_documents(doc_id, Scope(x_user), 6)
 
 
 class CollectionIn(BaseModel):

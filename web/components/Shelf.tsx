@@ -31,7 +31,7 @@ export function Card({ d }: { d: Doc }) {
     <article className="entry">
       <Link href={`/doc/${d.id}`} className="stand" tabIndex={-1} aria-hidden><Cover d={d} /></Link>
       {mark === "finished" ? <span className="badge" title="Finished"><Icon name="check" /><span className="hidden">Finished</span></span>
-        : <button className="plain badge" aria-pressed={mark === "want"} aria-label={`Want to read ${d.title}`} title="Want to read" onClick={() => setMark(d.id, want).then(() => { setLocal(want); setError(""); }, (e) => setError(e.message))}><Icon name="want" /></button>}
+        : <button className="plain badge" aria-pressed={mark === "want"} aria-label={`Want to read ${d.title}`} title="Want to read" data-click="want" onClick={() => setMark(d.id, want).then(() => { setLocal(want); setError(""); }, (e) => setError(e.message))}><Icon name="want" /></button>}
       <h3><Link href={`/doc/${d.id}`} title={d.title}>{d.title}</Link></h3>
       <p>{[d.authors.length > 2 ? `${d.authors[0]} and ${d.authors.length - 1} others` : d.authors.join(", "), d.year].filter(Boolean).join(", ")}</p>
       <p><Type of={d.doc_type} />{percent(d) > 0 && mark !== "finished" && <span>{percent(d)}% read</span>}</p>
@@ -41,14 +41,14 @@ export function Card({ d }: { d: Doc }) {
 }
 
 /** One row of covers that scrolls sideways, by touch, trackpad, keyboard or the arrows. */
-export function Shelf({ title, note, href, docs }: { title: string; note: string; href: string; docs: Doc[] }) {
+export function Shelf({ title, note, href, docs, surface }: { title: string; note: string; href: string; docs: Doc[]; surface: string }) {
   const row = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ start: true, end: true });
   const look = () => { const r = row.current; if (r) setEdge({ start: r.scrollLeft < 4, end: r.scrollLeft + r.clientWidth > r.scrollWidth - 4 }); };
   useEffect(() => { look(); const o = new ResizeObserver(look); if (row.current) o.observe(row.current); return () => o.disconnect(); }, [docs]);
   const move = (by: number) => row.current?.scrollBy({ left: by * row.current.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   return (
-    <section className="shelf">
+    <section className="shelf" data-surface={surface}>
       <h2><Link href={href}>{title}<Icon name="next" /></Link></h2>
       <p className="quiet">{note}</p>
       <div className="slide">
@@ -67,8 +67,8 @@ export function Marks({ id, mark, onChange }: { id: number; mark: Mark | null; o
   const [error, setError] = useState("");
   const press = (m: Mark) => setMark(id, mark === m ? null : m).then(() => { setError(""); onChange(); }, (e) => setError(e.message));
   return <>
-    <button aria-pressed={mark === "want"} onClick={() => press("want")}><Icon name="want" />Want to read</button>
-    <button aria-pressed={mark === "finished"} onClick={() => press("finished")}><Icon name="done" />Finished</button>
+    <button data-click="want" aria-pressed={mark === "want"} onClick={() => press("want")}><Icon name="want" />Want to read</button>
+    <button data-click="finished" aria-pressed={mark === "finished"} onClick={() => press("finished")}><Icon name="done" />Finished</button>
     <Problem text={error} />
   </>;
 }

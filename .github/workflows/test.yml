@@ -22,3 +22,5 @@ jobs:
         working-directory: ai
       - run: python3 .claude/hooks/test_guard.py && node infra/release.mjs check
       - run: npm ci && npm run build && npm run typecheck
+      - run: npm test -w api # the click tests, on the database pytest has made. The stream test is skipped without a NATS server
+        env: { DATABASE_URL: "postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound_test" }

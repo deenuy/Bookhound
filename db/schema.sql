@@ -262,3 +262,71 @@ CREATE TABLE IF NOT EXISTS tags (
   PRIMARY KEY (user_id, tag, document_id)
 );
 CREATE INDEX IF NOT EXISTS tags_document ON tags (document_id, user_id);
+
+-- Clicks. Every press of a link or button in the app, as ids and codes. Never a title, a passage or what someone typed.
+-- The events table above holds what a click led to: a document opened, a page read. docs/ARCHITECTURE.md, "Clicks", has the flow.
+CREATE TABLE IF NOT EXISTS clicks (
+  user_id     text NOT NULL,
+  id          uuid NOT NULL,                      -- made in the browser, so a click that arrives twice is stored once
+  n           bigint GENERATED ALWAYS AS IDENTITY, -- order of arrival, the bookmark of the live view
+  version     smallint NOT NULL DEFAULT 1,
+  session_id  uuid NOT NULL,                      -- one tab, until it is quiet for 30 minutes
+  seq         int NOT NULL,                       -- order inside the session, whatever order the batches arrive in
+  name        text NOT NULL,                      -- document.click, page.click, link.click, button.click
+  surface     text NOT NULL,                      -- the list or page it was in: search, next, shelf.new, menu
+  target      text,                               -- a route such as /notebooks/:id, or the code of a button
+  position    int,                                -- place in that list, from 1. Without it position bias can not be corrected later
+  document_id bigint REFERENCES documents ON DELETE CASCADE,
+  page_no     int,
+  search_id   uuid REFERENCES searches ON DELETE SET NULL,
+  clicked_at  timestamptz NOT NULL,
+  received_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS clicks_recent ON clicks (user_id, n DESC);
+CREATE INDEX IF NOT EXISTS clicks_document ON clicks (document_id, user_id);
+CREATE INDEX IF NOT EXISTS clicks_search ON clicks (search_id) WHERE search_id IS NOT NULL;
+
+-- A reader can turn recording off, and can delete what was recorded. A click received before the deletion is refused if it arrives late.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS record_activity boolean NOT NULL DEFAULT true;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS activity_cleared_at timestamptz;
+-- The switch is checked here because three programs write these tables, and the next one could forget.
+CREATE OR REPLACE FUNCTION recording_is_on() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM accounts a WHERE a.user_id = NEW.user_id AND NOT a.record_activity) THEN RETURN NULL; END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER clicks_recording BEFORE INSERT ON clicks FOR EACH ROW EXECUTE FUNCTION recording_is_on();
+-- 'read' is kept, because it is the reader's place in the book and not only a trace of what they did.
+CREATE OR REPLACE TRIGGER events_recording BEFORE INSERT ON events FOR EACH ROW WHEN (NEW.kind <> 'read') EXECUTE FUNCTION recording_is_on();
+
+-- What one reader keeps coming back to, halved every 7 days. The caller joins documents with the permission rule.
+-- Each kind of signal counts once per document and day, so neither a long sitting nor repeated clicking decides the list.
+-- Clicks in the two lists this feeds are left out. Otherwise a document would trend because it was shown as trending.
+CREATE OR REPLACE FUNCTION trending(reader text, asof timestamptz DEFAULT now())
+RETURNS TABLE (document_id bigint, score double precision, this_week int, week_before int) LANGUAGE sql STABLE AS $$
+  WITH signals AS (
+    SELECT c.document_id, 1.0 AS weight, max(c.clicked_at) AS at FROM clicks c
+    WHERE c.user_id = reader AND c.name IN ('document.click', 'page.click') AND c.document_id IS NOT NULL AND c.surface NOT IN ('next', 'trending')
+      AND c.clicked_at <= asof AND c.clicked_at > asof - interval '60 days' GROUP BY c.document_id, c.clicked_at::date
+    UNION ALL
+    SELECT e.document_id, CASE e.kind WHEN 'read' THEN 2.0 ELSE 3.0 END, max(e.created_at) FROM events e
+    WHERE e.user_id = reader AND e.kind IN ('read', 'highlight') AND e.created_at <= asof AND e.created_at > asof - interval '60 days'
+    GROUP BY e.document_id, e.kind, e.created_at::date)
+  SELECT s.document_id, sum(s.weight * power(0.5, extract(epoch FROM asof - s.at) / 86400 / 7))::double precision,
+         (count(DISTINCT s.at::date) FILTER (WHERE s.at > asof - interval '7 days'))::int,
+         (count(DISTINCT s.at::date) FILTER (WHERE s.at <= asof - interval '7 days' AND s.at > asof - interval '14 days'))::int
+  FROM signals s GROUP BY 1
+$$;
+
+-- A reader's own verdict on an answer they got. Pass or fail and the first step that went wrong, never a mark out of ten.
+-- `note` is free text written while reading. `mode` is the name it gets later, when similar notes are grouped.
+CREATE TABLE IF NOT EXISTS reviews (
+  run_id      uuid PRIMARY KEY REFERENCES agent_runs ON DELETE CASCADE,
+  good        boolean NOT NULL,
+  step        text CHECK (step IN ('library', 'plan', 'act', 'reflect', 'write', 'verify')),
+  note        text NOT NULL DEFAULT '',
+  mode        text,
+  reviewed_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (NOT good OR (step IS NULL AND mode IS NULL))
+);

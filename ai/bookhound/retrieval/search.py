@@ -4,8 +4,11 @@ Permissions and AI opt-out live in the SQL of every query, never in a filter app
 """
 import re
 from dataclasses import dataclass, field
+from typing import TypedDict
 
-from .. import db
+from langgraph.graph import END, START, StateGraph
+
+from .. import db, tracing
 from ..config import settings
 from ..llm import models
 
@@ -101,30 +104,92 @@ def fuse(lists: dict[str, list[dict]]) -> list[tuple[float, dict, dict]]:
     return sorted(((s, item[i], ranks[i]) for i, s in score.items()), key=lambda x: -x[0])
 
 
-def search_passages(q: str, scope: Scope, k: int = 10, mode: str = "hybrid", per_document: int = 3, depth: int = CANDIDATES) -> list[Passage]:
-    """mode is hybrid, keyword or meaning. The last two exist for the ablation in evals and the switch in the UI."""
-    lists = {}
-    if mode == "hybrid" and is_exact(q):
-        mode = "keyword"
-    if mode in ("hybrid", "keyword"):
-        lists["keyword_rank"] = _keyword(q, scope, depth)
-    if mode in ("hybrid", "meaning"):
-        lists["meaning_rank"] = _meaning(q, scope, depth)
-    out = [Passage(**h, score=s, why=dict(r)) for s, h, r in fuse(lists)]
-    if mode == "hybrid" and (scores := models.rerank(q, [f"{p.title}. {p.section}\n{p.text}" for p in out[:RERANK_DEPTH]])):
-        for p, s in zip(out, scores):
-            p.score = s
+class Search(TypedDict, total=False):
+    q: str
+    scope: Scope
+    mode: str
+    k: int
+    per_document: int
+    depth: int
+    keyword_rank: list[dict]
+    meaning_rank: list[dict]
+    found: list[Passage]
+
+
+def by_words(s: Search) -> dict:
+    return {"keyword_rank": _keyword(s["q"], s["scope"], s["depth"])}
+
+
+def by_meaning(s: Search) -> dict:
+    return {"meaning_rank": _meaning(s["q"], s["scope"], s["depth"])}
+
+
+def combine(s: Search) -> dict:
+    lists = {name: s[name] for name in ("keyword_rank", "meaning_rank") if name in s}
+    return {"found": [Passage(**h, score=score, why=dict(r)) for score, h, r in fuse(lists)]}
+
+
+def rerank(s: Search) -> dict:
+    out = s["found"]
+    if scores := models.rerank(s["q"], [f"{p.title}. {p.section}\n{p.text}" for p in out[:RERANK_DEPTH]]):
+        for p, score in zip(out, scores):
+            p.score = score
         out[:RERANK_DEPTH] = sorted(out[:RERANK_DEPTH], key=lambda p: -p.score)
-    if not scope.document_id:  # one long book must not fill the page
+    return {"found": out}
+
+
+def explain(s: Search) -> dict:
+    out = s["found"]
+    if not s["scope"].document_id:  # one long book must not fill the page
         count, kept = {}, []
         for p in out:
             count[p.document_id] = count.get(p.document_id, 0) + 1
-            if count[p.document_id] <= per_document:
+            if count[p.document_id] <= s["per_document"]:
                 kept.append(p)
         out = kept
-    out = out[:k]
-    _explain(q, out)
-    return out
+    out = out[:s["k"]]
+    _explain(s["q"], out)
+    return {"found": out}
+
+
+def retrievers(s: Search) -> list[str]:
+    return {"keyword": ["by_words"], "meaning": ["by_meaning"]}.get(s["mode"], ["by_words", "by_meaning"])
+
+
+def after_combine(s: Search) -> str:
+    return "rerank" if s["mode"] == "hybrid" and settings().rerank_model else "explain"
+
+
+def build():
+    """Both retrievers run at the same time.
+
+        by_words   \\
+                     combine -> (rerank) -> explain
+        by_meaning /
+    """
+    g = StateGraph(Search)
+    for node in (by_words, by_meaning, combine, rerank, explain):
+        g.add_node(node.__name__, tracing.step(node, "retriever" if node in (by_words, by_meaning) else "span"))
+    g.add_conditional_edges(START, retrievers, ["by_words", "by_meaning"])
+    g.add_edge("by_words", "combine")
+    g.add_edge("by_meaning", "combine")
+    g.add_conditional_edges("combine", after_combine, ["rerank", "explain"])
+    g.add_edge("rerank", "explain")
+    g.add_edge("explain", END)
+    return g.compile()
+
+
+GRAPH = build()
+
+
+def search_passages(q: str, scope: Scope, k: int = 10, mode: str = "hybrid", per_document: int = 3, depth: int = CANDIDATES) -> list[Passage]:
+    """mode is hybrid, keyword or meaning. The last two exist for the ablation in evals and the switch in the UI."""
+    if mode == "hybrid" and is_exact(q):
+        mode = "keyword"
+    with tracing.trace("search", "retriever", user=scope.user, input=q, metadata={"k": k}) as t:
+        found = GRAPH.invoke({"q": q, "scope": scope, "mode": mode, "k": k, "per_document": per_document, "depth": depth})["found"]
+        t.update(output=[{"document": p.document_id, "page": p.page, "score": round(p.score, 4)} for p in found])
+    return found
 
 
 def _explain(q: str, passages: list[Passage]) -> None:

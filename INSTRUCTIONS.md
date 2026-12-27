@@ -16,7 +16,7 @@ No models are needed, because the offline baseline covers development and tests.
 | --- | --- |
 | `make start` | The real library with the models named in `.env` |
 | `make stop`, `make status` | Stops a leftover run, shows ports and progress |
-| `make test` | Python tests |
+| `make test` | Python tests, then the api's click tests. With `NATS_SERVER=/path/to/nats-server` the event stream is tested too |
 | `make standards` | Safety hook, versions, links and writing rules |
 | `make check` | All of that, the build and the type checks. Run it before a pull request |
 
@@ -31,7 +31,7 @@ To run the parts by hand, see "Try it without any models" in the README.
 | Changed | Run | Also |
 | --- | --- | --- |
 | `ai/` | `make test` | One file, from `ai/`, with `uv run pytest tests/test_library.py`, one test with `-k name` |
-| `api/` or `web/` | `npm run typecheck && npm run build` | Open the page and use it, because there are no automated tests |
+| `api/` or `web/` | `npm run typecheck && npm run build` | `make test` for clicks and activity. Open the page and use it for the rest, because there are no other automated tests |
 | `db/schema.sql` | All of the above | Start once on a new database and once on an existing one |
 | Search or ranking | `uv run bookhound eval retrieval`, before and after | List the questions that got worse |
 | Agent or prompts | `uv run bookhound eval answers`, before and after | Name the chat and embedding models used |
@@ -67,7 +67,7 @@ The tests connect to the local `bookhound` database, then drop and create a sepa
 4. Text is treated the same way in the index and in the query. If you change `normalise` in `search.py`, change the matching expression in `db/schema.sql`.
 5. If the order of stages changes, update `diagnose.py`, which explains the same steps to the reader.
 
-The reviewed set in `ai/evals/golden.jsonl` is small and written for the sample library. Use it to catch mistakes. For a claim about quality, use questions reviewed on the real library.
+The reviewed set in `ai/evals/golden.jsonl` is small and written for the sample library. Use it to catch mistakes. For a claim about quality, use questions reviewed on the real library. Those live in `DATA_DIR/evals`, never in the repository. The method is in `docs/EVALS-GUIDE.md`.
 
 ### Change the agent
 
@@ -112,6 +112,10 @@ Vectors from two models look valid and quietly fail to match, so they are never 
 ### Add a setting
 
 Add it to `Settings` in `ai/bookhound/config.py` and to `.env.example` with a comment. If the Mac app needs a value, add it to `config` in `desktop/src/services.js`. The app does not read `.env`.
+
+### Record a new click
+
+Nothing is needed for a new page: one listener in `web/clicks.ts` sees every link and button. Name a new list with `data-surface="..."`, so that its clicks and positions are told apart, and a new button with `data-click="..."`. Both are fixed codes. Never put a title, a query or any other text from a reader or a document in them. A list of suggestions that `trending()` feeds goes in its exclusions in `db/schema.sql`, or it would strengthen itself.
 
 ### Change the interface
 

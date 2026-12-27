@@ -14,8 +14,9 @@ SCHEMA = next(p for p in (HERE.with_name("schema.sql"), HERE.parents[2] / "db" /
 
 @lru_cache
 def pool() -> ConnectionPool:
+    # Each connection is tested before use. A server that runs all day outlives restarts of the shared Postgres.
     return ConnectionPool(settings().database_url, min_size=1, max_size=8, open=True,
-                          kwargs={"row_factory": dict_row}, configure=register_vector)
+                          kwargs={"row_factory": dict_row}, configure=register_vector, check=ConnectionPool.check_connection)
 
 
 def rows(sql: str, params=None) -> list[dict]:

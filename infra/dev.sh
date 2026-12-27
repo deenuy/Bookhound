@@ -273,6 +273,7 @@ case "${1:-}" in
   up) up ;;
   demo) up demo ;;
   with-db) shift; db_up; "$@" ;;
-  test) db_up; cd ai; TEST_ADMIN_URL="$DB_URL" TEST_TEMPLATE=bookhound_template uv run pytest ;;
+  test) db_up; (cd ai; TEST_ADMIN_URL="$DB_URL" TEST_TEMPLATE=bookhound_template uv run pytest)
+    DATABASE_URL="${ADMIN_URL%/postgres}/bookhound_test" npm run -s test -w api ;; # the database that pytest has just made
   *) die "Use make. Run it without arguments to see the commands." ;;
 esac

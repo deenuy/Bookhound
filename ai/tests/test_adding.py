@@ -127,3 +127,92 @@ def test_models_status_when_nothing_is_running(library, monkeypatch):
         monkeypatch.setattr(settings(), k, v)
     s = models.status()
     assert (s["ready"], s["server"]) == (False, False) and {m["name"] for m in s["models"]} >= {settings().embed_model, settings().chat_model}
+
+
+def test_an_unpacked_epub_is_one_book(library, tmp_path):
+    book = tmp_path / "Shelf" / "unpacked.epub"
+    with zipfile.ZipFile(library / BOOK) as z:
+        z.extractall(book)
+    (book / "OEBPS" / "extra.html").write_text("<p>A loose page that is not a document</p>")
+    (book / "outside.png").symlink_to("/etc/hosts")
+    assert ingest.add_documents(tmp_path)["added"] == 1
+    assert ingest.add_documents(tmp_path)["unchanged"] == 1
+    ingest.process_documents()
+    d = db.one("SELECT * FROM documents WHERE path=%s", (str(book),))
+    assert (d["stage"], d["title"], d["authors"]) == ("ready", "A Field Guide to Agent Failures", ["Morgan Sample"])
+    assert epub.render(book, 1, 7)["html"] == epub.render(library / BOOK, 1, 7)["html"]
+    assert epub.image(book, "OEBPS/images/trace.png") and epub.image(book, "outside.png") is None
+    db.rows("DELETE FROM documents WHERE id=%s", (d["id"],))
+
+
+def test_a_folder_that_only_looks_like_an_epub_is_walked(library, tmp_path):
+    (tmp_path / "notes.epub").mkdir()
+    (tmp_path / "notes.epub" / "one.md").write_text("# One\n\nA note in a folder with an odd name.")
+    assert ingest.add_documents(tmp_path)["added"] == 1
+    db.rows("DELETE FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))
+
+
+def test_background_work_gives_way_to_questions(library, tmp_path):
+    (tmp_path / "late.md").write_text("# Arrived late\n\n" + "Some words about waiting for a turn. " * 30)
+    ingest.add_documents(tmp_path)
+    db.rows("INSERT INTO model_calls (purpose, model, latency_ms) VALUES ('write','test',1)")
+    def stage(): return db.one("SELECT stage, attempts, lease_until FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))
+    try:
+        assert ingest.process_documents(background=True) == 0 and stage()["stage"] == "added"
+        ingest.run_stage("identify", ingest.claim("identify"))
+        # A question that arrives in the middle of a book costs it no attempt.
+        doc = ingest.claim("extract")
+        ingest.run_stage("extract", doc)
+        doc = ingest.claim("embed") | {"background": True}
+        ingest.run_stage("embed", doc)
+        assert stage() == {"stage": "extracted", "attempts": 0, "lease_until": None}
+    finally:
+        db.rows("DELETE FROM model_calls WHERE model='test'")
+    ingest.process_documents(background=True)
+    assert stage()["stage"] == "ready"
+    db.rows("DELETE FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))
+
+
+def _book(path, buyer="", more=0):
+    text = "".join(f"Page {i} says that the {w} keeper wrote down the weather, the tide and the {w} boats.\n\n" for i in range(60) for w in ("old", "young"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# The Harbour Handbook\n\n" + buyer + "\n\n" + text + "One more chapter about lamps and ropes. " * more)
+
+
+def test_extra_copies_are_set_aside_and_other_versions_stay(library, tmp_path, monkeypatch):
+    from bookhound.config import settings
+    aside = tmp_path / "duplicate"
+    monkeypatch.setattr(settings(), "duplicates_dir", str(aside))
+    _book(tmp_path / "A" / "book.md")
+    _book(tmp_path / "B" / "book.md")                        # the same bytes
+    _book(tmp_path / "C" / "again.md", buyer="Sold to Sam")  # the same edition, bought twice
+    _book(tmp_path / "D" / "longer.md", more=3000)           # another version
+    counts = ingest.add_documents(tmp_path)
+    assert (counts["added"], counts["set_aside"]) == (3, 1)
+    ingest.process_documents()
+    left = {r["path"] for r in db.rows("SELECT path FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))}
+    assert len(left) == 2 and str(tmp_path / "D" / "longer.md") in left
+    moved = sorted(p.relative_to(aside).as_posix() for p in aside.rglob("*.md"))
+    assert len(moved) == 2 and moved[-1] == "C/again.md" and len((aside / "moved.csv").read_text().splitlines()) == 3
+    assert len(list(tmp_path.rglob("*.md"))) == 4                                  # nothing was deleted
+    assert ingest.add_documents(tmp_path)["added"] == 0                            # and the folder is not read again
+    db.rows("DELETE FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))
+
+
+def test_no_file_moves_unless_the_owner_asked_or_when_it_has_notes(library, tmp_path, monkeypatch):
+    from bookhound.config import settings
+    _book(tmp_path / "in" / "book.md")
+    _book(tmp_path / "in" / "copy.md")
+    assert ingest.add_documents(tmp_path)["set_aside"] == 0 and len(list(tmp_path.rglob("*.md"))) == 2
+    elsewhere = tmp_path / "other" / "duplicate"
+    monkeypatch.setattr(settings(), "duplicates_dir", str(elsewhere))
+    assert ingest.add_documents(tmp_path)["set_aside"] == 0  # not next to the duplicates folder
+    monkeypatch.setattr(settings(), "duplicates_dir", str(tmp_path / "duplicate"))
+    ingest.process_documents()
+    _book(tmp_path / "in" / "again.md", buyer="Sold to Sam")
+    ingest.add_documents(tmp_path)
+    d = db.one("SELECT id FROM documents WHERE path=%s", (str(tmp_path / "in" / "again.md"),))
+    db.rows("INSERT INTO events (user_id, document_id, kind) VALUES ('me', %s, 'open')", (d["id"],))
+    ingest.process_documents()
+    assert (tmp_path / "in" / "again.md").exists()
+    db.rows("DELETE FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))

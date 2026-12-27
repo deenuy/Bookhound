@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, CHANGED, changed, recentHref, SIGNED_OUT, type Notebook, type Recent } from "@/lib";
 import { readPref, savePref, type Theme } from "@/prefs";
+import { capture } from "@/clicks";
 import { Connection } from "./Connection";
 import { DropAnywhere, Working } from "./Drop";
 import { Icon, Logo, type IconName } from "./Icon";
@@ -20,6 +21,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const [stamp, setStamp] = useState(0); // makes the browser fetch a changed picture again
   const again = useCallback(() => { setStamp(Date.now()); reload(); }, [reload]);
   useEffect(() => { addEventListener(SIGNED_OUT, reload); return () => removeEventListener(SIGNED_OUT, reload); }, [reload]);
+  const inside = !!me?.signed_in;
+  useEffect(() => (inside ? capture() : undefined), [inside]);
   if (!me) return error ? <main className="signin"><Logo size={56} /><Problem text={error} /><button onClick={reload}>Try again</button></main> : null;
   return (
     <Account.Provider value={{ me, reload: again, stamp }}>
@@ -33,6 +36,7 @@ const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: 
   { href: "/", label: "New search", icon: "search", on: (p) => p === "/" },
   { href: "/notes", label: "Notes", icon: "notes", on: (p) => p === "/notes" },
   { href: "/add", label: "Add documents", icon: "add", on: (p) => p === "/add" },
+  { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
   { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },
 ];
 const at = (key: string, value: string) => (p: string, q: URLSearchParams) => p === "/library" && q.get(key) === value;
@@ -66,7 +70,7 @@ function Sidebar() {
     <>
       <header className="topbar"><button className="plain" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button><Link href="/" className="brand"><Logo size={26} /><span>Bookhound</span></Link></header>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
-      <aside className={drawer ? "sidebar drawn" : "sidebar"} aria-label="Main menu">
+      <aside className={drawer ? "sidebar drawn" : "sidebar"} aria-label="Main menu" data-surface="menu">
         <div className="head">
           <Link href="/" className="brand" title="Bookhound"><Logo size={30} /><span className="label">Bookhound</span></Link>
           <button className="plain toggle" onClick={toggle} aria-label="Open or close the sidebar" title="Open or close the sidebar"><Icon name="panel" /></button>

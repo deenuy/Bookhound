@@ -194,3 +194,84 @@ def test_results_say_how_much_more_a_document_holds(library):
     assert describe_matches("zebra", ids, me)[book["id"]]["passages"] == 0
     private = doc("Engagement letter")["id"]
     assert describe_matches("claimant", [private], Scope("stranger")) == {} and describe_matches("claimant", [private], Scope("lawyer"))
+
+
+def _scan(path, pages=3):
+    """A PDF whose pages are only pictures, each with different words."""
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.load_default(40)
+    imgs = []
+    for n in range(1, pages + 1):
+        img = Image.new("RGB", (1240, 1754), "white")
+        for i, line in enumerate((f"Chapter {n} of the harbour logbook", "The keeper wrote the weather down", "every morning before the boats left")):
+            ImageDraw.Draw(img).text((120, 200 + 80 * i), line, fill="black", font=font)
+        imgs.append(img)
+    imgs[0].save(path, save_all=True, append_images=imgs[1:], resolution=150)
+
+
+@pytest.fixture
+def scan(library, tmp_path, monkeypatch):
+    """A scan of twelve pages, and a list of the pages that text recognition was asked to read."""
+    asked = []
+    def engine(_, pages):
+        pages = list(pages)
+        asked.extend(pages)
+        return [f"Chapter {i + 1} of the harbour logbook. The keeper wrote the weather down every morning before the boats left." for i in pages]
+    monkeypatch.setattr(ocr, "engine", lambda: ("fake", engine))
+    _scan(tmp_path / "logbook.pdf", 12)
+    ingest.add_documents(tmp_path, "Scans")
+    yield asked
+    db.rows("DELETE FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))
+    db.rows("UPDATE collections SET ai_enabled=true WHERE name='Scans'")
+
+
+def _logbook():
+    return db.one("SELECT * FROM documents WHERE collection='Scans'")
+
+
+def test_no_scanned_page_is_read_twice(scan):
+    ingest.run_stage("identify", ingest.claim("identify"))
+    assert scan == list(range(10)) and _logbook()["stage"] == "identified"
+    ingest.process_documents()
+    assert scan == list(range(12)) and _logbook()["stage"] == "ready" and _logbook()["extractor"] == "fake"
+    assert db.one("SELECT count(*) AS n FROM pages WHERE document_id=%s", (_logbook()["id"],))["n"] == 12
+    ingest.reprocess_document(_logbook()["id"])
+    ingest.process_documents()
+    assert len(scan) == 24  # asked for by the reader, so everything is read again
+
+
+def test_an_interrupted_scan_resumes_at_the_next_page(scan, monkeypatch):
+    ingest.run_stage("identify", ingest.claim("identify"))
+    calls = iter([False, True])  # pausing after the second page of phase 2, with none left over
+    monkeypatch.setattr(ingest, "make_room", lambda: next(calls, True))
+    ingest.run_stage("extract", ingest.claim("extract") | {"background": True})
+    assert scan == list(range(12)) and (_logbook()["stage"], _logbook()["attempts"]) == ("identified", 0)
+    ingest.process_documents()
+    assert scan == list(range(12)) and _logbook()["stage"] == "ready"
+
+
+def test_the_checker_is_measured_and_own_labels_stay_out_of_the_repository(library, tmp_path, monkeypatch):
+    import json
+
+    from bookhound.config import settings
+    monkeypatch.setattr(settings(), "data_dir", tmp_path)
+    r = evals.checker()
+    assert r["metrics"]["labels held out"] + r["metrics"]["labels to improve it"] == 28 and "Too few labels" in r["metrics"]["note"]
+    assert not any(evals.held_out(f["claim"]) for f in r["failures"])  # the held out half is never shown
+    ask("What does BM25 do with term frequency?", Scope("labeller"))
+    n = evals.draft_claims(5)
+    drafted = [json.loads(x) for x in evals.own_file("decisions.jsonl").read_text().splitlines()]
+    assert n == len(drafted) >= 1 and all(d["supported"] is None and "checker" not in d for d in drafted)
+    assert evals.checker()["metrics"]["labels held out"] == 0          # drafted claims do not count before a person has decided
+
+
+def test_an_epub_container_may_use_single_quotes(tmp_path):
+    import zipfile
+
+    from bookhound.ingestion import epub
+    path = tmp_path / "quotes.epub"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("META-INF/container.xml", "<container><rootfiles><rootfile full-path = 'book.opf'/></rootfiles></container>")
+        z.writestr("book.opf", '<package xmlns:dc="x"><metadata><dc:title>Quoted</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>')
+        z.writestr("a.xhtml", "<html><body><p>" + "Enough words to be a page. " * 30 + "</p></body></html>")
+    assert epub.load(path).title == "Quoted"

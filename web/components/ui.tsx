@@ -31,10 +31,11 @@ export const Problem = ({ text }: { text: string }) => (text ? <p className="pro
 export const Type = ({ of }: { of: string }) => <span className={`type ${of}`}>{TYPE_NAMES[of]}</span>;
 
 export function Row({ d, children }: { d: Doc; children?: React.ReactNode }) {
+  const [none, setNone] = useState(d.stage === "added");
   return (
     <article className="row">
       <Link href={`/doc/${d.id}`} className="thumb" tabIndex={-1} aria-hidden>
-        {d.stage === "added" ? <span /> : <img src={`/api/covers/${d.id}`} alt="" loading="lazy" />}
+        {none ? <span /> : <img src={`/api/covers/${d.id}`} alt="" loading="lazy" onError={() => setNone(true)} />}
       </Link>
       <div>
         <h3><Link href={`/doc/${d.id}`}>{d.title}</Link></h3>

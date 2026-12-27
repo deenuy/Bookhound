@@ -77,7 +77,9 @@ export async function library(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>("/files/:id", async (req, reply) => {
     const d = await find(req.user, req.params.id);
-    const size = await stat(d.path).then((s) => s.size, () => null);
+    const file = await stat(d.path).catch(() => null);
+    if (file?.isDirectory()) return reply.code(409).send({ error: "This book is an unpacked folder, so there is no single file to open. Read it here instead." });
+    const size = file?.size ?? null;
     if (size === null) return reply.code(404).send({ error: "The file has moved. Run add-documents to find it again." });
     reply.header("Accept-Ranges", "bytes").header("Cache-Control", "private, max-age=3600").type(MIME[extname(d.path).toLowerCase()] ?? "text/plain; charset=utf-8");
     // Range requests let the reader open page 400 of a large book without downloading the whole file.

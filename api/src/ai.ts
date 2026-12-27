@@ -35,13 +35,6 @@ export async function ai(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>("/similar/:id", forward((r) => `/similar/${Number(r.params.id) || 0}`));
   app.post<{ Params: { name: string } }>("/collections/:name", forward((r) => `/collections/${encodeURIComponent(r.params.name)}`));
 
-  app.post<{ Params: { id: string }; Body: { rank: number; document_id: number } }>("/searches/:id/click", async (req) => {
-    // Only the first click counts. It is the cleanest signal of what the reader was after.
-    await rows(`UPDATE searches SET clicked_rank = $1, clicked_document_id = $2 WHERE id = $3 AND user_id = $4 AND clicked_rank IS NULL`,
-      [req.body.rank, req.body.document_id, req.params.id, req.user]);
-    return { ok: true };
-  });
-
   app.post<{ Params: { id: string }; Body: { feedback: 1 | -1 } }>("/runs/:id/feedback", async (req) => {
     await rows(`UPDATE agent_runs SET feedback = $1 WHERE id = $2 AND user_id = $3`, [req.body.feedback, req.params.id, req.user]);
     return { ok: true };
