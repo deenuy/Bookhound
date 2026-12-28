@@ -20,6 +20,9 @@
   /* A state is an icon, so it needs 3 to 1 on its row */
   --status-ready: var(--bh-match-ink); --status-progress: var(--accent); --status-warn: var(--bh-partial-ink); --status-error: var(--bh-problem); --status-waiting: var(--bh-ink-muted);
 
+  /* The technologies in the picture of the pipeline. They are marks, so they need 3 to 1 on a card */
+  --tech-graph: #0f8a7e; --tech-table: #3b7dc4; --tech-vector: #8a63d2; --tech-trace: #c8662a; --tech-library: #94791f;
+
   --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .06);
   --shadow-lift: 0 2px 4px rgba(0, 0, 0, .06), 0 8px 24px rgba(0, 0, 0, .1);
 

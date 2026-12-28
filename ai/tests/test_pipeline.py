@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from bookhound import db
-from bookhound.ingestion import flow, ingest, pipeline
+from bookhound.ingestion import flow, identify, ingest, pipeline
 from bookhound.ingestion.extract import Front
 
 
@@ -33,6 +33,16 @@ def test_the_picture_is_the_graph_that_runs(monkeypatch):
     without = [w for w in flow.WAYS if w[:2] != ("scanned", "split_passages")]
     monkeypatch.setattr(flow, "WAYS", without)
     assert flow.check() == {("read_text_layer", "split_passages")}  # a way that is not drawn is found
+
+
+def test_every_table_and_node_named_in_the_picture_exists():
+    assert set(flow.USES) <= set(flow.NODES) and flow.BESIDE <= set(flow.NODES) and {tech for uses in flow.USES.values() for tech, _ in uses} <= set(flow.TECH)
+    columns = {(r["t"], r["c"]) for r in db.rows("SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema='public'")}
+    tables = {t for t, _ in columns}
+    for tech, words in (use for uses in flow.USES.values() for use in uses if use[0] in ("postgres", "pgvector")):
+        for name in words.split(", "):
+            assert tuple(name.split(".")) in columns if "." in name else name in tables, name
+    assert flow.in_graph() == {n for m in (ingest, identify) for n in m.GRAPH.get_graph().nodes if not n.startswith("__")} - {flow.INNER[0]}
 
 
 def test_the_ways_out_of_each_decision():

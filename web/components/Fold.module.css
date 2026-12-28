@@ -1,0 +1,6 @@
+/* All values come from app/tokens.css. */
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.head .turn { display: inline-flex; align-items: center; gap: var(--space-1); width: auto; height: var(--hit); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--accent); font: var(--type-label); cursor: pointer; }
+.head .turn:hover { background: var(--surface-hover); }
+.turn svg { width: var(--glyph); height: var(--glyph); transition: rotate var(--move); }
+.turn[aria-expanded="true"] svg { rotate: 90deg; }
