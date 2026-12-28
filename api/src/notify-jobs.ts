@@ -168,9 +168,9 @@ export async function pipelinePass(owner: string, log: Log, dataDir: string, now
       const since = stalled?.since ?? new Date(now).toISOString();
       if (!stalled) await setState(c, "notify.stalled", { since });
       await say("stalled", `stalled:${since}`, { waiting: s.waiting, reason: s.doing === "waiting for models" ? "models" : "idle" });
-    } else if (stalled) {
-      await clearState(c, "notify.stalled");
-      // It works again, so the message is no longer news. It stays in the list.
+    } else {
+      if (stalled) await clearState(c, "notify.stalled");
+      // It works, so the message is no longer news. It stays in the list. This also covers a message from before this rule.
       await c.query("UPDATE notices SET read_at = now(), updated_at = now() WHERE kind = 'stalled' AND read_at IS NULL");
     }
 
