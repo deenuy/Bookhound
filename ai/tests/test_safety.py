@@ -40,6 +40,7 @@ def test_a_file_that_kills_the_worker_is_left_out_after_three_tries(shelf):
     ingest.process_documents()
     d = _row(shelf)
     assert (d["stage"], d["failed_stage"], d["lease_until"]) == ("failed", "identify", None) and "stopped the worker" in d["error"]
+    assert not any("retry-failed" in n for n in forecast.forecast()["next"])  # it would only stop the worker again
     assert ingest.cover_path(bad).exists()  # it is still on the shelf
     assert _row(shelf, "two")["stage"] == _row(shelf, "three")["stage"] == "ready"
 

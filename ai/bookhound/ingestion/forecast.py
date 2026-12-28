@@ -9,6 +9,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from .. import db
+from ..errors import AppError
 from .extract import _page_text, _scans
 from .folders import get_state
 from .ingest import EMBED_BATCH
@@ -72,8 +73,8 @@ def forecast() -> dict:
     hours = {"scanned pages": scan_pages * speed["scan"] / 3600, "other pages": (picture_pages * speed["picture"] + len(waiting) * speed["read"]) / 3600, "vectors": todo / EMBED_BATCH * speed["batch"] / 3600}
     worker, paused = get_state("worker", {"at": 0, "doing": "stopped"}), bool(get_state("paused", False))
     left = books("added", "identified", "extracted")
-    # Trying again helps after a crash or a time-out. A file without any text fails the same way every time
-    again = db.one("SELECT count(*)::int AS n FROM documents WHERE stage='failed' AND error NOT LIKE 'No text found%%'")["n"]
+    # Trying again helps after a time-out. A file without any text, or one that ends the reader, fails the same way every time
+    again = db.one("SELECT count(*)::int AS n FROM documents WHERE stage='failed' AND error <> ALL(%s)", ([str(AppError(c)) for c in ("NO_TEXT", "READER_STOPPED")],))["n"]
     verdict, then = _verdict(left, failed, again, paused, worker, quiet, now is not None)
     return {
         "verdict": verdict, "next": then,
