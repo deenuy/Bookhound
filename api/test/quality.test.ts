@@ -1,0 +1,118 @@
+// The Quality page: the numbers it shows for one reader, and what it must not send. Runs the real api against the test database.
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import pg from "pg";
+
+const url = process.env.DATABASE_URL ?? "";
+assert.match(url, /\/bookhound_test$/, "Only the test database may be used here. Run: make test");
+const root = join(import.meta.dirname, "../.."), db = new pg.Pool({ connectionString: url, max: 3 });
+const q = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows;
+const tag = randomUUID().slice(0, 8), ann = `ann-${tag}@example.com`, ben = `ben-${tag}@example.com`;
+const openC = `open-${tag}`, annC = `annonly-${tag}`, benC = `benonly-${tag}`;
+const secretTitle = `Secret title ${tag}`, secretAnswer = `Secret answer ${tag}`;
+const htmlQuery = `<b>node.js</b> server ${tag}`;
+let api: ChildProcess, base = "";
+const runs: number[] = [], docs: number[] = [];
+
+async function call(user: string, path: string) {
+  const res = await fetch(base + path, { headers: { "tailscale-user-login": user } });
+  return { status: res.status, data: (await res.json().catch(() => null)) as any };
+}
+
+before(async () => {
+  await q(readFileSync(join(root, "db/schema.sql"), "utf8"));
+  const port = await new Promise<number>((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
+  base = `http://127.0.0.1:${port}/api`;
+  api = spawn(process.execPath, ["src/server.ts"], { cwd: join(root, "api"), stdio: "ignore",
+    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben}`, API_PORT: String(port), NATS_URL: "", AI_URL: "http://127.0.0.1:9" } });
+  for (let i = 0; ; i++) { if ((await call(ann, "/me").catch(() => null))?.status === 200) break; assert.ok(i < 150, "The api took too long"); await new Promise((ok) => setTimeout(ok, 100)); }
+
+  await q(`INSERT INTO collections (name, members) VALUES ($1, '{}'), ($2, ARRAY[$3]::text[]), ($4, ARRAY[$5]::text[])`, [openC, annC, ann, benC, ben]);
+  const doc = async (title: string, collection: string, stage: string, error: string | null, n: number) => {
+    const [{ id }] = await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title, stage, failed_stage, error, attempts, updated_at)
+      VALUES ($1, $2, $3, 'pdf', 1, 0, $4, $5, $6, $7, $8, now() - make_interval(hours => $9)) RETURNING id`,
+      [`${tag}-${n}`, `/library/${tag}-${n}.pdf`, collection, title, stage, stage === "failed" ? "extracted" : null, error, n, n]);
+    docs.push(Number(id));
+    return Number(id);
+  };
+  const open = await doc(`Open book ${tag}`, openC, "failed", "No text was found", 1);
+  const annDoc = await doc(`Ann book ${tag}`, annC, "ready", null, 2);
+  const benDoc = await doc(secretTitle, benC, "failed", "Hidden failure", 3);
+  const search = (user: string, query: string, results: number, clicked: number | null) =>
+    q(`INSERT INTO searches (id, user_id, query, mode, results, latency_ms, clicked_rank) VALUES ($1, $2, $3, 'hybrid', $4, 100, $5)`, [randomUUID(), user, query, results, clicked]);
+  await search(ann, htmlQuery, 0, null);
+  await search(ann, htmlQuery, 0, null);
+  await search(ann, `found ${tag}`, 3, 1);
+  await search(ann, `unclicked ${tag}`, 2, null);
+  await search(ben, `ben only ${tag}`, 0, null);
+  await q(`INSERT INTO search_reports (user_id, query, looking_for, cause) VALUES ($1, $2, 'a book', 'not processed'), ($3, $4, 'a book', 'not in the library')`,
+    [ann, `ann report ${tag}`, ben, `ben report ${tag}`]);
+
+  const run = async (suite: string, config: object, metrics: object, failures: object[]) => {
+    const [{ id }] = await q(`INSERT INTO eval_runs (suite, config, metrics, failures) VALUES ($1, $2, $3, $4) RETURNING id`, [suite, JSON.stringify(config), JSON.stringify(metrics), JSON.stringify(failures)]);
+    runs.push(id);
+  };
+  await run("identification", { documents: { "no author": [open, benDoc, annDoc] }, embed: "x" }, { entries: 3, "without a known fault": 0.333, faults: { "no author": 2 }, labelled: 0 },
+    [{ title: secretTitle, actual: "book", predicted: "paper" }]);
+  await run("retrieval", { questions: 1, helped: 0, hurt: [] }, { hybrid: { mrr: 1 } }, [{ question: `Q ${tag}`, expected: secretTitle, got: [secretTitle] }]);
+  await run("answers", { questions: 1 }, { "failure causes": { retrieval: 1 } }, [{ question: `A ${tag}`, cause: "retrieval", run: "r", answer: secretAnswer }]);
+});
+
+after(async () => {
+  await q(`DELETE FROM eval_runs WHERE id = ANY($1::bigint[])`, [runs]);
+  await q(`DELETE FROM search_reports WHERE query LIKE $1`, [`%${tag}%`]);
+  await q(`DELETE FROM searches WHERE query LIKE $1 OR query LIKE $2`, [`%${tag}%`, `%${tag}%`]);
+  await q(`DELETE FROM documents WHERE id = ANY($1::bigint[])`, [docs]);
+  await q(`DELETE FROM collections WHERE name = ANY($1)`, [[openC, annC, benC]]);
+  api.kill("SIGKILL"); await db.end();
+});
+
+test("the reader sees only their own searches and reports, and the rates come with their counts", async () => {
+  const { status, data } = await call(ann, "/quality");
+  assert.equal(status, 200);
+  assert.equal(data.search.searches, 4, "Ben's search is not counted for Ann");
+  assert.equal(data.search.zero, 2);
+  assert.equal(data.search.clicks, 1);
+  assert.equal(data.search.click_rate, 0.25);
+  assert.equal(data.search.zero_rate, 0.5);
+  assert.deepEqual(data.reports, [{ cause: "not processed", reported: 1, fixed: 0 }], "only Ann's report");
+  const mine = data.queries.find((x: any) => x.query === htmlQuery);
+  assert.deepEqual(mine && { n: mine.n, clicks: mine.clicks, results: mine.results }, { n: 2, clicks: 0, results: 0 }, "the HTML-like query is kept as typed");
+});
+
+test("documents are counted and listed only when the reader may see them", async () => {
+  const { data } = await call(ann, "/quality");
+  const [{ n }] = await q(`SELECT count(*)::int AS n FROM documents d WHERE d.collection IN (SELECT name FROM collections WHERE members = '{}' OR $1 = ANY(members)) AND d.stage = 'failed'`, [ann]);
+  const failedNow = data.stages.find((s: any) => s.stage === "failed")?.n ?? 0;
+  assert.equal(failedNow, n, "stage counts follow the same rule as the list");
+  assert.ok(!data.failed.some((f: any) => f.title === secretTitle), "a failed book in a collection Ann can not open is not listed");
+  assert.ok(data.failed.some((f: any) => f.title === `Open book ${tag}`));
+  const row = data.failed.find((f: any) => f.title === `Open book ${tag}`);
+  assert.equal(row.failed_stage, "extracted");
+  assert.equal(row.attempts, 1);
+  assert.ok(row.updated_at);
+});
+
+test("the catalogue examples are only the documents the reader may open", async () => {
+  const { data } = await call(ann, "/quality");
+  const titles = (data.examples["no author"] ?? []).map((d: any) => d.title);
+  assert.deepEqual(titles.sort(), [`Ann book ${tag}`, `Open book ${tag}`].sort());
+  assert.equal(data.checked_at !== null, true);
+});
+
+test("the run data sent to the browser holds no titles, answers or document lists from others", async () => {
+  const { data } = await call(ann, "/quality");
+  const text = JSON.stringify(data);
+  assert.ok(!text.includes(secretTitle), "a title from a collection Ann can not open is not sent");
+  assert.ok(!text.includes(secretAnswer), "answer text is not sent");
+  for (const run of data.evals) assert.equal("documents" in run.config, false, "the document lists of the check are not sent");
+  const retrieval = data.evals.find((e: any) => e.suite === "retrieval");
+  assert.deepEqual(retrieval.failures, [{ question: `Q ${tag}`, cause: null }], "the question is kept, the expected title is not");
+  const answers = data.evals.find((e: any) => e.suite === "answers");
+  assert.deepEqual(answers.failures, [{ question: `A ${tag}`, cause: "retrieval" }]);
+});
