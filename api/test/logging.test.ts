@@ -10,6 +10,14 @@ import { acceptId, loggerOptions, scrub, userRef } from "../src/log.ts";
 
 const LOGIN = "someone.private@example.test";
 
+test("scrub removes URLs with their queries, mail, host names, addresses and tokens, as the Python copy does", () => {
+  assert.equal(scrub("GET https://x.example/search?q=secret+words done"), "GET [url] done");
+  assert.equal(scrub("mail someone@example.com"), "mail [email]");
+  assert.equal(scrub("host mini.example.ts.net port 9201 at 127.0.0.1:9201"), "host [host] port 9201 at [address]");
+  assert.equal(scrub("token abcDEF1234567890abcDEF1234567890 ok"), "token [token] ok");
+  assert.equal(scrub("request 3f9a1c0be247 fine"), "request 3f9a1c0be247 fine");
+});
+
 test("scrub removes paths and quoted text, but keeps a plain name", () => {
   assert.equal(scrub("open /Users/someone/Books/Private Title.pdf"), "open [path]"); // a space in the name does not leak the rest
   assert.equal(scrub("Question: 'what is my secret'"), "Question: '...'");

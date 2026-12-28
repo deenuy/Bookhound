@@ -12,14 +12,21 @@ export const VERSION = (() => {
 export const QUIET = new Set(["/api/ready", "/api/me", "/api/ingestion", "/api/ingestion/books", "/api/clicks", "/api/services"]);
 
 // A file name can hold spaces, so a path runs to the end of its segment: to a quote, a bracket or a line end. Too much is removed, on purpose.
-const PATH = /(?:\/Users|\/Volumes|\/private|\/home|\/tmp|\/var|\/opt|\/mnt|\/media)\/[^\n'"()[\]]*|~\/[^\n'"()[\]]*/g;
+const PATH = /(?:\/Users|\/Volumes|\/private|\/home|\/tmp|\/var|\/opt|\/mnt|\/media|\/srv|\/usr|\/etc|\/Library|\/Applications|\/app|\/code|\/data|\/projects)\/[^\n'"()[\]]*|~\/[^\n'"()[\]]*/g;
+// Whole URLs go with their query strings, then mail, host names, addresses and tokens. The same rules as ai/bookhound/log.py.
+const URL_ = /[A-Za-z][A-Za-z0-9+.-]*:\/\/\S+/g;
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const HOST = /\b[\w-]+(?:\.[\w-]+)*\.(?:ts\.net|local|lan|internal)\b/g;
+const ADDRESS = /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g;
+const TOKEN = /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b/g;
 const QUOTED = /'([^']*)'|"([^"]*)"/g;
 const PLAIN = /^[A-Za-z_][\w.]*$/;
 const HOME = /\/Users\/[^/\s]+/g;
 
 /** Removes what may be private from a message: paths, and quoted text unless it is a plain name such as 'TypeError'. */
 export function scrub(text: unknown, limit = 300): string {
-  const out = String(text).replace(PATH, "[path]").replace(QUOTED, (m, a, b) => (PLAIN.test(a ?? b) && (a ?? b).length < 60 ? m : "'...'"));
+  const out = String(text).replace(URL_, "[url]").replace(PATH, "[path]").replace(QUOTED, (m, a, b) => (PLAIN.test(a ?? b) && (a ?? b).length < 60 ? m : "'...'"))
+    .replace(EMAIL, "[email]").replace(HOST, "[host]").replace(ADDRESS, "[address]").replace(TOKEN, "[token]");
   return out.slice(0, limit);
 }
 

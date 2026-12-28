@@ -1,12 +1,6 @@
 {
   "_comment": "The index template for the log search. The shipper creates each daily index from `template`, and the api reads the field names from `mappings`. Only the fields listed here are stored or searched: `dynamic` is false, so nothing else can enter. Read docs/LOGGING-GUIDE.md before adding a field.",
-  "index_patterns": [
-    "bookhound-logs-*"
-  ],
   "template": {
-    "aliases": {
-      "bookhound-logs": {}
-    },
     "settings": {
       "number_of_shards": 1,
       "number_of_replicas": 0,
@@ -252,6 +246,16 @@
               "analyzer": "log_text"
             }
           }
+        },
+        "text": {
+          "type": "text",
+          "analyzer": "log_text"
+        },
+        "approx": {
+          "type": "boolean"
+        },
+        "seq": {
+          "type": "long"
         }
       }
     }

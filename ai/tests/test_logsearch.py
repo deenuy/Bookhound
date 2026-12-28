@@ -128,21 +128,21 @@ def sent_events(fake: FakeOpenSearch) -> list[str]:
 
 def test_each_line_has_the_hash_of_its_bytes_as_id():
     raw = line(stamp(TODAY), request_id="3f9a1c0be247").encode()
-    status, (index, doc_id, doc) = sh.prepare(raw, S.oldest_kept(TODAY, 45))
+    status, (index, doc_id, doc) = sh.json_doc(raw, S.oldest_kept(TODAY, 45), "worker", 0)
     assert status == "ok" and doc_id == hashlib.sha256(raw).hexdigest() == doc["id"]
     assert index == f"bookhound-logs-{TODAY:%Y.%m.%d}"
 
 
 def test_only_listed_fields_are_kept():
     raw = line(stamp(TODAY), title="A private title", request_id="abc", password="x").encode()
-    _, (_, _, doc) = sh.prepare(raw, S.oldest_kept(TODAY, 45))
+    _, (_, _, doc) = sh.json_doc(raw, S.oldest_kept(TODAY, 45), "worker", 0)
     assert "title" not in doc and "password" not in doc
     assert doc["request_id"] == "abc"
 
 
 def test_error_keeps_only_type_message_and_stack():
     raw = line(stamp(TODAY), err={"type": "ValueError", "message": "bad", "stack": "File x", "extra": "no"}).encode()
-    _, (_, _, doc) = sh.prepare(raw, S.oldest_kept(TODAY, 45))
+    _, (_, _, doc) = sh.json_doc(raw, S.oldest_kept(TODAY, 45), "worker", 0)
     assert doc["err"] == {"type": "ValueError", "message": "bad", "stack": "File x"}
 
 
@@ -152,16 +152,16 @@ def test_every_field_the_services_may_write_is_in_the_template():
     assert {"err", "event", "detail", "ts", "level", "service", "version", "id"} <= S.PROPERTIES
 
 
-def test_a_line_that_is_not_json_or_has_no_time_is_bad():
+def test_a_json_line_without_a_usable_time_is_bad():
     first = S.oldest_kept(TODAY, 45)
-    assert sh.prepare(b"not json", first)[0] == "bad"
-    assert sh.prepare(b'{"event": "x"}', first)[0] == "bad"
-    assert sh.prepare(b"[1, 2]", first)[0] == "bad"
+    assert sh.json_doc(b'{"event": "x"}', first, "worker", 0)[0] == "bad"
+    assert sh.json_doc(b'{"ts": "nope", "event": "x"}', first, "worker", 0)[0] == "bad"
+    assert sh.json_doc(b"[1, 2]", first, "worker", 0)[0] == "bad"
 
 
 def test_the_day_is_the_utc_day_of_the_line():
     yesterday_late = line("2026-12-27T23:59:59.999Z")
-    _, (index, _, _) = sh.prepare(yesterday_late.encode(), S.oldest_kept(TODAY, 45))
+    _, (index, _, _) = sh.json_doc(yesterday_late.encode(), S.oldest_kept(TODAY, 45), "worker", 0)
     assert index == "bookhound-logs-2026.12.27"
 
 
@@ -169,13 +169,13 @@ def test_the_day_is_the_utc_day_of_the_line():
 
 def test_first_run_sends_every_complete_line_and_nothing_else(logs, fake):
     write(logs / "worker.log", line(stamp(TODAY, 1)), line(stamp(TODAY, 2)))
-    write(logs / "web.log", line(stamp(TODAY, 3), service="web"))  # web writes its own text, so it is not read
+    write(logs / "web.log", line(stamp(TODAY, 3), service="web"))
     write(logs / "ollama.log", line(stamp(TODAY, 4), service="ollama"))
     ship = make(logs, fake)
     status = ship.cycle(NOW)
-    assert status["totals"]["accepted"] == 2
+    assert status["totals"]["accepted"] == 4  # every source is read, so the web and ollama lines are sent too
     assert status["pending_bytes"] == 0 and status["last_error"] is None
-    assert len(fake.docs()) == 2
+    assert len(fake.docs()) == 4
 
 
 def test_a_half_written_last_line_waits_for_its_newline(logs, fake):
@@ -301,9 +301,9 @@ def test_a_rejected_document_does_not_stop_the_lines_after_it(logs, fake):
 
 
 def test_a_bad_line_is_counted_and_skipped(logs, fake):
-    write(logs / "worker.log", "this is not json", line(stamp(TODAY, 2)))
+    write(logs / "worker.log", '{"ts": "nope"}', line(stamp(TODAY, 2)))
     status = make(logs, fake).cycle(NOW)
-    assert status["totals"]["bad"] == 1 and status["totals"]["accepted"] == 1
+    assert status["sources"]["worker"]["dropped"] == {"bad_json": 1} and status["totals"]["accepted"] == 1
 
 
 def test_an_index_deleted_while_running_is_made_again_and_nothing_is_lost(logs, fake):
@@ -329,7 +329,8 @@ def test_the_index_is_made_with_the_mapping_before_its_first_write(logs, fake):
 def test_the_template_file_is_valid_for_one_shard_and_no_replicas():
     body = S.TEMPLATE["template"]
     assert body["settings"]["number_of_shards"] == 1 and body["settings"]["number_of_replicas"] == 0
-    assert S.TEMPLATE["index_patterns"] == ["bookhound-logs-*"]
+    assert S.PREFIX == "bookhound-logs" and S.MAPPING["aliases"] == {"bookhound-logs": {}}
+    assert "index_patterns" not in S.TEMPLATE and "aliases" not in body
     assert S.TEMPLATE["template"]["mappings"]["dynamic"] is False
 
 
@@ -418,8 +419,10 @@ def test_real_search_finds_a_word_inside_an_upper_case_name(real):
     store.bulk([(name, "real-1", {"ts": stamp(TODAY), "event": "model.failed", "id": "real-1", "detail": "MODEL_TIMEOUT"})])
     import time
     time.sleep(2.5)
-    hits = httpx.get(f"{REAL}/bookhound-logs/_search", params={"q": "timeout"}).json()["hits"]["hits"]
-    assert "real-1" in [h["_id"] for h in hits]  # other lines may be in the index from other runs
+    # The word must match inside the upper-case code. Only this test's own line is asked for, since the index may hold others.
+    body = {"query": {"bool": {"must": [{"match": {"detail": "timeout"}}], "filter": [{"term": {"id": "real-1"}}]}}}
+    hits = httpx.post(f"{REAL}/bookhound-logs/_search", json=body).json()["hits"]["hits"]
+    assert [h["_id"] for h in hits] == ["real-1"]
 
 
 @real_only
@@ -461,3 +464,188 @@ def test_real_retention_deletes_only_the_expired_daily_index(real):
     finally:
         for name in [old, *lookalikes]:  # the test's own names, each removed by its exact name
             store._call("DELETE", f"/{name}")
+
+
+
+# ---- plain lines: uvicorn, Next.js, Ollama, NATS and tracebacks. Every secret below is made up.
+
+from bookhound.logsearch import plain as P  # noqa: E402
+from collections import Counter  # noqa: E402
+
+SECRETS = ["Quiet Night Title", "zz-secret-query", "someone@example.com", "abcdef1234567890abcdef12", "mini.example.ts.net", "10.0.0.5", "/Users/someone/My Books"]
+
+
+def parse(*lines: str, source: str = "ai"):
+    """What the shipper keeps from one file: the stored fields of each record, and the drops counted by reason."""
+    import tempfile
+
+    path = Path(tempfile.mkdtemp()) / "x.log"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    docs, drops, carry = [], Counter(), None
+    for item in P.records(path, 0):
+        if item.kind in ("open", "json", "drops"):
+            drops.update(item.pre)
+            continue
+        drops.update(item.pre)
+        out = P.text_record(item, source, carry)
+        if out[0] == "drop":
+            drops[out[1]] += 1
+            continue
+        docs.append({**out[1], "ts": out[2], "approx": out[3]})
+        if not out[3]:
+            carry = out[2]
+    return docs, drops
+
+
+def test_no_secret_reaches_a_stored_plain_line():
+    docs, _ = parse(
+        'open "Quiet Night Title" from /Users/someone/My Books/Quiet Night.pdf now',
+        'INFO:     10.0.0.5:5000 - "GET /api/search?q=zz-secret-query HTTP/1.1" 200 OK',
+        "mail someone@example.com about abcdef1234567890abcdef12 on mini.example.ts.net",
+        "Uvicorn running on http://mini.example.ts.net:9201/search?q=zz-secret-query",
+    )
+    stored = repr(docs)
+    for secret in SECRETS:
+        assert secret not in stored, secret
+    assert len(docs) == 4
+
+
+def test_an_access_line_keeps_its_route_and_status_and_drops_the_query():
+    (doc,), _ = parse('INFO:     127.0.0.1:5000 - "GET /api/search?q=zz-secret-query HTTP/1.1" 200 OK')
+    assert doc["event"] == "http.request" and doc["route"] == "/api/search" and doc["status"] == 200
+    assert doc["method"] == "GET" and "text" not in doc and "zz-secret-query" not in repr(doc)
+
+
+def test_a_line_that_can_not_be_made_safe_keeps_its_event_and_no_text():
+    (doc,), _ = parse("it's the file /Users/someone/My Books/The Title.pdf")
+    assert doc["text_withheld"] is True and "text" not in doc and doc["event"] == "service.output"
+
+
+def test_a_traceback_is_one_record_with_its_frames_and_its_last_line():
+    docs, _ = parse("Traceback (most recent call last):", '  File "/Users/someone/app/x.py", line 3, in run',
+                    '    raise ValueError("bad")', "ValueError: bad value", "INFO:     next line")
+    assert [d["event"] for d in docs] == ["service.error", "service.output"]
+    assert docs[0]["level"] == "error" and "raise ValueError" in docs[0]["text"] and "bad value" in docs[0]["text"]
+
+
+def test_an_open_traceback_at_the_end_of_the_file_waits_for_its_next_line():
+    import tempfile
+
+    path = Path(tempfile.mkdtemp()) / "x.log"
+    path.write_text("Traceback (most recent call last):\n  File \"a.py\", line 1\n", encoding="utf-8")
+    assert [it.kind for it in P.records(path, 0)] == ["open"]
+
+
+def test_blank_progress_binary_and_box_only_lines_are_counted_by_reason():
+    docs, drops = parse("first line", "", "\u2588\u2588\u2588 45% | 9/20 [00:01]", "\x00\x01 binary", "\u2500\u2500\u2500\u2500", "second line")
+    assert drops == Counter({"blank": 1, "progress": 1, "binary": 1, "box_drawing": 1})
+    assert [d["text"] for d in docs] == ["first line", "second line"]
+
+
+def test_box_drawing_is_taken_off_a_line_and_the_words_are_kept():
+    (doc,), _ = parse("\u2502 step finished in 12 ms \u2502")
+    assert doc["text"] == "step finished in 12 ms"
+
+
+def test_startup_ready_and_stop_lines_are_the_service_events_the_json_services_use():
+    cases = {
+        "INFO:     Started server process [4242]": "service.starting",
+        "INFO:     Application startup complete.": "service.started",
+        "INFO:     Waiting for application shutdown.": "service.stopping",
+        "INFO:     Application shutdown complete.": "service.stopped",
+        "\u2713 Ready in 512ms": "service.started",
+    }
+    for text, event in cases.items():
+        (doc,), _ = parse(text)
+        assert doc["event"] == event, text
+
+
+def test_ollama_keeps_starts_loads_and_problems_and_counts_the_rest():
+    docs, drops = parse(
+        'time=2026-12-28T15:17:13.001-05:00 level=INFO source=server.go:1 msg="llama runner started in 2 seconds"',
+        "llama_model_loader: - kv   0: general.architecture str = llama",
+        "llama_model_loader: - kv   1: general.name str = example",
+        'time=2026-12-28T15:17:14.000-05:00 level=WARN source=x.go:2 msg="context is short"',
+        source="ollama",
+    )
+    assert [d["event"] for d in docs] == ["model.loaded", "service.warning"]
+    assert drops == Counter({"routine": 2})
+
+
+def test_ordinary_text_with_a_lifecycle_word_stays_an_ordinary_line():
+    docs, _ = parse("worker stopped the queue for the night", "step starting over")
+    assert [d["event"] for d in docs] == ["service.output", "service.output"]
+
+
+def test_model_output_that_mentions_a_load_is_not_a_model_event():
+    docs, drops = parse("llama_model_loader: loaded meta data with 25 key-value pairs", "server starting checks: ok", source="ollama")
+    assert docs == [] and drops == Counter({"routine": 2})
+
+
+def test_an_undated_line_takes_the_time_before_it_and_is_marked_approximate():
+    docs, _ = parse("2026-12-28 15:17:12,345 WARNING worker slow", "plain line, no time")
+    assert docs[0]["ts"] == "2026-12-28T20:17:12.345Z" and docs[0]["approx"] is False
+    assert docs[1]["ts"] == "2026-12-28T20:17:12.345Z" and docs[1]["approx"] is True
+
+
+def test_a_line_with_a_zone_keeps_its_time_and_is_not_approximate():
+    (doc,), _ = parse('time=2026-12-28T15:17:13.001-05:00 level=INFO msg="model loaded"', source="ollama")
+    assert doc["ts"] == "2026-12-28T20:17:13.001Z" and doc["approx"] is False
+
+
+def test_identical_plain_lines_at_different_places_are_two_records_and_a_resend_adds_none(logs, fake, monkeypatch):
+    write(logs / "api.log", "Uvicorn running on http://127.0.0.1:4200", "Uvicorn running on http://127.0.0.1:4200")
+    ship = make(logs, fake)
+    ship.cycle(NOW)
+    index = next(iter(fake.indices))
+    assert len(fake.indices[index]) == 2
+    # A failed checkpoint means the same lines are read again: the same ids are written over the old documents.
+    monkeypatch.setattr(ship, "checkpoint", lambda: None)
+    ship.state["logs"]["api"].update(offset=0, head="", head_len=0)
+    ship.cycle(NOW)
+    assert len(fake.indices[index]) == 2
+
+
+def test_the_order_inside_a_file_is_kept_by_seq(logs, fake):
+    write(logs / "api.log", "first", "second", "third")
+    make(logs, fake).cycle(NOW)
+    docs = sorted(fake.docs(), key=lambda d: d["seq"])
+    assert [d["text"] for d in docs] == ["first", "second", "third"]
+
+
+def test_a_line_with_no_time_moves_last_line_seen_by_its_approximate_time(logs, fake):
+    write(logs / "web.log", "\u2713 Ready in 512ms")
+    status = make(logs, fake).cycle(NOW)
+    assert status["sources"]["web"]["last_line"] != "" and status["sources"]["web"]["sent"] == 1
+
+
+def test_a_box_frame_with_a_system_path_has_the_path_removed_not_withheld():
+    docs, _ = parse("\u2502 /srv/app/worker.py:12 in step \u2502")
+    assert docs[0]["text"] == "[path]"  # a path runs to the end of its segment, so the words after it go too, on purpose
+
+
+def test_the_shipper_counts_what_it_drops_per_source_and_reports_the_last_line(logs, fake):
+    write(logs / "ollama.log", 'time=2026-12-28T15:17:13.001-05:00 level=INFO msg="model loaded"', "llama_x: a", "llama_x: b", "", "\u2588\u2588 45%")
+    status = make(logs, fake).cycle(NOW)
+    src = status["sources"]["ollama"]
+    assert src["sent"] == 1 and src["dropped"] == {"routine": 2, "blank": 1, "progress": 1}
+    assert src["last_line"] == "2026-12-28T20:17:13.001Z"
+
+
+def test_our_own_output_is_counted_and_never_sent(logs, fake):
+    write(logs / "ship-logs.log", '{"ts": "2026-12-28T11:00:00.000Z", "event": "logsearch.sent", "service": "ship"}')
+    status = make(logs, fake).cycle(NOW)
+    assert fake.docs() == [] and status["sources"]["ship-logs"]["dropped"] == {"own_output": 1}
+
+
+def test_every_log_file_the_services_write_is_a_source():
+    # infra/services.sh writes ai, api, worker, mcp, web, ollama, stream, rotate-logs and ship-logs. Each must be read.
+    assert set(sh.SOURCES) == {"ai", "api", "worker", "mcp", "web", "ollama", "stream", "rotate-logs", "ship-logs"}
+
+
+def test_the_store_refuses_to_write_outside_the_prefix(fake):
+    store = S.Store("http://fake", client=fake.client())
+    with pytest.raises(ValueError):
+        store.bulk([("other-app-2026.12.28", "1", {"ts": "x"})])
+    with pytest.raises(ValueError):
+        store.bulk([("bookhound-logsx-2026.12.28", "1", {"ts": "x"})])

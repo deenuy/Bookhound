@@ -11,9 +11,13 @@ from pathlib import Path
 import httpx
 
 TEMPLATE = json.loads((Path(__file__).with_name("template.json")).read_text())
-ALIAS = "bookhound-logs"
-NAME = re.compile(r"^bookhound-logs-(\d{4})\.(\d{2})\.(\d{2})$")
+# The one prefix of every name Bookhound writes. The api reads the same file. A shared server holds other projects too,
+# so nothing outside this prefix is ever written, searched or deleted.
+PREFIX = json.loads((Path(__file__).with_name("contract.json")).read_text())["prefix"]
+ALIAS = PREFIX
+NAME = re.compile(rf"^{re.escape(PREFIX)}-(\d{{4}})\.(\d{{2}})\.(\d{{2}})$")
 PROPERTIES = frozenset(TEMPLATE["template"]["mappings"]["properties"])  # the only keys a document may carry
+MAPPING = {"aliases": {ALIAS: {}}, "settings": TEMPLATE["template"]["settings"], "mappings": TEMPLATE["template"]["mappings"]}
 
 
 class Unavailable(Exception):
@@ -21,7 +25,7 @@ class Unavailable(Exception):
 
 
 def index_name(day: date) -> str:
-    return f"bookhound-logs-{day:%Y.%m.%d}"
+    return f"{PREFIX}-{day:%Y.%m.%d}"
 
 
 def index_day(name: str) -> date | None:
@@ -71,8 +75,8 @@ class Store:
         return res.json().get("version", {}).get("number") if res.status_code == 200 else None
 
     def put_template(self) -> None:
-        body = {"index_patterns": TEMPLATE["index_patterns"], "priority": 100, "template": TEMPLATE["template"]}
-        res = self._call("PUT", "/_index_template/bookhound-logs", json=body)
+        body = {"index_patterns": [f"{PREFIX}-*"], "priority": 100, "template": MAPPING}
+        res = self._call("PUT", f"/_index_template/{PREFIX}", json=body)
         if res.status_code >= 400:
             raise Unavailable(f"template {res.status_code}")
 
@@ -80,7 +84,7 @@ class Store:
         """Creates a daily index with the mapping, once. The template would do it too, but an index made without it is dynamic, so the shipper makes it itself."""
         if name in self.known:
             return
-        res = self._call("PUT", f"/{name}", json=TEMPLATE["template"])
+        res = self._call("PUT", f"/{name}", json=MAPPING)
         if res.status_code < 300 or res.json().get("error", {}).get("type") == "resource_already_exists_exception":
             self.known.add(name)
             return
@@ -89,6 +93,8 @@ class Store:
     def bulk(self, actions: list[tuple[str, str, dict]], retry: bool = True) -> tuple[int, int]:
         """Writes (index, id, document) triples. Returns (accepted, rejected). A document the mapping refuses is rejected, not retried.
         An index that was deleted while the shipper ran is made again and the batch is sent once more. A resend is safe, because each id is the hash of its line."""
+        if any(NAME.match(idx) is None for idx, _, _ in actions):
+            raise ValueError("only daily log indices are written")  # a name from anywhere else would reach another project's data
         body = "".join(json.dumps({"index": {"_index": idx, "_id": doc_id}}) + "\n" + json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n" for idx, doc_id, doc in actions)
         res = self._call("POST", "/_bulk", content=body.encode(), headers={"content-type": "application/x-ndjson"})
         if res.status_code >= 400:
@@ -112,7 +118,7 @@ class Store:
         return len(actions) - rejected, rejected
 
     def daily_indices(self) -> list[str]:
-        res = self._call("GET", f"/_cat/indices/{ALIAS}-*", params={"format": "json", "h": "index"})
+        res = self._call("GET", f"/_cat/indices/{PREFIX}-*", params={"format": "json", "h": "index"})
         return [row["index"] for row in res.json()] if res.status_code == 200 else []
 
     def delete_daily(self, name: str) -> bool:
