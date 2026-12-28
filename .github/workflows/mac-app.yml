@@ -9,7 +9,7 @@ permissions: {}
 concurrency: { group: "mac-app-${{ github.ref }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
 jobs:
   build: # runs the packages' own code, so it may only read
-    runs-on: macos-15 # Apple silicon
+    runs-on: macos-26 # Apple silicon
     timeout-minutes: 20
     permissions: { contents: read }
     env: { BUILD: "${{ github.run_number }}" }
