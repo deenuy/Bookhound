@@ -1,4 +1,4 @@
-"""The five steps of the graph. Each takes the state and returns what changed."""
+"""The six steps of the graph. Each takes the state and returns what changed."""
 import re
 
 from langgraph.config import get_stream_writer
@@ -6,7 +6,7 @@ from langgraph.config import get_stream_writer
 from .. import db, errors, log, prompts, tools
 from ..llm import decide, models, offline
 from ..tools import ToolCall
-from .state import Plan, Reflection, State, Verdicts
+from .state import FollowUps, Plan, Reflection, State, Verdicts
 
 _log = log.get()
 
@@ -60,7 +60,8 @@ def act(s: State) -> State:
         seen |= {(e["document_id"], e["page"], e["text"][:80]) for e in fresh}
         evidence += fresh
         notes.append(f"{call.tool}({call.query or call.document_id}): {note}")
-        _step("act", call.why, tool=call.tool, query=call.query, found=len(fresh))
+        _step("act", call.why, tool=call.tool, query=call.query, found=len(fresh),
+              books=[{"id": i, "title": t} for i, t in {e["document_id"]: e["title"] for e in fresh}.items()])
     get_stream_writer()({"type": "sources", "sources": sources_of(evidence)})
     return {"evidence": evidence, "notes": notes, "rounds": s["rounds"] + 1, "tried": s.get("tried", []) + [c.query for c in s["calls"] if c.tool == "search_passages" and c.query]}
 
@@ -103,15 +104,31 @@ def write(s: State) -> State:
     return {"answer": NOT_FOUND if "NOT_FOUND" in text else text.strip()}
 
 
+FENCE = re.compile(r"^[ \t]*```[^\n]*\n(.*?)(?:^[ \t]*```[ \t]*$|\Z)", re.M | re.S)
+RULE = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*")
+
+
 def split_claims(answer: str) -> list[dict]:
-    """Sentences with the passage numbers they cite. A citation after the full stop belongs to the sentence before it."""
-    text = re.sub(r"([.!?])\s*((?:\[\d+(?:,\s*\d+)*\]\s*)+)", r" \2\1 ", answer)
-    out = []
-    for s in re.split(r"(?<=[.!?])\s+|\n+", text):
-        refs = [int(n) for g in re.findall(r"\[([\d,\s]+)\]", s) for n in g.split(",") if n.strip()]
-        plain = re.sub(r"\s*\[[\d,\s]+\]", "", s).strip()
-        if len(plain.split()) >= 4:
-            out.append({"text": plain, "refs": refs})
+    """Sentences with the passage numbers they cite. A citation after the full stop belongs to the sentence before it.
+
+    Layout is not a claim: headings, the head of a table and a line that only introduces a list are left out, and a table row counts as one.
+    Code is left out here, because `verify` compares it with the passages itself."""
+    text = re.sub(r"`([^`\n]+)`", lambda m: m[1].replace("[", "(").replace("]", ")"), FENCE.sub("\n", answer))  # `a[0]` is not a citation
+    lines, out = text.split("\n"), []
+    for i, line in enumerate(lines):
+        table = "|" in line
+        if re.match(r"\s*#{1,6}\s", line) or (table and (RULE.fullmatch(line) or (i + 1 < len(lines) and "|" in lines[i + 1] and RULE.fullmatch(lines[i + 1])))):
+            continue
+        line = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line).replace("**", "").strip()
+        if table:
+            parts = [", ".join(c.strip() for c in line.strip("|").split("|") if c.strip())]
+        else:
+            parts = re.split(r"(?<=[.!?])\s+", re.sub(r"([.!?])\s*((?:\[\d+(?:,\s*\d+)*\]\s*)+)", r" \2\1 ", line).strip())
+        for s in parts:
+            refs = [int(n) for g in re.findall(r"\[([\d,\s]+)\]", s) for n in g.split(",") if n.strip()]
+            plain = re.sub(r"\s*\[[\d,\s]+\]", "", s).strip()
+            if len(plain.split()) >= 4 and not (plain.endswith(":") and not refs):
+                out.append({"text": plain, "refs": refs})
     return out
 
 
@@ -159,10 +176,38 @@ def verify(s: State) -> State:
             else:
                 c["ok"], c["reason"] = yes, "" if yes else "the cited passage does not state this"
         checked = not rest or _check_with_llm(s["evidence"], rest)
+    # Code has no citation of its own. It has to be in the passages, or the reader is told that it is not.
+    everything = " ".join(e["text"] for e in s["evidence"])
+    for code in filter(str.strip, FENCE.findall(s["answer"])):
+        ok = offline.overlap(code, everything) >= 0.7
+        claims.append({"text": f"Code: {code.strip().splitlines()[0][:80]}", "refs": [], "ok": ok, "reason": "" if ok else "this code is not in the passages"})
     bad = [c for c in claims if not c["ok"]]
     checks = {"answered": True, "claims": len(claims), "supported": len(claims) - len(bad), "unsupported": bad, "complete": checked}
     _step("verify", (f"{len(claims) - len(bad)} of {len(claims)} supported" if checked else "The support check did not finish"))
     return {"checks": checks, "revisions": s["revisions"] + 1}
+
+
+def suggest(s: State) -> State:
+    """Up to three questions to ask next. The answer is saved and shown before this runs, so a failure here costs nothing else."""
+    cited = {r for c in split_claims(s["answer"]) for r in c["refs"]}
+    unused = [e for i, e in enumerate(s["evidence"], 1) if i not in cited]
+    passages = _passages(unused + [e for i, e in enumerate(s["evidence"], 1) if i in cited], 500)
+    try:
+        found = models.ask_json("suggest", FollowUps, prompts.get("suggest"), f"Question: {s['question']}\n\nAnswer:\n{s['answer']}\n\nPassages:\n{passages}").questions
+    except Exception as e:
+        _log.warning("suggest.failed", exc=e, component="agent", code=errors.classify(e).code)
+        return {}
+    # A suggestion must be about what was found, and must not ask the same thing twice.
+    everything, asked, keep = " ".join(e["title"] + " " + e["text"] for e in s["evidence"]), [set(offline.terms(s["question"]))], []
+    for q in (" ".join(x.split()) for x in found):
+        words = set(offline.terms(q))
+        if not words or not q.endswith("?") or len(q) > 120 or offline.overlap(q, everything) < 0.6 or any(len(words & a) / len(words | a) > 0.7 for a in asked):
+            continue
+        asked.append(words)
+        keep.append(q)
+    if keep:
+        _step("suggest", "Questions to ask next", questions=keep[:3])
+    return {}
 
 
 def sources_of(evidence: list[dict]) -> list[dict]:

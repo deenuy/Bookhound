@@ -1,0 +1,25 @@
+.ask { padding-bottom: 8px; }
+
+/* What the agent did */
+.work { margin-bottom: 14px; color: var(--bh-ink-muted); font-size: 15px; }
+.head { display: inline-flex; align-items: center; gap: 8px; margin-left: -10px; padding: 5px 10px; border: 0; border-radius: 10px; font: inherit; color: inherit; } .head :global(.icon) { width: 14px; height: 14px; transition: rotate .15s; } .head[aria-expanded="true"] :global(.icon) { rotate: 90deg; }
+.clock { font-variant-numeric: tabular-nums; opacity: .8; }
+.pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--bh-accent-focus); animation: pulse 1.4s ease-in-out infinite; } @keyframes pulse { 50% { opacity: .25; scale: .75; } } @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+.steps { list-style: none; margin: 8px 0 0 4px; padding: 2px 0 2px 16px; border-left: 2px solid var(--bh-border-subtle); }
+.steps > li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; line-height: 1.5; } .steps > li + li { margin-top: 12px; } .steps > li > :global(.icon) { width: 17px; height: 17px; margin-top: 3px; }
+.steps ul { margin: 2px 0 0; padding-left: 18px; } .steps q { margin-left: 6px; color: var(--bh-ink-secondary); } .steps .clock { margin-left: 6px; }
+.books { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; } .books > * { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 12px; border-radius: 999px; background: var(--bh-bg-hover); color: var(--bh-ink-secondary); font-size: 13px; text-decoration: none; } .books a:hover { color: var(--bh-ink-primary); text-decoration: underline; } .books b { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .books :global(.icon) { flex: none; width: 14px; height: 14px; }
+
+/* Under the answer */
+.part { width: fit-content; margin-top: 16px; padding: 6px 14px; border-radius: 14px; background: var(--bh-partial-bg); color: var(--bh-partial-ink); font-size: 14px; font-weight: 500; }
+.unsupported { margin: 8px 0 0; padding-left: 20px; font-size: 14px; } .unsupported em { color: var(--bh-partial-ink); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 14px 0 0 -9px; }
+.toggle { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 0; font-size: 14px; color: var(--bh-ink-secondary); } .toggle[aria-expanded="true"] { background: var(--bh-bg-hover); } .toggle :global(.icon) { width: 17px; height: 17px; }
+.backed { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 13px; color: var(--bh-match-ink); } .backed :global(.icon) { width: 15px; height: 15px; }
+.sources { list-style: none; margin: 8px 0 0; padding: 0; } .sources li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--bh-border-subtle); } .sources :global(.cite) { flex: none; height: 20px; margin: 2px 0 0; } .sources p { color: var(--bh-ink-secondary); font-size: 14px; }
+.next { list-style: none; margin: 22px 0 0; padding: 0; border-top: 1px solid var(--bh-border-subtle); } .next li + li { border-top: 1px solid var(--bh-border-subtle); } .next button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 8px; border: 0; border-radius: 0; font-weight: 450; text-align: left; white-space: normal; } .next :global(.icon) { flex: none; width: 17px; height: 17px; color: var(--bh-ink-muted); }
+
+/* The box stays in reach while a long answer is read */
+.box { position: sticky; bottom: 16px; z-index: 2; display: flex; align-items: flex-end; gap: 8px; margin-top: 28px; padding: 7px 8px 7px 20px; border: 1px solid var(--bh-border-card); border-radius: 28px; background: var(--bh-bg-card); box-shadow: 0 6px 24px light-dark(#00000014, #00000066); }
+.box:focus-within { border-color: var(--bh-accent-focus); box-shadow: 0 0 0 1px var(--bh-accent-focus), 0 6px 24px light-dark(#00000014, #00000066); }
+.box textarea { flex: 1; min-width: 0; max-height: 200px; padding: 8px 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; font-size: 16px; line-height: 1.5; box-shadow: none; }

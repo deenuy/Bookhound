@@ -47,6 +47,10 @@ const PATHS = {
   services: "M4.5 5h15v5h-15zM4.5 14h15v5h-15zM8 7.5h.01M8 16.5h.01",
   alert: "M12 4l9 16H3zM12 10v4.5M12 17.5h.01",
   pause: "M8.5 5.5v13M15.5 5.5v13",
+  copy: "M9 9h10.5v10.5H9zM15 9V4.5H4.5V15H9",
+  send: "M12 19V5.5M6 11.5l6-6 6 6",
+  stop: "M7.5 7.5h9v9h-9z",
+  follow: "M6 4.5v6.5a2.5 2.5 0 0 0 2.5 2.5H18M14.2 9.7l3.8 3.8-3.8 3.8",
   bell: "M6 16.5v-5.5a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
 };
 export type IconName = keyof typeof PATHS;

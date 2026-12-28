@@ -7,7 +7,7 @@ export type Passage = {
   why: { keyword_rank?: number; meaning_rank?: number; words: string[] };
 };
 export type Source = { n: number; document_id: number; title: string; doc_type: string; page: number; section: string; text: string; cited?: boolean };
-export type Step = { name: string; text: string; tool?: string; query?: string; found?: number; ms: number; parts?: string[] };
+export type Step = { name: string; text: string; tool?: string; query?: string; found?: number; ms: number; parts?: string[]; books?: { id: number; title: string }[]; questions?: string[] };
 export type Run = { id: string; question: string; answer: string; sources: Source[]; steps: Step[]; checks: Checks; latency_ms: number };
 export type Checks = { answered: boolean; claims: number; supported?: number; complete?: boolean; unsupported: { text: string; reason: string }[] };
 export type Note = { id: number; document_id: number; kind: "highlight" | "bookmark"; page_no: number; quote: string; note: string; title: string };

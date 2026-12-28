@@ -1,0 +1,53 @@
+"use client";
+import { type ReactNode, useEffect, useState } from "react";
+import { blocks, type Inline, inline, LANGUAGES } from "@/markdown";
+import { Icon } from "./Icon";
+import look from "./Prose.module.css";
+
+/** Copies text and says so for a moment. */
+export function Copy({ text, label = "Copy" }: { text: () => string; label?: string }) {
+  const [said, setSaid] = useState("");
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 1600); return () => clearTimeout(t); }, [said]);
+  return (
+    <button type="button" className={`plain ${look.copy}`} data-click="copy" aria-label={said || label} title={said || label}
+      onClick={() => { try { navigator.clipboard.writeText(text()).then(() => setSaid("Copied"), () => setSaid("Could not copy")); } catch { setSaid("Could not copy"); } }}>
+      <Icon name={said === "Copied" ? "check" : said ? "alert" : "copy"} /><span className="hidden" role="status">{said}</span>
+    </button>
+  );
+}
+
+const plain = (text: string) => inline(text).map((x) => (x.kind === "cite" ? "" : x.text)).join("").replace(/\s+([.,;:])/g, "$1").trim();
+
+/** An answer with its headings, lists, tables and code. `cite` draws the number of a passage. */
+export function Prose({ text, cite, small }: { text: string; cite: (n: number, key: string) => ReactNode; small?: boolean }) {
+  const show = (x: Inline, i: number): ReactNode => {
+    if (x.kind === "cite") return x.refs.map((n, k) => cite(n, `${i}-${k}`));
+    if (x.kind === "code") return <code key={i}>{x.text}</code>;
+    if (x.kind === "bold") return <strong key={i}>{inline(x.text).map(show)}</strong>;
+    return x.kind === "italic" ? <em key={i}>{x.text}</em> : x.text;
+  };
+  const line = (t: string) => inline(t).map(show);
+  return (
+    <div className={small ? `${look.prose} ${look.small}` : look.prose}>
+      {blocks(text).map((b, i) => {
+        if (b.kind === "heading") return b.level < 3 ? <h3 key={i}>{line(b.text)}</h3> : <h4 key={i}>{line(b.text)}</h4>;
+        if (b.kind === "code") return (
+          <figure key={i} className={look.code}>
+            <figcaption><Icon name="braces" />{LANGUAGES[b.lang.toLowerCase()] ?? (b.lang || "Code")}<Copy text={() => b.text} label="Copy code" /></figcaption>
+            <pre tabIndex={0}><code>{b.text}</code></pre>
+          </figure>);
+        if (b.kind === "table") return (
+          <figure key={i} className={look.table}>
+            <Copy text={() => [b.head, ...b.rows].map((r) => r.map(plain).join("\t")).join("\n")} label="Copy table" />
+            <div tabIndex={0}><table><thead><tr>{b.head.map((c, n) => <th key={n} scope="col">{line(c)}</th>)}</tr></thead>
+              <tbody>{b.rows.map((r, n) => <tr key={n}>{r.map((c, k) => <td key={k}>{line(c)}</td>)}</tr>)}</tbody></table></div>
+          </figure>);
+        if (b.kind === "list") {
+          const items = b.items.map((x, n) => <li key={n} data-depth={x.depth || undefined}>{line(x.text)}</li>);
+          return b.ordered ? <ol key={i} start={b.start}>{items}</ol> : <ul key={i}>{items}</ul>;
+        }
+        return <p key={i}>{line(b.text)}</p>;
+      })}
+    </div>
+  );
+}

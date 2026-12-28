@@ -29,6 +29,10 @@ class Verdicts(BaseModel):
     verdicts: list[Verdict]
 
 
+class FollowUps(BaseModel):
+    questions: list[str] = Field(description="Questions to ask next, at most three. Empty when nothing is left to ask")
+
+
 class State(TypedDict, total=False):
     question: str
     history: list[dict]
@@ -45,3 +49,4 @@ class State(TypedDict, total=False):
     revisions: int
     answer: str
     checks: dict
+    follow_ups: bool

@@ -15,8 +15,9 @@ HERE = Path(__file__).parent
 CURRENT = {
     "plan": "v1",          # split the question and choose tools
     "reflect": "v1",       # is anything missing
-    "write": "v1",         # the answer, with citations
+    "write": "v2",         # the answer, with citations
     "verify": "v1",        # does each passage support its claim
+    "suggest": "v1",       # what to ask next
     "identify": "v1",      # what a file is, from its first pages
     "progress": "v1",      # what the ingestion report means, for the owner
     "draft_golden": "v1",  # questions for a person to review

@@ -58,7 +58,8 @@ flowchart LR
   reflect -->|gaps| act
   reflect -->|enough| write --> verify
   verify -->|unsupported claims| write
-  verify --> done
+  verify -->|saved and shown| suggest
+  suggest --> done
 ```
 
 | Pattern | Where |
@@ -223,7 +224,7 @@ New to LangGraph or Langfuse? Start with [TRACING-GUIDE.md](TRACING-GUIDE.md).
 | Identification | `ingestion/identify.py`: rules, a decision model, vision | Inside `ingest: identify` |
 | Search | `retrieval/search.py`: words and meaning side by side, then fusion, an optional reranker and the explanation | `search page`, or a step of an answer |
 | Recommendations | `retrieval/recommend.py`: interests, five generators side by side, ranking, diversity | `recommend` |
-| Answers | `agent/graph.py`: plan, act, reflect, write, verify | `ask`. Its id is the run's id in Postgres, and one session holds a conversation |
+| Answers | `agent/graph.py`: plan, act, reflect, write, verify, suggest | `ask`. Its id is the run's id in Postgres, and one session holds a conversation |
 | Evaluation | None, it runs the graphs above | `eval: ...`, with every metric as a score. Each graded answer also carries `eval: passed` |
 
 `tracing.step` turns a node into a span and records counts, never content. A run that stops to make room for a question ends early without being marked as an error.

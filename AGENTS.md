@@ -63,7 +63,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | `config.py`, `db.py` | Settings from `.env`, the connection pool and the migration |
 | `tracing.py` | Usage rows in Postgres and optional Langfuse. Wrap every graph node in `step` and every run in `trace` |
 | `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
-| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the five steps, `state.py` what moves between steps |
+| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps |
 | **`prompts/`** | What the model is told, one folder for each step and one file for each version. `__init__.py` says which version is in use |
 | **`tools/`** | What the agent may use, one file for each tool. `base.py` says what a tool is, `__init__.py` lists and runs them. All five only read |
 | **`retrieval/`** | |
@@ -108,7 +108,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 
 **A document.** `added`, `identified`, `extracted`, `ready`. Three failed attempts lead to `failed`. Postgres is the queue, claimed with `FOR UPDATE SKIP LOCKED` and a lease. Every document is identified before any is embedded, so the catalogue is useful early.
 
-**A question.** `plan`, `act`, `reflect`, `write`, `verify`. The path is fixed and the model fills in the content. Limits are two extra research rounds, one revision, fourteen passages and three minutes.
+**A question.** `plan`, `act`, `reflect`, `write`, `verify`, and `suggest` once the answer is saved. The path is fixed and the model fills in the content. Limits are two extra research rounds, one revision, fourteen passages and three minutes.
 
 ## Rules that must not break
 

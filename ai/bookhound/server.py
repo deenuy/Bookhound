@@ -187,7 +187,7 @@ def do_ask(body: AskIn, x_user: str = Header()):
 
     def work():
         try:
-            ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id)
+            ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups)
         except InterruptedError:
             _log.info("ask.abandoned")  # the reader left, so the answer was not finished
         except Exception as e:

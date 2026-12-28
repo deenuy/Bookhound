@@ -1,8 +1,11 @@
 """The research agent, as a LangGraph state machine.
 
-    plan -> act -> reflect -> write -> verify -> done
+    plan -> act -> reflect -> write -> verify -> (saved and shown) -> suggest
              ^________|         ^________|
           (at most 2 extra rounds)  (at most 1 revision)
+
+The answer is saved as soon as it is checked. Follow-up questions come after that, so a reader who leaves, or a model that fails, costs
+only the suggestions.
 
 The four patterns from Andrew Ng's agentic AI course map to nodes: planning (plan), tool use (act),
 reflection (reflect, verify) and specialised roles (planner, researcher, writer, checker each have their own prompt).
@@ -46,19 +49,22 @@ def after_reflect(s: State) -> str:
 
 def after_verify(s: State) -> str:
     c = s["checks"]
-    return "write" if c["unsupported"] and s["revisions"] <= MAX_REVISIONS and not models.is_offline() and not _late(s) else END
+    if c["unsupported"] and s["revisions"] <= MAX_REVISIONS and not models.is_offline() and not _late(s):
+        return "write"
+    return "suggest" if s.get("follow_ups") and c["answered"] and not models.is_offline() and not _late(s) else END
 
 
 def build():
     g = StateGraph(State)
-    for node in (nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify):
+    for node in (nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify, nodes.suggest):
         g.add_node(node.__name__, tracing.step(node))
     g.add_edge(START, "plan")
     g.add_edge("plan", "act")
     g.add_conditional_edges("act", after_act, ["reflect", "write"])
     g.add_conditional_edges("reflect", after_reflect, ["act", "write"])
     g.add_edge("write", "verify")
-    g.add_conditional_edges("verify", after_verify, ["write", END])
+    g.add_conditional_edges("verify", after_verify, ["write", "suggest", END])
+    g.add_edge("suggest", END)
     return g.compile()
 
 
@@ -66,38 +72,46 @@ GRAPH = build()
 
 
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
-        thread_id: uuid.UUID | None = None) -> dict:
+        thread_id: uuid.UUID | None = None, follow_ups: bool = False) -> dict:
     """Runs the graph, streams progress through `emit`, stores the run and returns it."""
     rid = str(uuid.uuid4())
     tracing.run_id.set(rid)
     scope.for_ai = True  # the agent never sees a collection that opted out
-    start, steps, state = time.monotonic(), [], {}
+    start, steps, state, result = time.monotonic(), [], {}, None
     with tracing.trace("ask", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
-        for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start},
+        for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups},
                                        stream_mode=["custom", "values"], config={"recursion_limit": 20}):
             if kind == "values":
                 state = data
-            else:
-                if data["type"] == "step":
-                    data["ms"] = int((time.monotonic() - start) * 1000)
+                if result is None and state.get("checks") and after_verify(state) != "write":
+                    result = _save(rid, question, scope, state, steps, start, thread_id)
+                    root.update(output=state["answer"], metadata={"checks": state["checks"]})
+                    emit({"type": "done", **result})
+                continue
+            if data["type"] == "step":
+                data["ms"] = int((time.monotonic() - start) * 1000)
+                if result:  # the run is stored already, so what comes later is added to it
+                    db.rows("UPDATE agent_runs SET steps = steps || %s WHERE id = %s", (Jsonb([data]), rid))
+                else:
                     steps.append(data)
-                emit(data)
-        root.update(output=state["answer"], metadata={"checks": state["checks"]})
+            emit(data)
         tracing.score("answered", bool(state["checks"]["answered"]))
         if state["checks"].get("claims"):
             tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
+    return result
+
+
+def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float, thread_id: uuid.UUID | None) -> dict:
+    """Stores the checked answer with everything that led to it."""
+    ms = int((time.monotonic() - start) * 1000)
     # The Langfuse trace of this run has the same id, without dashes.
-    _log.info("ask.finished", run_id=rid, trace_id=uuid.UUID(rid).hex, ms=int((time.monotonic() - start) * 1000), steps=len(steps),
-              outcome="answered" if state["checks"]["answered"] else "declined")
+    _log.info("ask.finished", run_id=rid, trace_id=uuid.UUID(rid).hex, ms=ms, steps=len(steps), outcome="answered" if state["checks"]["answered"] else "declined")
     cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}
     sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
-    result = {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"],
-              "latency_ms": int((time.monotonic() - start) * 1000)}
     db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,answer,sources,steps,checks,latency_ms,thread_id,notebook_id)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
-            (rid, scope.user, question, scope.document_id, result["answer"], Jsonb(sources), Jsonb(steps), Jsonb(state["checks"]), result["latency_ms"],
+            (rid, scope.user, question, scope.document_id, state["answer"], Jsonb(sources), Jsonb(steps), Jsonb(state["checks"]), ms,
              thread_id, scope.user, scope.notebook_id, scope.user))
     for doc in {x["document_id"] for x in sources if x["cited"]}:
         db.rows("INSERT INTO events (user_id, document_id, kind, source) VALUES (%s,%s,'cited','answer')", (scope.user, doc))
-    emit({"type": "done", **result})
-    return result
+    return {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"], "latency_ms": ms}

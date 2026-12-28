@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { Prose } from "@/components/Prose";
 import { Problem, useApi } from "@/components/ui";
 import { api, readHref, type Run } from "@/lib";
 
@@ -28,7 +29,7 @@ export default function Page() {
       {names}
       {r ? <section key={r.id}>
         <h2>{r.question}</h2>
-        <p className="answer">{r.answer}</p>
+        <Prose text={r.answer} cite={(n, key) => <span key={key} className="cite">{n}</span>} />
         <details><summary>{r.sources.length} passages it had</summary><ol>{r.sources.map((s) => <li key={s.n} value={s.n}><Link href={readHref(s, "review")} target="_blank">{s.title}, page {s.page}</Link>{s.cited ? "" : <span className="quiet"> not cited</span>}<p className="quiet">{s.text}</p></li>)}</ol></details>
         <details><summary>{r.steps.length} steps it took</summary><ol>{r.steps.map((s, i) => <li key={i}><b>{s.name}</b> {s.text} {s.query && <span className="quiet">{s.query}</span>}</li>)}</ol></details>
         <p><button className="primary" disabled={busy} data-click="review.good" onClick={() => save(r.id, { good: true })}>Good answer</button></p>
