@@ -8,6 +8,10 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Added
 
+- **Answers that are easy to read.** An answer can have headings, lists, tables and code, and code and tables have a copy button. While it works you see what it looks for and which books it found. Afterwards that is one line, and the sources are behind a button. Code that is not in your books is pointed out, like any other statement without a source.
+- **What to ask next.** Up to three questions follow an answer, and a press asks one in the same conversation. It costs one more call to your model after the answer is shown. `FOLLOW_UPS=false` turns it off.
+- **Say whether an answer was good.** Each answer has a thumb up and a thumb down. A thumb down asks what was wrong, with five reasons and a comment, all optional. Verdicts are kept in the new table `answer_feedback`, which the database gets by itself. The comment never leaves it. Reload tabs that were open during the update. See `docs/CLICKSTREAM-GUIDE.md`.
+- **One box to search and ask.** A switch says which, and Enter does it.
 - **Recently opened.** The home page shows the last ten books you opened on a line of dates, newest first, with the search that led to each. It is made from the clicks that are already recorded, so it follows the switch on the Activity page. No database change.
 - **How far is my library?** `make progress` says how many books are ready, what is being read, what failed and about how long the rest takes. `make progress ASK="when will it finish?"` asks your local model. See `docs/INGESTION-RUNBOOK.md`.
 - **What is missing, said out loud.** The Add page, `make progress` and the message at the end of an import now name the books that are ready but not complete. They also say how many files of a kind Bookhound can not read, such as PowerPoint, are in your folders. The database gets two new columns by itself.

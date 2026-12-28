@@ -2,11 +2,15 @@
 
 What a feature is for, what it must do, and how to tell that it does. How it is built is in [ARCHITECTURE.md](ARCHITECTURE.md), why it is built that way is in [DECISIONS.md](DECISIONS.md), and what comes next is in the [roadmap](../ROADMAP.md).
 
-This document starts with one feature. Older features are described in their own guides and are added here when they change.
+Older features are described in their own guides and are added here when they change.
+
+- [Recently opened](#recently-opened)
+- [Ask your library](#ask-your-library)
+- [Feedback on answers](#feedback-on-answers)
 
 ## Recently opened
 
-**State:** built, not yet released.
+**State:** released.
 
 ### The need
 
@@ -50,3 +54,74 @@ The automated test is "recently opened shows each book once" in `api/test/activi
 1. Search for something, open a result, and go back to the home page. The book is first, with today's time and the words of the search.
 2. Open an older book from the line and go back. It has moved to the front and appears once.
 3. Turn recording off on the **Activity** page and open another book. The line does not change, and says that recording is off.
+
+## Ask your library
+
+**State:** built, not yet released.
+
+### The need
+
+An answer from a local model takes a minute or more. Without a sign of what is happening it looks broken. A long answer in plain text is hard to scan, code in it can not be copied, and a full list of sources under each answer pushes the next question out of sight.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| A1 | One box searches or asks. A switch shows which, and Enter does it |
+| A2 | While it works, the page shows what it looks for, each search, the books found and the time so far |
+| A3 | When the answer starts, this folds to one line, such as "Worked for 1m 7s", that opens again |
+| A4 | An answer can have headings, lists, tables and code. Code, tables and the whole answer can be copied |
+| A5 | Each statement links to the page it came from |
+| A6 | The sources are behind a button with their number |
+| A7 | Statements and code that the passages do not support are always shown, never behind a button |
+| A8 | Up to three questions to ask next follow the last answer. A press asks one in the same conversation |
+| A9 | The box stays in reach while a long answer is read, and an answer can be stopped |
+| A10 | Beside an open book the same answers fit the narrow panel, and a citation turns to its page |
+
+### How the workflow supports it
+
+The LangGraph workflow is plan, search, reflect, write, verify and then suggest. An answer is saved and shown when it is checked, so the questions to ask next never delay it. The drawing is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Safety
+
+- Everything runs on the owner's computer, and the assistant only reads.
+- Text from a model or a book is never run as HTML, and an address in it is not made a link.
+
+### Left out
+
+- Pictures and pages from the web in an answer.
+- Sharing an answer with somebody else.
+
+### How to tell that it works
+
+The automated tests are in `api/test/markdown.test.ts` and `ai/tests/`. Whether the writing got better or worse is measured with `bookhound eval answers`, as the [evals guide](EVALS-GUIDE.md) explains. By hand: ask for a comparison with an example in code. Watch the books appear, copy the code, open the sources, and press one of the questions below.
+
+## Feedback on answers
+
+**State:** built, not yet released.
+
+### The need
+
+A reader sees at once whether an answer helped. Without a quick way to say so, the only signal is that they asked again. A bare "no" does not tell what to fix.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| F1 | Every saved answer has a thumb up and a thumb down, on the Ask page and beside an open book |
+| F2 | One press is enough. It is saved at once, and pressing it again takes it back |
+| F3 | A thumb down opens a small panel: Out of date, Inaccurate, Wrong sources, Too long, Too short, and a comment |
+| F4 | Several reasons can be chosen. Reasons and comment are each optional, and closing the panel keeps the thumb |
+| F5 | Each verdict is stored with the answer, the page and the LangGraph workflow that wrote it |
+| F6 | The presses are in the clickstream like any other button |
+| F7 | It works by touch and keyboard, on a phone and in dark mode |
+
+### Privacy
+
+- Only the reader who got the answer can judge it.
+- The comment stays in Postgres. Clicks, logs and Langfuse get the verdict and the reason codes at most.
+- A verdict stays when the activity is deleted, because it belongs to the answer. Removing the conversation removes it.
+
+### How to tell that it works
+
+The automated tests are in `api/test/feedback.test.ts`. By hand: press the thumb down, choose two reasons, send, and reload. The thumb is still down, and `answer_feedback` has one row with both reasons.

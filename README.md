@@ -150,7 +150,7 @@ Then run `npm run dev:ai`, `npm run dev:api` and `npm run dev:web` in three term
 1. **Open Add documents.** Drop files or whole folders anywhere in the window, or press **Choose files** or **Choose a folder**. PDF, EPUB, text, Markdown, web pages and saved email (`.eml`) work. In a terminal: `make add FOLDER="/path/to/books"`.
 2. **Watch the progress.** Each file goes through four stages: found, identified, text read, ready. You can find a book by title, author and topic once it is identified, and search inside it once it is ready. A large library takes hours or days, and you can use it meanwhile.
 3. **Search.** Type a few words, then switch between **Both**, **Exact words** and **Meaning** to see how each one finds different pages. Quotation marks, `OR` and a leading minus work too.
-4. **Ask.** Write a full question. The answer cites the page for each statement, and a click opens it.
+4. **Ask.** Write a full question. The answer cites the page for each statement, and a click opens it. Copy it, open its sources, say whether it was good, or press one of the questions to ask next.
 5. **Read.** Highlight, take notes, and collect books in notebooks. **Read next** on the home page fills in as you read.
 6. **Trace a miss.** Under the search results, name a book you expected. Bookhound shows which step lost it, with the numbers.
 
