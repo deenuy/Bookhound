@@ -7,7 +7,7 @@ import { api } from "./lib";
 export type Action = "snooze" | "done";
 export type NoticeFile = { n: number; name: string; label: string; href: string | null; failed: boolean };
 export type Notice = {
-  id: number; kind: string; title: string; body: string; href: string | null; files: NoticeFile[]; actions: Action[];
+  id: number; kind: string; problem: boolean; title: string; body: string; href: string | null; files: NoticeFile[]; actions: Action[];
   reminder: number | null; unread: boolean; at: string; updated_at: string;
 };
 export type Listing = { unread: number; items: Notice[] };
@@ -17,24 +17,22 @@ export type Prefs = {
 export type Reminder = { id: number; document_id: number; repeat: "once" | "daily" | "weekdays" | "weekly"; local_time: string; zone: string; due_at: string; title: string };
 
 export const KIND_NAMES: Record<string, string> = {
-  upload: "Uploads", reminder: "Reminders to read", digest: "Daily digest of what waits", import: "A large import finished",
-  stalled: "Processing has stopped", paused: "Processing is paused", failures: "A group of failures", disk: "Little free space",
-  added: "Books that are ready to search",
+  added: "Books: ready, or failed", upload: "Files you upload", reminder: "Reminders to read", digest: "Daily digest of what waits",
+  stalled: "Processing has stopped", paused: "Processing is paused", disk: "Little free space",
 };
 export const KIND_HELP: Record<string, string> = {
-  upload: "One message for each upload, updated as its files are read.", reminder: "When a book you want to read is due.",
-  digest: "Once a day, a short note of what waits. Off unless you turn it on.", import: "The library finished adding many documents at once.",
+  added: "One message for each book you may open, when it is ready. The owner also hears of each book that failed.",
+  upload: "One message for each file, updated until it is ready or has failed.", reminder: "When a book you want to read is due.",
+  digest: "Once a day, a short note of what waits. Off unless you turn it on.",
   stalled: "Documents are waiting and nothing has moved for a while.", paused: "You paused processing and it has been paused for a while.",
-  failures: "Several documents failed together, so a person should look.", disk: "This computer is nearly out of space.",
-  added: "A book you may open is ready. Books that arrive close together are one entry that updates.",
+  disk: "This computer is nearly out of space.",
 };
-export const OWNER_KINDS = ["import", "stalled", "paused", "failures", "disk"];
+export const OWNER_KINDS = ["stalled", "paused", "disk"];
 
-// The picture beside a notice says what it is about. The kinds in PROBLEMS ask a person to look, so they have the colour of a problem.
+// The picture beside a notice says what it is about. One that asks a person to look has the colour of a problem.
 export const KIND_ICONS: Record<string, IconName> = {
   upload: "add", reminder: "recent", digest: "list", import: "library", stalled: "alert", paused: "pause", failures: "alert", disk: "database", added: "book",
 };
-export const PROBLEMS = ["stalled", "failures", "disk"];
 
 type State = { listing: Listing | null; error: string; loaded: boolean; live: boolean; prefs: Prefs | null };
 let state: State = { listing: null, error: "", loaded: false, live: false, prefs: null };

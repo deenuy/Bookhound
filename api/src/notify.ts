@@ -14,11 +14,11 @@ export class NoticeError extends Error {
   constructor(message: string, statusCode = 400) { super(message); this.statusCode = statusCode; }
 }
 
-export const KINDS: Kind[] = ["upload", "reminder", "digest", "import", "stalled", "paused", "failures", "disk", "added"];
-export const CAP_PER_HOUR = 40; // automatic notices per reader and hour. An upload is an action the reader took, so it is not capped
+export const KINDS: Kind[] = ["upload", "added", "reminder", "digest", "stalled", "paused", "disk"]; // "import" and "failures" are from before each book had its own notice
+export const CAP_PER_HOUR = 40; // automatic notices per reader and hour. Books and uploads are not capped and not counted: each is news of its own
 export type Prefs = { kinds: Record<Kind, boolean>; quiet: { on: boolean; from: string; to: string }; digest: { at: string }; zone: string };
 export const DEFAULT_PREFS: Prefs = {
-  kinds: { upload: true, reminder: true, digest: false, import: true, stalled: true, paused: true, failures: true, disk: true, added: true },
+  kinds: { upload: true, added: true, reminder: true, digest: false, stalled: true, paused: true, disk: true, import: true, failures: true },
   quiet: { on: false, from: "22:00", to: "07:00" }, digest: { at: "08:00" }, zone: "UTC",
 };
 
@@ -37,7 +37,7 @@ export async function prefsOf(q: Queryable, user: string): Promise<Prefs> {
 export async function addNotice(q: Queryable, n: { user: string; kind: Kind; key: string; document?: number | null; facts?: object; sealed?: boolean; cap?: number }): Promise<number | "capped" | null> {
   if (n.cap) {
     await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`notices:${n.user}`]);
-    const [{ count }] = (await q.query(`SELECT count(*)::int AS count FROM notices WHERE user_id = $1 AND created_at > now() - interval '1 hour'`, [n.user])).rows;
+    const [{ count }] = (await q.query(`SELECT count(*)::int AS count FROM notices WHERE user_id = $1 AND created_at > now() - interval '1 hour' AND kind NOT IN ('upload', 'added')`, [n.user])).rows;
     if (count >= n.cap) return "capped";
   }
   const [r] = (await q.query(`INSERT INTO notices (user_id, kind, dedupe_key, document_id, facts, sealed) VALUES ($1, $2, $3, $4, $5, $6)
@@ -63,19 +63,19 @@ export async function listNotices(q: Queryable, user: string) {
     ORDER BY created_at DESC, id DESC LIMIT 100`, [user, shown(prefs)])).rows;
   const ids = items.map((i) => i.id);
   const files: (FileRow & { notice_id: number })[] = ids.length ? (await q.query(`SELECT notice_id, n, name, state, reason, document_id FROM upload_files WHERE notice_id = ANY($1) ORDER BY notice_id, n`, [ids])).rows : [];
-  const booksIn = items.flatMap((i) => (i.kind === "added" ? [...(i.facts?.docs ?? []), ...(i.facts?.faults ?? [])] : []));
-  const docIds = [...new Set([...items.map((i) => i.document_id), ...files.map((f) => f.document_id), ...booksIn].filter((x): x is number => x != null))];
-  const titles = docIds.length ? (await q.query(`SELECT d.id, d.title FROM documents d WHERE ${VISIBLE} AND d.id = ANY($2)`, [user, docIds])).rows : [];
+  const docIds = [...new Set([...items.map((i) => i.document_id), ...files.map((f) => f.document_id)].filter((x): x is number => x != null))];
+  const titles = docIds.length ? (await q.query(`SELECT d.id, d.title, d.faults <> '{}' AS incomplete FROM documents d WHERE ${VISIBLE} AND d.id = ANY($2)`, [user, docIds])).rows : [];
   const visible = new Map<number, string>(titles.map((t: { id: number; title: string }) => [t.id, t.title]));
+  const incomplete = new Set<number>(titles.filter((t: { incomplete: boolean }) => t.incomplete).map((t: { id: number }) => t.id));
   const byNotice = new Map<number, FileRow[]>();
   for (const f of files) byNotice.set(f.notice_id, [...(byNotice.get(f.notice_id) ?? []), f]);
   return {
     unread: await unreadCount(q, user),
     items: items.map((row) => {
-      const text = describe(row, { visible, files: byNotice.get(row.id) ?? [], zone: prefs.zone });
+      const text = describe(row, { visible, incomplete, files: byNotice.get(row.id) ?? [], zone: prefs.zone });
       const reminder = row.facts?.reminder ?? null;
       return {
-        id: row.id, kind: row.kind, title: text.title, body: text.body, href: text.href, files: text.files, actions: reminder ? text.actions : [],
+        id: row.id, kind: row.kind, problem: !!text.problem, title: text.title, body: text.body, href: text.href, files: text.files, actions: reminder ? text.actions : [],
         reminder, unread: row.read_at == null, at: row.created_at, updated_at: row.updated_at,
       };
     }),
@@ -155,86 +155,69 @@ export async function listReminders(q: Queryable, user: string) {
     FROM reminders r JOIN documents d ON d.id = r.document_id WHERE r.user_id = $1 AND r.status = 'active' AND ${VISIBLE} ORDER BY r.due_at LIMIT 200`, [user])).rows;
 }
 
-// ---- Uploads. The browser says which batch a file belongs to, and how many files it means to send.
+// ---- Uploads. Each file has a notice of its own, which follows it from its arrival to the end.
 
 const BATCH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export type Batch = { id: string; n: number; of: number; single: boolean };
-/** A file without a batch is a batch of one, so every upload has a notification. */
-export function batchOf(query: { batch?: string; n?: string; of?: string }): Batch {
-  const n = Number(query.n), of = Number(query.of);
-  if (!BATCH.test(query.batch ?? "") || !Number.isInteger(n) || !Number.isInteger(of) || n < 1 || of < n || of > 1000)
-    return { id: randomUUID(), n: 1, of: 1, single: true };
-  return { id: query.batch!, n, of, single: false };
+export type Batch = { id: string; n: number };
+/** Which drop a file came with, and its place in it. Together they name the file, so sending it again changes the same notice. */
+export function batchOf(query: { batch?: string; n?: string }): Batch {
+  const n = Number(query.n);
+  return BATCH.test(query.batch ?? "") && Number.isInteger(n) && n >= 1 ? { id: query.batch!, n } : { id: randomUUID(), n: 1 };
 }
-const batchKey = (b: Batch) => `upload:${b.id}`;
+const uploadNotice = async (q: Queryable, user: string, key: string): Promise<number> => (await q.query(`INSERT INTO notices (user_id, kind, dedupe_key) VALUES ($1, 'upload', $2)
+  ON CONFLICT (user_id, dedupe_key) DO UPDATE SET updated_at = now() RETURNING id`, [user, key])).rows[0].id;
 
 /** A file has arrived and is saved. Its content is checked against the library at once, so a copy is known before the next scan. */
 export async function fileArrived(q: Queryable, user: string, b: Batch, name: string, sha: string) {
-  const [{ id }] = (await q.query(`INSERT INTO notices (user_id, kind, dedupe_key, sealed, facts) VALUES ($1, 'upload', $2, $3, jsonb_build_object('of', $4::int))
-    ON CONFLICT (user_id, dedupe_key) DO UPDATE SET updated_at = now() RETURNING id`, [user, batchKey(b), b.single, b.of])).rows;
+  const id = await uploadNotice(q, user, `upload:${b.id}:${b.n}`);
   await q.query(`INSERT INTO upload_files (notice_id, n, name, sha256) VALUES ($1, $2, $3, $4)
     ON CONFLICT (notice_id, n) DO UPDATE SET name = excluded.name, sha256 = excluded.sha256, state = 'received', reason = NULL, document_id = NULL, received_at = now(), updated_at = now()`,
     [id, b.n, name.slice(0, 150), sha]);
-  if (b.single) await q.query(`UPDATE notices SET sealed = true WHERE id = $1`, [id]);
   await q.query(`SELECT upload_duplicate($1, d.id) FROM documents d WHERE d.sha256 = $1 LIMIT 1`, [sha]);
 }
 
-/** A file that could not be received. The reader sees why, and what to do. */
+/**
+ * A file that could not be received. The reader sees why, and what to do. Files of a kind that Bookhound does not read are not books,
+ * so those of one drop share a notice: a folder of pictures would bury everything else.
+ */
 export async function fileFailed(q: Queryable, user: string, b: Batch, name: string, reason: string) {
-  const [{ id }] = (await q.query(`INSERT INTO notices (user_id, kind, dedupe_key, sealed, facts) VALUES ($1, 'upload', $2, $3, jsonb_build_object('of', $4::int))
-    ON CONFLICT (user_id, dedupe_key) DO UPDATE SET updated_at = now() RETURNING id`, [user, batchKey(b), b.single, b.of])).rows;
+  const id = await uploadNotice(q, user, reason === "unsupported" ? `upload:${b.id}` : `upload:${b.id}:${b.n}`);
   await q.query(`INSERT INTO upload_files (notice_id, n, name, sha256, state, reason) VALUES ($1, $2, $3, '', 'failed', $4)
     ON CONFLICT (notice_id, n) DO UPDATE SET state = 'failed', reason = excluded.reason, updated_at = now()`, [id, b.n, name.slice(0, 150), reason]);
-  if (b.single) await q.query(`UPDATE notices SET sealed = true WHERE id = $1`, [id]);
   await q.query(`SELECT upload_touch(ARRAY[$1::bigint])`, [id]);
 }
 
-/** The browser has sent its last file. Until then the batch stays open, so its summary is not final. */
-export async function sealBatch(q: Queryable, user: string, batch: string) {
-  await q.query(`UPDATE notices SET sealed = true, updated_at = now(), read_at = NULL WHERE user_id = $1 AND dedupe_key = $2 AND NOT sealed`, [user, `upload:${batch}`]);
-}
+// ---- Books. Each book that is ready, and each that failed, is one notice for each reader it concerns. Books are never put together
+// in one notice. The scheduler calls this (notify-jobs.ts), never the pipeline, so a notice can not slow or fail a book.
 
-// ---- Books that are ready. A book is announced once, to each reader who may open it. Books that arrive close together
-// fold into one entry that updates itself, so a large import makes one entry, not hundreds. The scheduler calls this
-// (announceBooks in notify-jobs.ts), never the pipeline, so a notice can not slow or fail a book.
+/** The reader already has a notice for the file they uploaded, which says the same. */
+const UPLOADED = `EXISTS (SELECT 1 FROM upload_files f JOIN notices n ON n.id = f.notice_id WHERE f.document_id = $1 AND n.user_id = u.user_id)`;
 
-/** Books that arrive this close together share one entry. A longer quiet time starts a new entry. */
-export const FOLD_GAP_MINUTES = 30;
-type Folded = { docs: number[]; faults: number[]; last: string }; // newest first. Ids only: titles are read on each request
-
-/**
- * Tells each reader who may open the book, except the one who uploaded it: that reader already has the upload notice, which
- * says the same. Joins the reader's newest open entry when its last book came less than the gap before, otherwise starts one.
- * Returns who was told and whether the entry is new or was folded. Call it inside the transaction that marks the book announced.
- */
-export async function announceBook(q: Queryable, book: { id: number; faults: string[] }, readers: string[], now = Date.now()): Promise<{ user: string; outcome: "new" | "folded" | "capped" }[]> {
+/** Tells each reader who may open the book that it is ready. Returns how many were told. Call it inside the transaction that marks the book announced. */
+export async function announceBook(q: Queryable, book: number, readers: string[]): Promise<number> {
   // The rule of VISIBLE, for many readers at once: an empty collection is open to every reader in the list.
   const told: { user_id: string }[] = (await q.query(`SELECT u.user_id FROM unnest($2::text[]) AS u(user_id)
     WHERE EXISTS (SELECT 1 FROM documents d WHERE d.id = $1 AND d.collection IN (SELECT name FROM collections WHERE members = '{}' OR u.user_id = ANY(members)))
-      AND NOT EXISTS (SELECT 1 FROM upload_files f JOIN notices n ON n.id = f.notice_id WHERE f.document_id = $1 AND n.user_id = u.user_id)
-    ORDER BY u.user_id`, [book.id, readers])).rows;
-  const out: { user: string; outcome: "new" | "folded" | "capped" }[] = [];
-  for (const { user_id: user } of told) {
-    // The lock is per reader, so two books that finish together fold into one entry, not two.
-    await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`added:${user}`]);
-    const [open] = (await q.query(`SELECT id, facts FROM notices WHERE user_id = $1 AND kind = 'added' AND dismissed_at IS NULL ORDER BY id DESC LIMIT 1`, [user])).rows;
-    const fault = book.faults.length ? [book.id] : [];
-    const folds = !!open && now - Date.parse(open.facts.last) < FOLD_GAP_MINUTES * 60_000;
-    if (folds) {
-      const f = open.facts as Folded;
-      // Unread again, so the new count is news. The banner keys on the entry, so it does not pop up again for each book.
-      await q.query(`UPDATE notices SET facts = $2, read_at = NULL, updated_at = now() WHERE id = $1`,
-        [open.id, JSON.stringify({ docs: [book.id, ...f.docs], faults: [...fault, ...f.faults], last: new Date(now).toISOString() })]);
-    } else {
-      // The key is the first book of the entry, so it is unique for this reader and a repeat changes nothing. A new entry
-      // is an automatic notice, so it counts against the hourly cap like the others. Joining one never does.
-      const made = await addNotice(q, { user, kind: "added", key: `added:${book.id}`, facts: { docs: [book.id], faults: fault, last: new Date(now).toISOString() }, cap: CAP_PER_HOUR });
-      out.push({ user, outcome: made === "capped" ? "capped" : "new" });
-      continue;
-    }
-    out.push({ user, outcome: "folded" });
-  }
-  return out;
+      AND NOT ${UPLOADED} ORDER BY u.user_id`, [book, readers])).rows;
+  let sent = 0;
+  for (const { user_id: user } of told) if (await addNotice(q, { user, kind: "added", key: `added:${book}`, document: book })) sent++;
+  return sent;
+}
+
+/** Tells the owner that a book failed for the last time. A book that is tried again and fails again is news again. */
+export async function announceFailure(q: Queryable, book: { id: number; stage: string | null; at: string }, owner: string): Promise<boolean> {
+  const [{ mine }] = (await q.query(`SELECT ${UPLOADED} AS mine FROM (SELECT $2::text AS user_id) u`, [book.id, owner])).rows;
+  return !mine && !!(await addNotice(q, { user: owner, kind: "added", key: `failed:${book.id}:${book.at}`, document: book.id, facts: { failed: book.stage ?? "other" } }));
+}
+
+/** Before each book had its own notice, books that arrived together shared one. Each of those gets its own, read or unread as the shared one was. */
+export async function splitShared(q: Queryable): Promise<void> {
+  await q.query(`WITH shared AS (SELECT * FROM notices WHERE kind = 'added' AND facts ? 'docs'),
+    made AS (INSERT INTO notices (user_id, kind, dedupe_key, document_id, created_at, read_at)
+      SELECT s.user_id, 'added', 'added:' || d.id, d.id, coalesce(d.ready_at, s.created_at), s.read_at
+      FROM shared s CROSS JOIN LATERAL jsonb_array_elements_text(s.facts->'docs') AS x(id) JOIN documents d ON d.id = x.id::bigint
+      WHERE s.dismissed_at IS NULL AND 'added:' || d.id <> s.dedupe_key ON CONFLICT (user_id, dedupe_key) DO NOTHING)
+    UPDATE notices n SET facts = '{}', document_id = (SELECT d.id FROM documents d WHERE 'added:' || d.id = n.dedupe_key), updated_at = now() FROM shared s WHERE n.id = s.id`);
 }
 
 // ---- Routes

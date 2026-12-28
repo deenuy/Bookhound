@@ -88,7 +88,7 @@ function NoticeItem({ n, onRead, onSnooze, onDone, onDismiss }: { n: Notice; onR
   return (
     <li className={n.unread ? "notice unread" : "notice"}>
       <div className="notice-head">
-        <NoticeIcon kind={n.kind} />
+        <NoticeIcon n={n} />
         <h3>{n.href ? <Link href={n.href}>{n.title}</Link> : n.title}</h3>
         {n.unread ? <span className="tag">New</span> : null}
         <time dateTime={n.at} title={when(n.at)}>{ago(n.at)}</time>

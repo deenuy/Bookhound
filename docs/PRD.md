@@ -169,7 +169,7 @@ The automated tests are in `api/test/feedback.test.ts`. By hand: press the thumb
 
 ### The need
 
-A folder fills, and the library is read for hours. The reader wants to know when a book can be searched, without hundreds of messages and without hearing about books they may not open.
+A folder fills, and the library is read for hours. The reader wants to know what became of each book, by name, without hearing about books they may not open.
 
 ### What it must do
 
@@ -178,18 +178,18 @@ A folder fills, and the library is read for hours. The reader wants to know when
 | B1 | A book that becomes ready for the first time gives its readers one notification, after the check at the end of ingestion |
 | B2 | A book that is ready but not complete says so |
 | B3 | A retry, a re-read or a restart gives no second notification |
-| B4 | Books that arrive close together share one entry that counts up and names the newest. A book on its own gets its own entry |
-| B5 | Pressing the entry opens the book, or the library with the newest first |
+| B4 | Every book has a notification of its own. Books are never put together in one, however many arrive |
+| B5 | Pressing the notification opens the book |
 | B6 | Books that were ready before this version give nothing |
-| B7 | The person who uploaded a file is not told twice, and the owner gets one summary at the end of a large import |
-| B8 | A failed book keeps its own message. A notification that can not be written never slows or fails a book |
+| B7 | Each uploaded file has one notification, which follows it until it is ready or has failed. The person who uploaded it is not told twice |
+| B8 | A book that failed is told to the owner, by name and with the reason, and again only when it fails again. A notification that can not be written never slows or fails a book |
 | B9 | The bell opens a list with a picture for each kind, the age, and a dot on what is unread. The dot marks one as read, and one button marks all |
 | B10 | Show only unread hides the rest. The choice is remembered in this browser and holds for the panel and the page |
 
 ### Privacy
 
-- A reader hears only about books they may open. The entry holds ids, and titles are looked up when it is read.
-- A book that is withdrawn leaves no name and no count.
+- A reader hears only about books they may open. The notification holds the id, and titles are looked up when it is read.
+- A book that is withdrawn leaves no name.
 
 ### Left out
 
@@ -197,7 +197,7 @@ A folder fills, and the library is read for hours. The reader wants to know when
 
 ### How to tell that it works
 
-The automated tests are in `api/test/notify.test.ts` and `ai/tests/test_notify.py`. By hand: add three files at once and watch one entry count up. Add a single file later, and it has its own entry.
+The automated tests are in `api/test/notify.test.ts` and `ai/tests/test_notify.py`. By hand: add three files at once, and each has a notification of its own that ends as ready or failed.
 
 ## Your profile
 

@@ -1,8 +1,7 @@
 "use client";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { addDropped, useUpload } from "@/adding";
+import { addDropped } from "@/adding";
 import { api } from "@/lib";
 
 export type Progress = {
@@ -54,15 +53,4 @@ export function DropAnywhere() {
     return () => { removeEventListener("dragenter", enter); removeEventListener("dragover", move); removeEventListener("dragleave", leave); removeEventListener("drop", drop); };
   }, [router]);
   return over ? <div className="dropping"><p>Drop to add to your library</p></div> : null;
-}
-
-/** The small status above the account. It is there only while something is happening. */
-export function Working() {
-  const { data } = useProgress();
-  const up = useUpload(), page = usePathname();
-  if (page === "/add") return null;
-  if (up && up.done < up.total) return <Link href="/add" className="working">Copying {up.done + 1} of {up.total}</Link>;
-  if (!data?.waiting) return null;
-  const ready = (data.counts.ready ?? 0).toLocaleString();
-  return <Link href="/add" className="working">{data.worker === "waiting for models" ? "Models needed" : data.paused ? "Processing paused" : `${ready} of ${data.total.toLocaleString()} ready`}</Link>;
 }

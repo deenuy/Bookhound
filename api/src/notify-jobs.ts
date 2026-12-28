@@ -8,16 +8,13 @@ import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import { dateOf, inQuiet, nextOccurrence, parseClock, wallAt, type Repeat } from "./clock.ts";
 import { pool, VISIBLE } from "./db.ts";
-import { addNotice, announceBook, CAP_PER_HOUR, prefsOf, type Queryable } from "./notify.ts";
+import { addNotice, announceBook, announceFailure, CAP_PER_HOUR, prefsOf, splitShared, type Queryable } from "./notify.ts";
 
 const TICK = 30_000, MIN = 60_000;
 /** Thresholds, each with its reason in docs/NOTIFICATIONS-GUIDE.md. */
-export const IMPORT_MIN = 20;          // a smaller batch is not worth a message: the Add page already shows it
-export const FAILURES_MIN = 5;         // in one half hour window, a handful of failures is normal noise
-export const FAILURE_WINDOW = 30 * MIN;
+export const FAILED_SINCE = 24 * 60 * MIN; // failures from before this are not news, for example when notices are switched on for an old library
 export const STALL_AFTER = 15 * MIN;   // no document moved for this long, while work is waiting
 export const PAUSE_AFTER = 30 * MIN;   // a deliberate pause is worth a reminder once it has lasted this long
-export const UPLOAD_STOP_AFTER = 15 * MIN;  // a batch with no news for this long has stopped
 export const UPLOAD_LOST_AFTER = 24 * 60 * MIN; // a file that never became a document is reported after a day
 export const FREE_MIN_GB = 10, FREE_MIN_SHARE = 0.05;
 
@@ -45,15 +42,12 @@ async function existing(path: string): Promise<string> {
   }
 }
 
-/** Upload batches that have gone quiet. A batch with no news for fifteen minutes is marked stopped, and says how many arrived. */
-export async function sweepUploads(log: Log, now = Date.now()) {
-  const stopped = await pool.query(`UPDATE notices SET sealed = true, facts = facts || '{"stopped": true}', updated_at = now(), read_at = NULL
-    WHERE kind = 'upload' AND NOT sealed AND updated_at < $1 RETURNING id`, [new Date(now - UPLOAD_STOP_AFTER)]);
-  for (const _ of stopped.rows) note(log, "upload", "stopped", now);
+/** A file that arrived and never became a document is reported as lost after a day. */
+export async function sweepUploads(now = Date.now()) {
   const lost = await pool.query(`WITH old AS (UPDATE upload_files f SET state = 'failed', reason = 'not_picked_up', updated_at = now()
     FROM notices n WHERE n.id = f.notice_id AND f.state = 'received' AND n.kind = 'upload' AND n.updated_at < $1 RETURNING f.notice_id)
     SELECT upload_touch(array_agg(DISTINCT notice_id)) FROM old`, [new Date(now - UPLOAD_LOST_AFTER)]);
-  return stopped.rowCount! + (lost.rowCount ?? 0);
+  return lost.rowCount ?? 0;
 }
 
 /**
@@ -130,28 +124,34 @@ export async function sendDigests(log: Log, now = Date.now()): Promise<number> {
  * writes its notices, so a crash, a retry or a second scheduler can not send it twice. A book that fails is tried again on
  * the next tick, and never stops the others. Titles are never logged.
  */
-export async function announceBooks(log: Log, readers: string[], now = Date.now()): Promise<number> {
+export async function announceBooks(log: Log, readers: string[]): Promise<number> {
   const waiting = (await pool.query(`SELECT id FROM documents WHERE stage = 'ready' AND announced = false ORDER BY updated_at, id LIMIT 50`)).rows;
   let told = 0;
   for (const { id } of waiting) {
     const started = Date.now();
     try {
       const sent = await inTransaction(async (c) => {
-        const [b] = (await c.query(`SELECT id, faults FROM documents WHERE id = $1 AND stage = 'ready' AND announced = false FOR UPDATE SKIP LOCKED`, [id])).rows;
-        if (!b) return [];
-        const out = await announceBook(c, b, readers, now);
+        const [b] = (await c.query(`SELECT id FROM documents WHERE id = $1 AND stage = 'ready' AND announced = false FOR UPDATE SKIP LOCKED`, [id])).rows;
+        if (!b) return null;
+        const out = await announceBook(c, id, readers);
         await c.query(`UPDATE documents SET announced = true WHERE id = $1`, [id]);
         return out;
       });
-      if (!sent.length) log.info({ event: "notification.skipped", kind: "added", outcome: "no_reader", ms: Date.now() - started });
-      for (const s of sent) {
-        if (s.outcome === "capped") log.info({ event: "notification.skipped", kind: "added", outcome: "capped", ms: Date.now() - started });
-        else { note(log, "added", s.outcome, started); told++; }
-      }
+      if (sent === 0) log.info({ event: "notification.skipped", kind: "added", outcome: "no_reader", ms: Date.now() - started });
+      else if (sent) { note(log, "added", "ready", started); told += sent; }
     } catch (e) {
       log.warn({ event: "notification.failed", job: "added", code: (e as { code?: string }).code ?? "" });
     }
   }
+  return told;
+}
+
+/** Tells the owner about each book that failed for the last time. The key holds the time of the failure, so each is told once. */
+export async function announceFailures(log: Log, owner: string, now = Date.now()): Promise<number> {
+  const failed = (await pool.query(`SELECT d.id, d.failed_stage AS stage, extract(epoch FROM d.updated_at)::bigint::text AS at FROM documents d WHERE d.stage = 'failed' AND d.updated_at > $1
+    AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.user_id = $2 AND n.dedupe_key = 'failed:' || d.id || ':' || extract(epoch FROM d.updated_at)::bigint) ORDER BY d.updated_at, d.id LIMIT 200`, [new Date(now - FAILED_SINCE), owner])).rows;
+  let told = 0;
+  for (const b of failed) if (await announceFailure(pool, b, owner)) { note(log, "added", "failed", now); told++; }
   return told;
 }
 
@@ -160,8 +160,8 @@ const setState = (c: Queryable, key: string, value: unknown) => c.query(`INSERT 
 const clearState = (c: Queryable, key: string) => c.query(`DELETE FROM app_state WHERE key = $1`, [key]);
 
 /**
- * Messages about the background pipeline, for the owner only. They describe the state of the whole queue, so there is
- * one message for a whole import, not one per book. Each is keyed to the episode it describes, so it is sent once.
+ * Messages about the background pipeline, for the owner only. They describe the state of the whole queue and never a book,
+ * because each book has a notice of its own. Each is keyed to the episode it describes, so it is sent once.
  * The state is kept in app_state, and one advisory lock stops two passes from deciding at the same time.
  */
 export async function pipelinePass(owner: string, log: Log, dataDir: string, now = Date.now(), disk = statfs): Promise<number> {
@@ -174,22 +174,6 @@ export async function pipelinePass(owner: string, log: Log, dataDir: string, now
         (SELECT value->>'doing' FROM app_state WHERE key = 'worker') AS doing,
         coalesce((SELECT greatest(max(lease_until) - interval '30 minutes', max(updated_at)) FROM documents), 'epoch'::timestamptz) AS last_activity`)).rows;
     const say = async (kind: string, key: string, facts: object) => { if (await addNotice(c, { user: owner, kind: kind as any, key, facts, cap: CAP_PER_HOUR })) sent++; };
-
-    // An import is every document that arrives while work is waiting. It is reported when the queue is empty again.
-    const session = (await stateOf(c, "notify.session")) as { since: string } | null;
-    if (s.waiting > 0 && !session) await setState(c, "notify.session", { since: new Date(now).toISOString() });
-    if (s.waiting === 0 && session) {
-      const [t] = (await c.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE stage = 'ready')::int AS ready, count(*) FILTER (WHERE stage = 'failed')::int AS failed,
-          count(*) FILTER (WHERE stage = 'ready' AND faults <> '{}')::int AS incomplete FROM documents WHERE created_at >= $1`, [session.since])).rows;
-      if (t.total >= IMPORT_MIN) {
-        await say("import", `import:${session.since}`, { total: t.total, ready: t.ready, failed: t.failed, incomplete: t.incomplete });
-        // For the owner the import message wins: the entries of books announced during this import are set aside, so the
-        // owner sees one summary. Readers who are not the owner keep their entries, because they get no import message.
-        await c.query(`UPDATE notices SET dismissed_at = now(), updated_at = now() WHERE user_id = $1 AND kind = 'added' AND dismissed_at IS NULL
-          AND (facts->>'last')::timestamptz >= $2::timestamptz`, [owner, session.since]);
-      }
-      await clearState(c, "notify.session");
-    }
 
     const paused = (await stateOf(c, "notify.paused")) as { since: string } | null;
     if (s.paused && s.waiting > 0) {
@@ -209,10 +193,6 @@ export async function pipelinePass(owner: string, log: Log, dataDir: string, now
       // It works, so the message is no longer news. It stays in the list. This also covers a message from before this rule.
       await c.query("UPDATE notices SET read_at = now(), updated_at = now() WHERE kind = 'stalled' AND read_at IS NULL");
     }
-
-    const [f] = (await c.query(`SELECT count(*)::int AS n, (SELECT failed_stage FROM documents WHERE stage = 'failed' AND updated_at > $1 AND failed_stage IS NOT NULL
-      GROUP BY failed_stage ORDER BY count(*) DESC LIMIT 1) AS stage FROM documents WHERE stage = 'failed' AND updated_at > $1`, [new Date(now - FAILURE_WINDOW)])).rows;
-    if (f.n >= FAILURES_MIN) await say("failures", `failures:${Math.floor(now / FAILURE_WINDOW)}`, { failed: f.n, stage: f.stage });
   });
 
   // Free space is read from the operating system, and is cheap to ask. A computer that is nearly full stops the library quietly.
@@ -244,13 +224,14 @@ export function startNotifications(app: FastifyInstance, opts: { owner: string; 
     busy = true;
     try {
       const jobs: [string, () => Promise<unknown>][] = [
-        ["uploads", () => sweepUploads(app.log)],
+        ["uploads", () => sweepUploads()],
         ["reminders", () => fireReminders(app.log)],
         ["digest", () => sendDigests(app.log)],
         ["added", () => announceBooks(app.log, readers)],
+        ["failed", () => announceFailures(app.log, opts.owner)],
         ["pipeline", () => pipelinePass(opts.owner, app.log, dataDir)],
       ];
-      if (lastRetain !== dateOf(Date.now(), "UTC")) { lastRetain = dateOf(Date.now(), "UTC"); jobs.push(["retain", () => retain(app.log)]); }
+      if (lastRetain !== dateOf(Date.now(), "UTC")) { lastRetain = dateOf(Date.now(), "UTC"); jobs.push(["split", () => splitShared(pool)], ["retain", () => retain(app.log)]); }
       for (const [job, run] of jobs) {
         try { await run(); } catch (e) { app.log.warn({ event: "notification.failed", job, code: (e as { code?: string }).code ?? "" }); }
       }
