@@ -25,16 +25,16 @@ export function PipelineHealth({ q }: { q: Quality }) {
       <h2>Failed documents</h2>
       {failed === 0 ? <p className="quiet">No document has failed.</p> : <>
         <div className="qp-scroll">
-          <table>
-            <thead><tr><th scope="col">Document</th><th scope="col">Stopped while</th><th scope="col">Reason</th><th scope="col">Attempts</th><th scope="col">Last changed</th><th scope="col">Inspect</th></tr></thead>
+          <table className="qp-stack">
+            <thead><tr><th scope="col">Document</th><th scope="col">Stopped while</th><th scope="col">Reason</th><th scope="col" className="qp-num">Attempts</th><th scope="col">Last changed</th><th scope="col">Inspect</th></tr></thead>
             <tbody>{q.failed.map((f) => (
               <tr key={f.id}>
                 <th scope="row">{f.title}</th>
-                <td>{FAILED_STEP[f.failed_stage ?? ""] ?? "Unknown step"}</td>
-                <td>{f.error ?? "No reason recorded"}</td>
-                <td className="qp-num">{f.attempts}</td>
-                <td>{when(f.updated_at)}</td>
-                <td><Link href={`/doc/${f.id}`} aria-label={`Inspect ${f.title}`}>Inspect</Link></td>
+                <td data-label="Stopped while">{FAILED_STEP[f.failed_stage ?? ""] ?? "Unknown step"}</td>
+                <td data-label="Reason">{f.error ?? "No reason recorded"}</td>
+                <td className="qp-num" data-label="Attempts">{f.attempts}</td>
+                <td data-label="Last changed">{when(f.updated_at)}</td>
+                <td data-label="Inspect"><Link href={`/doc/${f.id}`} aria-label={`Inspect ${f.title}`}>Inspect</Link></td>
               </tr>
             ))}</tbody>
           </table>
@@ -55,14 +55,14 @@ export function CollectionsPanel() {
       <h2 id="qp-collections">Collections</h2>
       <Problem text={problem || collections.error} />
       <div className="qp-scroll">
-        <table>
-          <thead><tr><th scope="col">Collection</th><th scope="col">Documents</th><th scope="col">Who can see it</th><th scope="col">AI</th></tr></thead>
+        <table className="qp-stack">
+          <thead><tr><th scope="col">Collection</th><th scope="col" className="qp-num">Documents</th><th scope="col">Who can see it</th><th scope="col">AI</th></tr></thead>
           <tbody>{collections.data?.map((c) => (
             <tr key={c.name}>
               <th scope="row">{c.name}</th>
-              <td className="qp-num">{c.documents.toLocaleString()}</td>
-              <td>{c.members ? `${c.members} named people` : "Everyone allowed in"}</td>
-              <td><label><input type="checkbox" checked={c.ai_enabled} onChange={() => {
+              <td className="qp-num" data-label="Documents">{c.documents.toLocaleString()}</td>
+              <td data-label="Who can see it">{c.members ? `${c.members} named people` : "Everyone allowed in"}</td>
+              <td data-label="AI"><label><input type="checkbox" checked={c.ai_enabled} onChange={() => {
                 if (c.ai_enabled && !confirm(`Turn AI off for ${c.name}? Its vectors and AI summaries will be deleted. Keyword search keeps working.`)) return;
                 api(`/collections/${encodeURIComponent(c.name)}`, { body: { ai_enabled: !c.ai_enabled } }).then(collections.reload, (e) => setProblem(e.message));
               }} /> {c.ai_enabled ? "Allowed" : "Keyword search only"}</label></td>

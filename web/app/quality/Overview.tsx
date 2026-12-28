@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
-import { attention, DEFINE, millis, of, plural, readiness, share, type Item, type Quality, type Readiness } from "./model";
+import { useState } from "react";
+import { attention, DEFINE, millis, mixedMissed, of, plural, readiness, share, type Item, type Quality, type Readiness } from "./model";
 import { Badge, Stat } from "./parts";
 
 /** The four figures that answer "how well is search doing?", each with the count behind it. */
@@ -42,8 +43,12 @@ function AttentionRow({ item }: { item: Item }) {
 
 const tone = (r: Readiness) => (r.ready === null ? "none" : r.ready ? "ok" : "warn") as "none" | "ok" | "warn";
 
+/** The worst five problems show; the rest open with one control, so the panel stays the height of its neighbour. */
+const SHOWN = 5;
+
 export function QualityOverview({ q }: { q: Quality }) {
-  const items = attention(q), rows = readiness(q);
+  const items = attention(q), rows = readiness(q), [more, setMore] = useState(false);
+  const shown = more ? items : items.slice(0, SHOWN);
   return (
     <div className="qp-overview">
       <section className="qp-card">
@@ -55,12 +60,15 @@ export function QualityOverview({ q }: { q: Quality }) {
         <section className="qp-card" aria-labelledby="qp-without-clicks">
           <header className="qp-head"><h2 id="qp-without-clicks">Searches without clicks</h2><Link href="/quality?tab=search#searches-without-clicks">View all</Link></header>
           {q.missed.length === 0 ? <p className="quiet">{q.search.searches ? "Every search in the last 30 days was followed by a click." : "No searches in the last 30 days."}</p> :
-            <ul className="qp-list">{q.missed.slice(0, 5).map((m) => <li key={m.query}><QueryLink query={m.query} results={m.results} /></li>)}</ul>}
+            <ul className="qp-list">{mixedMissed(q.missed).map((m) => <li key={m.query}><QueryLink query={m.query} results={m.results} /></li>)}</ul>}
         </section>
 
         <section className="qp-card" aria-labelledby="qp-attention">
           <header className="qp-head"><h2 id="qp-attention">Needs attention</h2></header>
-          {items.length === 0 ? <p className="quiet">Nothing needs attention right now.</p> : <ul className="qp-list">{items.map((i) => <AttentionRow key={i.key} item={i} />)}</ul>}
+          {items.length === 0 ? <p className="quiet">Nothing needs attention right now.</p> : <>
+            <ul className="qp-list">{shown.map((i) => <AttentionRow key={i.key} item={i} />)}</ul>
+            {items.length > SHOWN && <p className="qp-more"><button type="button" className="plain qp-linkbutton" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Show fewer" : `See the other ${items.length - SHOWN}`}</button></p>}
+          </>}
         </section>
       </div>
 
@@ -69,14 +77,13 @@ export function QualityOverview({ q }: { q: Quality }) {
         <ul className="qp-readiness">
           {rows.map((r) => (
             <li key={r.area}>
-              <span className="qp-text"><strong>{r.area}</strong><span className="quiet">{r.ran ? `Last run ${r.ran}${r.size ? `, ${r.size}` : ""}` : "Not run yet"}</span>{r.detail && <span className="qp-warn">{r.detail}</span>}</span>
+              <span className="qp-line"><strong>{r.area}</strong> <span className="quiet">{r.ran ?? "Not run yet"}</span></span>
               <Badge tone={tone(r)}>{r.status}</Badge>
             </li>
           ))}
         </ul>
         <div className="qp-actions">
           <Link className="button main" href="/review">Review answers</Link>
-          <span className="quiet">Read what your library told you, and name what goes wrong.</span>
         </div>
       </section>
 

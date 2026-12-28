@@ -3,11 +3,18 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Tip } from "@/components/Tip";
 
+/** A name with its note. The last word and the "i" stay together, so the icon never drops to a line of its own. */
+export function Named({ name, note, label }: { name: string; note?: string; label?: string }) {
+  const at = name.lastIndexOf(" ");
+  const head = at < 0 ? "" : name.slice(0, at + 1), last = at < 0 ? name : name.slice(at + 1);
+  return <>{head}<span className="qp-last">{last}{note && <> <Tip label={label ?? `What ${name.toLowerCase()} means`}>{note}</Tip></>}</span></>;
+}
+
 /** One figure, with its name and, on hover, focus or press, what it means. */
 export function Stat({ name, value, sub, note }: { name: string; value: ReactNode; sub?: ReactNode; note?: string }) {
   return (
     <div className="qp-stat">
-      <dt>{name}{note && <> <Tip label={`What ${name.toLowerCase()} means`}>{note}</Tip></>}</dt>
+      <dt><Named name={name} note={note} /></dt>
       <dd className="qp-value">{value}</dd>
       {sub && <dd className="quiet">{sub}</dd>}
     </div>

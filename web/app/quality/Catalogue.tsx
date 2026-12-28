@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
-import { Tip } from "@/components/Tip";
 import { DEFINE, faults, of, plural, rate, share, suite, when, type Quality } from "./model";
-import { Dev, Empty, Stat } from "./parts";
+import { Dev, Empty, Named, Stat } from "./parts";
 
 /** The examples the last check named, kept to the ones this reader may open. Titles are plain text. */
 function Examples({ list }: { list: { id: number; title: string }[] }) {
@@ -50,15 +49,15 @@ export function CatalogueHealth({ q }: { q: Quality }) {
       <p className="quiet">An entry can have more than one fault, so these rows do not add up to the number of entries. A fault in the list is worth a look, and a missing one does not mean the entry is right.</p>
       {list.length === 0 ? <p className="quiet">The last check found no fault.</p> : (
         <div className="qp-scroll">
-          <table>
-            <thead><tr><th scope="col">Fault</th><th scope="col">Entries</th><th scope="col">Share of entries</th><th scope="col">Examples</th></tr></thead>
+          <table className="qp-stack">
+            <thead><tr><th scope="col">Fault</th><th scope="col" className="qp-num">Entries</th><th scope="col" className="qp-num">Share of entries</th><th scope="col">Examples</th></tr></thead>
             <tbody>
               {list.map((f) => (
                 <tr key={f.key}>
-                  <th scope="row">{f.name}{f.what && <> <Tip label={`What ${f.name.toLowerCase()} means`}>{f.what}</Tip></>}</th>
-                  <td className="qp-num">{f.n.toLocaleString()}</td>
-                  <td><span className="share" aria-hidden><i style={{ width: `${Math.min(100, f.share * 100)}%` }} /></span><span className="qp-num">{Math.round(f.share * 100)}%</span></td>
-                  <td><Examples list={q.examples[f.key] ?? []} /></td>
+                  <th scope="row"><Named name={f.name} note={f.what || undefined} label={`What ${f.name.toLowerCase()} means`} /></th>
+                  <td className="qp-num" data-label="Entries">{f.n.toLocaleString()}</td>
+                  <td className="qp-share" data-label="Share of entries"><span className="share" aria-hidden><i style={{ width: `${Math.min(100, f.share * 100)}%` }} /></span><span className="qp-num">{Math.round(f.share * 100)}%</span></td>
+                  <td data-label="Examples"><Examples list={q.examples[f.key] ?? []} /></td>
                 </tr>
               ))}
             </tbody>

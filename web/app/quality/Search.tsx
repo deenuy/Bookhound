@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { CAUSE_NAMES, DEFINE, millis, of, plural, queryState, share, when, type Quality } from "./model";
+import { CAUSE_NAMES, DEFINE, millis, mixedMissed, of, plural, queryState, share, type Quality } from "./model";
+import { Age } from "@/components/Tip";
 import { Badge, Dev, Stat } from "./parts";
 import { QueryLink } from "./Overview";
 
@@ -23,7 +24,7 @@ export function SearchPerformance({ q }: { q: Quality }) {
   );
 }
 
-/** Every query searched in the period, most searched first. Each column sorts, and the header says which way. */
+/** Every query searched in the period, most searched first. The sort row picks the order; the headings say which column is sorted. */
 export function QueryDiagnostics({ q }: { q: Quality }) {
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "n", dir: -1 });
   const rows = useMemo(() => {
@@ -34,31 +35,41 @@ export function QueryDiagnostics({ q }: { q: Quality }) {
     });
   }, [q.queries, sort]);
   if (!rows.length) return <p className="quiet">No queries in the last 30 days.</p>;
-  const head = (key: Key, name: string) => (
-    <th scope="col" aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
-      <button type="button" className="qp-sort" onClick={() => setSort({ key, dir: sort.key === key ? (sort.dir === 1 ? -1 : 1) : key === "query" ? 1 : -1 })}>
-        {name}{sort.key === key && <span aria-hidden> {sort.dir === 1 ? "▲" : "▼"}</span>}
-      </button>
-    </th>
-  );
+  const pick = (key: Key) => setSort({ key, dir: sort.key === key ? (sort.dir === 1 ? -1 : 1) : key === "query" ? 1 : -1 });
+  const arrow = (key: Key) => (sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : "");
+  const heads: [Key, string][] = [["query", "Query"], ["n", "Searches"], ["clicks", "Clicked"], ["results", "Most results"], ["last", "Last searched"]];
+  const sorted = (key: Key) => (sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none") as "ascending" | "descending" | "none";
   return (
-    <div className="qp-scroll">
-      <table>
-        <thead><tr>{head("query", "Query")}{head("n", "Searches")}{head("clicks", "Clicked")}{head("results", "Most results")}{head("last", "Last searched")}<th scope="col">Result</th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.query}>
-              <th scope="row" className="qp-query-cell"><Link href={`/search?q=${encodeURIComponent(r.query)}`}>{r.query}</Link></th>
-              <td className="qp-num">{r.n.toLocaleString()}</td>
-              <td className="qp-num">{r.clicks.toLocaleString()}</td>
-              <td className="qp-num">{r.results.toLocaleString()}</td>
-              <td>{when(r.last)}</td>
-              <td><Badge tone={r.results === 0 ? "warn" : "none"}>{queryState(r)}</Badge></td>
+    <>
+      <div className="qp-sortbar" role="group" aria-label="Sort the queries by">
+        <span className="quiet">Sort by</span>
+        {heads.map(([key, name]) => (
+          <button key={key} type="button" className="qp-sort" aria-pressed={sort.key === key} onClick={() => pick(key)}>{name}{arrow(key)}</button>
+        ))}
+      </div>
+      <div className="qp-scroll">
+        <table className="qp-stack">
+          <thead>
+            <tr>
+              {heads.map(([key, name]) => <th key={key} scope="col" aria-sort={sorted(key)} className={key === "query" ? undefined : "qp-num"}>{name}</th>)}
+              <th scope="col">Result</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.query}>
+                <th scope="row" className="qp-query-cell"><Link href={`/search?q=${encodeURIComponent(r.query)}`}>{r.query}</Link></th>
+                <td className="qp-num" data-label="Searches">{r.n.toLocaleString()}</td>
+                <td className="qp-num" data-label="Clicked">{r.clicks.toLocaleString()}</td>
+                <td className="qp-num" data-label="Most results">{r.results.toLocaleString()}</td>
+                <td className="qp-num" data-label="Last searched"><Age at={r.last} /></td>
+                <td data-label="Result"><Badge tone={r.results === 0 ? "warn" : "none"}>{queryState(r)}</Badge></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -68,8 +79,8 @@ export function SearchesWithoutClicks({ q }: { q: Quality }) {
     <section id="searches-without-clicks" aria-labelledby="qp-without-clicks-full">
       <h2 id="qp-without-clicks-full">Searches without clicks</h2>
       {q.missed.length === 0 ? <p className="quiet">No searches in the last 30 days went without a click.</p> : <>
-        <ul className="qp-list">{q.missed.map((m) => <li key={m.query}><QueryLink query={m.query} results={m.results} /></li>)}</ul>
-        <p className="quiet">Most searched first. A search with results and no click is not a failure by itself: the answer may be on the first page.</p>
+        <ul className="qp-list">{mixedMissed(q.missed, Infinity).map((m) => <li key={m.query}><QueryLink query={m.query} results={m.results} /></li>)}</ul>
+        <p className="quiet">No results first, then the most searched. A search with results and no click is not a failure by itself: the answer may be on the first page.</p>
       </>}
     </section>
   );
@@ -83,9 +94,9 @@ export function CannotFind({ q }: { q: Quality }) {
       <h2 id="qp-reports">Documents people could not find</h2>
       {q.reports.length === 0 ? <p className="quiet">No one has reported a document they could not find.</p> : <>
         <div className="qp-scroll">
-          <table>
-            <thead><tr><th scope="col">Cause</th><th scope="col">Reported</th><th scope="col">Open</th><th scope="col">Fixed</th></tr></thead>
-            <tbody>{q.reports.map((r) => <tr key={r.cause}><th scope="row">{CAUSE_NAMES[r.cause] ?? r.cause}</th><td className="qp-num">{r.reported.toLocaleString()}</td><td className="qp-num">{open(r).toLocaleString()}</td><td className="qp-num">{r.fixed.toLocaleString()}</td></tr>)}</tbody>
+          <table className="qp-stack">
+            <thead><tr><th scope="col">Cause</th><th scope="col" className="qp-num">Reported</th><th scope="col" className="qp-num">Open</th><th scope="col" className="qp-num">Fixed</th></tr></thead>
+            <tbody>{q.reports.map((r) => <tr key={r.cause}><th scope="row">{CAUSE_NAMES[r.cause] ?? r.cause}</th><td className="qp-num" data-label="Reported">{r.reported.toLocaleString()}</td><td className="qp-num" data-label="Open">{open(r).toLocaleString()}</td><td className="qp-num" data-label="Fixed">{r.fixed.toLocaleString()}</td></tr>)}</tbody>
           </table>
         </div>
         <p className="quiet">{plural(q.reports.reduce((a, r) => a + open(r), 0), "report")} still open. The largest open cause is the next thing to work on. A report closes once search finds the document on its first page.</p>
