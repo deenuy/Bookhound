@@ -187,11 +187,11 @@ export function attention(q: Quality): Item[] {
   return items.sort((a, b) => Number(b.problem) - Number(a.problem) || SEVERITY.indexOf(a.key) - SEVERITY.indexOf(b.key));
 }
 
-/** Up to eight searches that went without a click: at most four with no results first, then the most repeated that had results. */
+/** Searches that went without a click, those with no results first, then the most repeated. A short list keeps half its places for each kind. */
 export function mixedMissed(missed: Quality["missed"], size = 8) {
   const none = missed.filter((m) => m.results === 0);
   const some = missed.filter((m) => m.results > 0).sort((a, b) => b.n - a.n);
-  const first = none.slice(0, 4);
+  const first = none.slice(0, size / 2);
   return [...first, ...some, ...none.slice(first.length)].slice(0, size);
 }
 

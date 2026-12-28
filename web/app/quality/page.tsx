@@ -54,7 +54,7 @@ function Panel({ tab, q }: { tab: Tab; q: Data }) {
     case "search": return (
       <>
         <section aria-labelledby="qp-performance"><h2 id="qp-performance">Search performance, last 30 days</h2><SearchPerformance q={q} /></section>
-        <section aria-labelledby="qp-queries"><h2 id="qp-queries">Queries</h2><p className="quiet">The queries you searched most, with what each one found. Choose a heading to sort.</p><QueryDiagnostics q={q} /></section>
+        <section aria-labelledby="qp-queries"><h2 id="qp-queries">Queries</h2><p className="quiet">The queries you searched most, with what each one found. Choose what to sort by.</p><QueryDiagnostics q={q} /></section>
         <SearchesWithoutClicks q={q} />
         <CannotFind q={q} />
       </>

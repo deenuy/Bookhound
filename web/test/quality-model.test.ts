@@ -76,7 +76,9 @@ test("the searches without clicks mix no-result searches first, then the most re
   ];
   const list = mixedMissed(missed).map((m) => m.query);
   assert.deepEqual(list, ["a", "b", "c", "d", "g", "h", "f", "i"], "four with no results, then the most repeated with results, eight in all");
-  assert.equal(mixedMissed(missed, Infinity).length, missed.length);
+  const all = mixedMissed(missed, Infinity);
+  assert.equal(all.length, missed.length);
+  assert.ok(all.findLastIndex((m) => m.results === 0) < all.findIndex((m) => m.results > 0), "the full list keeps every search without results on top");
 });
 
 test("a fault the page does not know keeps its own name", () => {

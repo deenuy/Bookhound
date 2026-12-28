@@ -67,7 +67,7 @@ export function QualityOverview({ q }: { q: Quality }) {
           <header className="qp-head"><h2 id="qp-attention">Needs attention</h2></header>
           {items.length === 0 ? <p className="quiet">Nothing needs attention right now.</p> : <>
             <ul className="qp-list">{shown.map((i) => <AttentionRow key={i.key} item={i} />)}</ul>
-            {items.length > SHOWN && <p className="qp-more"><button type="button" className="plain qp-linkbutton" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Show fewer" : `See the other ${items.length - SHOWN}`}</button></p>}
+            {items.length > SHOWN && <p className="qp-more"><button type="button" className="plain qp-linkbutton" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Show fewer" : `Show ${items.length - SHOWN} more`}</button></p>}
           </>}
         </section>
       </div>
