@@ -59,7 +59,9 @@ export function UnreadStatus() {
 }
 
 const SHOWN_FOR = 10_000;
-const key = (n: Notice) => `${n.id} ${n.title}`; // an upload keeps its notice and changes the title, which is news too
+// An upload keeps its notice and changes the title, which is news too. A folded book entry grows under the same id, and
+// must not pop up again for each book that joins it.
+const key = (n: Notice) => (n.kind === "added" ? `${n.id}` : `${n.id} ${n.title}`);
 
 /** Shows a new notice under the bell for a moment. Closing it does not mark it read, so it still waits in the list. */
 export function Banner() {
@@ -72,7 +74,7 @@ export function Banner() {
     seen.current = new Set([...(before ?? []), ...unread.map(key)]);
     const fresh = before ? unread.find((n) => !before.has(key(n))) : undefined; // what was waiting when the page opened is not news
     if (fresh) setNow(fresh);
-    else setNow((n) => (n && unread.some((u) => u.id === n.id) ? n : null)); // read or dismissed elsewhere
+    else setNow((n) => unread.find((u) => n && u.id === n.id) ?? null); // read or dismissed elsewhere; otherwise the newest words, as a folded entry grows
   }, [listing]);
   useEffect(() => {
     if (!now || held) return;

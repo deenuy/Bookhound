@@ -2,11 +2,19 @@
 
 What a feature is for, what it must do, and how to tell that it does. How it is built is in [ARCHITECTURE.md](ARCHITECTURE.md), why it is built that way is in [DECISIONS.md](DECISIONS.md), and what comes next is in the [roadmap](../ROADMAP.md).
 
-This document starts with one feature. Older features are described in their own guides and are added here when they change.
+Older features are described in their own guides and are added here when they change.
+
+- [Recently opened](#recently-opened)
+- [Ask your library](#ask-your-library)
+- [Export a conversation](#export-a-conversation)
+- [Feedback on answers](#feedback-on-answers)
+- [Books that are ready](#books-that-are-ready)
+- [Your profile](#your-profile)
+- [AI usage](#ai-usage)
 
 ## Recently opened
 
-**State:** built, not yet released.
+**State:** released.
 
 ### The need
 
@@ -50,3 +58,243 @@ The automated test is "recently opened shows each book once" in `api/test/activi
 1. Search for something, open a result, and go back to the home page. The book is first, with today's time and the words of the search.
 2. Open an older book from the line and go back. It has moved to the front and appears once.
 3. Turn recording off on the **Activity** page and open another book. The line does not change, and says that recording is off.
+
+## Ask your library
+
+**State:** built, not yet released.
+
+### The need
+
+An answer from a local model takes a minute or more. Without a sign of what is happening it looks broken. A long answer in plain text is hard to scan, code in it can not be copied, and a full list of sources under each answer pushes the next question out of sight.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| A1 | One box searches or asks. A switch shows which, and Enter does it |
+| A2 | While it works, the page shows what it looks for, each search, the books found and the time so far |
+| A3 | When the answer starts, this folds to one line, such as "Worked for 1m 7s", that opens again |
+| A4 | The page shows headings, lists, tables and code when an answer has them. How often the model writes them depends on its instructions (decision 42). Code, tables and the whole answer can be copied |
+| A5 | Each statement links to the page it came from |
+| A6 | The sources are behind a button with their number |
+| A7 | Statements and code that the passages do not support are always shown, never behind a button |
+| A8 | Up to three questions to ask next follow the last answer. A press asks one in the same conversation |
+| A9 | The box stays in reach while a long answer is read, and an answer can be stopped |
+| A10 | Beside an open book the same answers fit the narrow panel, and a citation turns to its page |
+| A11 | A question is kept when it is asked, and appears in **Recent** at once |
+| A12 | Leaving or reloading the page does not stop an answer. Coming back shows it where it is now. Only the stop button stops it |
+| A13 | A question that was stopped, or cut off by a restart, says so and can be asked again with one press |
+| A14 | Formulas in LaTeX are drawn as mathematics, inside a sentence, in a table or on their own line, and can be copied as LaTeX |
+| A15 | Code shows its language and has colours for comments, text, numbers and common words. Copying gives the plain code |
+
+### How the workflow supports it
+
+The LangGraph workflow is plan, search, reflect, write, verify and then suggest. An answer is saved and shown when it is checked, so the questions to ask next never delay it. The drawing is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Safety
+
+- Everything runs on the owner's computer, and the assistant only reads.
+- Text from a model or a book is never run as HTML, and an address in it is not made a link.
+
+### Left out
+
+- Pictures and pages from the web in an answer.
+- A message when an answer is ready after the reader left the page.
+
+### How to tell that it works
+
+The automated tests are in `api/test/markdown.test.ts` and `ai/tests/`. Whether the writing got better or worse is measured with `bookhound eval answers`, as the [evals guide](EVALS-GUIDE.md) explains. By hand: ask for a comparison with an example in code. Watch the books appear, copy the code, open the sources, and press one of the questions below.
+
+## Export a conversation
+
+**State:** built, not yet released.
+
+### The need
+
+An answer is often wanted somewhere else: in notes, in a document, or in a message to a colleague. Copying from the page loses tables, code and formulas.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| E1 | **Export** below the last answer saves the whole conversation as PDF or Markdown |
+| E2 | Markdown keeps tables, code blocks with their language, and formulas in LaTeX, which stand between dollar signs because most editors read that |
+| E3 | A PDF shows headings, tables, code and formulas as on the page, always in light colours, with text that can be searched and copied |
+| E4 | Both hold the question, the answer, the sources with their page, and the statements that the sources do not back |
+| E5 | The file is named after the first question |
+| E6 | Beside an open book, Markdown is offered. The page there also shows the book, which does not belong in the file |
+
+### Privacy
+
+- The file is made in the browser. Nothing is sent anywhere.
+- It has the title and page of each source and no address of the server.
+
+### How to tell that it works
+
+The automated test is "a conversation as a Markdown file" in `api/test/markdown.test.ts`. By hand: ask something whose answer has a table, code and a formula, and export both files. Open the Markdown in an editor that shows LaTeX, and search the PDF for a word from the code.
+
+## Feedback on answers
+
+**State:** built, not yet released.
+
+### The need
+
+A reader sees at once whether an answer helped. Without a quick way to say so, the only signal is that they asked again. A bare "no" does not tell what to fix.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| F1 | Every saved answer has a thumb up and a thumb down, on the Ask page and beside an open book |
+| F2 | One press is enough. It is saved at once, and pressing it again takes it back |
+| F3 | A thumb down opens a small panel: Out of date, Inaccurate, Wrong sources, Too long, Too short, and a comment |
+| F4 | Several reasons can be chosen. Reasons and comment are each optional, and closing the panel keeps the thumb |
+| F5 | Each verdict is stored with the answer, the page and the LangGraph workflow that wrote it |
+| F6 | The presses are in the clickstream like any other button |
+| F7 | It works by touch and keyboard, on a phone and in dark mode |
+
+### Privacy
+
+- Only the reader who got the answer can judge it.
+- The comment stays in Postgres. Clicks, logs and Langfuse get the verdict and the reason codes at most.
+- A verdict stays when the activity is deleted, because it belongs to the answer. Removing the conversation removes it.
+
+### How to tell that it works
+
+The automated tests are in `api/test/feedback.test.ts`. By hand: press the thumb down, choose two reasons, send, and reload. The thumb is still down, and `answer_feedback` has one row with both reasons.
+
+## Books that are ready
+
+**State:** built, not yet released.
+
+### The need
+
+A folder fills, and the library is read for hours. The reader wants to know when a book can be searched, without hundreds of messages and without hearing about books they may not open.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| B1 | A book that becomes ready for the first time gives its readers one notification, after the check at the end of ingestion |
+| B2 | A book that is ready but not complete says so |
+| B3 | A retry, a re-read or a restart gives no second notification |
+| B4 | Books that arrive close together share one entry that counts up and names the newest. A book on its own gets its own entry |
+| B5 | Pressing the entry opens the book, or the library with the newest first |
+| B6 | Books that were ready before this version give nothing |
+| B7 | The person who uploaded a file is not told twice, and the owner gets one summary at the end of a large import |
+| B8 | A failed book keeps its own message. A notification that can not be written never slows or fails a book |
+
+### Privacy
+
+- A reader hears only about books they may open. The entry holds ids, and titles are looked up when it is read.
+- A book that is withdrawn leaves no name and no count.
+
+### Left out
+
+- E-mail and messages outside the app.
+
+### How to tell that it works
+
+The automated tests are in `api/test/notify.test.ts` and `ai/tests/test_notify.py`. By hand: add three files at once and watch one entry count up. Add a single file later, and it has its own entry.
+
+## Your profile
+
+**State:** built, not yet released. Sign in with Google is the next step and is not built.
+
+### The need
+
+Everything a reader does belongs to that reader: questions, searches, books opened, notes and notifications. The reader wants to see that it does, under their own name, and wants to find it all again when the way to sign in changes.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| P1 | The profile page shows the picture, name, login, location and role of the reader |
+| P2 | Without a picture, the first letters of the first and last name are shown |
+| P3 | The reader can change the name, the location and the picture. The location is what the reader types. It is never detected or looked up |
+| P4 | The page counts the reader's own questions, searches and books read, and leads to them |
+| P5 | Until the reader enters a name, the name from Tailscale or the computer is used |
+| P6 | One key, the login, joins a reader to everything they made. It never changes |
+| P11 | The reader chooses a time zone from the list. This computer's zone is offered. The server keeps only a zone name the system knows |
+| P12 | The zone is kept once, with the notification settings, which use it for quiet hours and the digest. Until one is saved, the page offers this computer's zone and does not claim that one was chosen |
+| P13 | The Library part shows the role, the computer that keeps the library, the collections the reader may see, and when the history began |
+| P14 | The Security part shows how the reader signs in, the password, and the devices that are signed in. The reader can sign out every other device. A session token never leaves the server |
+| P15 | Each reader sees and changes only their own profile, zone and devices. Another reader's are never shown |
+| P16 | The page is made of cards with one row for each fact, and long forms stay closed until they are asked for. The menu at the lower left leads to the account, preferences, notifications and help, and signs out |
+| P17 | The profile can only be read until the reader presses **Edit**. Then **Save** keeps every change together, the picture too, and **Cancel** keeps none |
+
+### Sign in with Google, when it is built
+
+| Number | Requirement |
+|---|---|
+| P7 | The first sign-in with a verified address that is also the login of a reader leads to that reader, with the whole history. Nothing is copied or moved |
+| P8 | After that, the reader is found by the id that Google gives a person, not by the address, because an address can change |
+| P9 | Only people the owner has allowed get in, whatever Google says |
+| P10 | A picture or name that the reader chose here is not replaced by the one from Google |
+
+### Data
+
+| Table | Holds |
+|---|---|
+| `accounts` | One row for each reader: name, location, picture, an optional password |
+| `sessions` | The devices that are signed in: a hash of the cookie, the browser's short name and when it signed in |
+| `notification_prefs` | Holds the time zone, with the notification settings |
+| `identities` | Who that reader is at another sign-in service. Empty until Sign in with Google exists |
+
+The page uses `GET /api/me`, `GET /api/account`, `GET` and `POST /api/account/profile` (name, location, zone and picture), `GET /api/account/photo`, and `GET` and `DELETE /api/account/sessions` for the devices. The notification settings take the browser's zone only as a first guess (`zone_guess`).
+
+### Privacy
+
+- The profile stays in your database and is shown to nobody else.
+- Sign in with Google will tell Google when a reader signs in. That is why a local password was chosen first (decision 19), and it stays possible to run without Google.
+
+### How to tell that it works
+
+The automated tests are in `api/test/account.test.ts`. By hand: change your name, location and time zone, and see them in the menu at the lower left. Set a password, sign in on a second browser, and sign out the other device from the Security part.
+
+## AI usage
+
+**State:** built, not yet released.
+
+### The need
+
+Today every model runs on the owner's computer and costs nothing. Tomorrow one may be a paid service. The owner wants to know what each part of the work takes before that day, what it would cost, and wants a limit that holds.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| U1 | Every call to a model is written down once, with its tokens, model, step, feature, reader and whether it was usable. Tries that failed count too |
+| U2 | Cached input and thinking are counted apart, because services bill them differently |
+| U3 | The cost of a call is set when it is made, with the price of that day. A later price does not change it |
+| U4 | A cost that is not known is said to be unknown, and never shown as zero |
+| U5 | A page shows cost, tokens and calls by day, feature, model, step and reader, for a week to a year |
+| U6 | The owner enters prices. None are built in, because they go out of date |
+| U7 | For each price the page shows what the work of the period would have cost |
+| U8 | A budget for a month can stop paid calls. Models on the owner's own computers go on, and a book waits rather than fails |
+| U9 | The owner sees all use, and another reader only their own |
+| U10 | Deleting a book, a question or an account does not delete what it cost |
+
+### Data
+
+| Table | Holds |
+|---|---|
+| `model_calls` | One row for each call. It existed before and has seven new columns |
+| `model_prices` | Dollars for a million tokens, with the day from which they hold |
+| `app_state`, key `ai_budget` | The budget and whether to stop |
+
+The page uses `GET /api/usage`, `POST /api/usage/prices` and `PUT /api/usage/budget`.
+
+### Privacy
+
+- No question and no book text is kept in these tables.
+- Prices are typed in. Nothing is looked up on the internet.
+
+### Left out
+
+- Limits for each reader, and a notification when most of the budget is spent.
+- Comparing with the invoice of a service.
+
+### How to tell that it works
+
+The automated tests are in `ai/tests/test_usage.py` and `api/test/usage.test.ts`. By hand: ask a question, open AI usage, choose Ask, and see its calls. [USAGE-GUIDE.md](USAGE-GUIDE.md) explains the page.

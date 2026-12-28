@@ -150,7 +150,7 @@ Then run `npm run dev:ai`, `npm run dev:api` and `npm run dev:web` in three term
 1. **Open Add documents.** Drop files or whole folders anywhere in the window, or press **Choose files** or **Choose a folder**. PDF, EPUB, text, Markdown, web pages and saved email (`.eml`) work. In a terminal: `make add FOLDER="/path/to/books"`.
 2. **Watch the progress.** Each file goes through four stages: found, identified, text read, ready. You can find a book by title, author and topic once it is identified, and search inside it once it is ready. A large library takes hours or days, and you can use it meanwhile.
 3. **Search.** Type a few words, then switch between **Both**, **Exact words** and **Meaning** to see how each one finds different pages. Quotation marks, `OR` and a leading minus work too.
-4. **Ask.** Write a full question. The answer cites the page for each statement, and a click opens it.
+4. **Ask.** Write a full question. The answer cites the page for each statement, and a click opens it. Copy it, open its sources, say whether it was good, or press one of the questions to ask next.
 5. **Read.** Highlight, take notes, and collect books in notebooks. **Read next** on the home page fills in as you read.
 6. **Trace a miss.** Under the search results, name a book you expected. Bookhound shows which step lost it, with the numbers.
 
@@ -195,6 +195,7 @@ These need a chat model, so use your own library.
 | Write a second version of a prompt | Copy `prompts/write/v1.md` to `v2.md` | `uv run bookhound eval answers --prompt write=v2` |
 | Give the agent another read-only tool | `tools/` | Ask a question that needs it |
 | Compare two chat models | `CHAT_MODEL` in `.env` | `uv run bookhound eval answers` |
+| See tokens and cost, and set a budget | **AI usage** | [Usage guide](docs/USAGE-GUIDE.md) |
 | Watch each step, its input and its time | `tracing.py` | [Tracing guide](docs/TRACING-GUIDE.md), with Langfuse |
 | Learn error analysis on real answers | **Quality**, then **Review answers** | [Eval runbook](docs/AI-EVAL-RUNBOOK.md) |
 | Check the checker against your own labels | `evals.py` | `uv run bookhound eval checker` |
@@ -298,7 +299,7 @@ Back up with `pg_dump bookhound`. Notes and highlights exist only in the databas
 
 ## Account and sign-in
 
-Bookhound knows who you are from your Mac account, or from Tailscale when it runs as a server. On the Account page you can change your name and picture, choose light or dark, and set a password. With a password, every new device has to sign in, and signs out after 30 days. The password keeps other people who use the device out. It does not encrypt the files or the database.
+Bookhound knows who you are from your Mac account, or from Tailscale when it runs as a server. On the Account page you can change your name, location, time zone and picture, choose light or dark, set a password, and sign out your other devices. With a password, every new device has to sign in, and signs out after 30 days. The password keeps other people who use the device out. It does not encrypt the files or the database.
 
 If you forget it, quit the app and run this on the same computer. It removes the password and changes nothing else.
 

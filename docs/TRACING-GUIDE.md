@@ -135,7 +135,8 @@ flowchart LR
     reflect -. enough .-> write
     write --> verify
     verify -. a statement has no source .-> write
-    verify -. all backed .-> E([answer])
+    verify -. all backed .-> E([answer, saved])
+    E --> suggest
 ```
 
 **What to call this.** It is one agent workflow with specialised roles. The path is fixed, the loops have limits, and the model decides only what happens inside a step. It is not a group of independent agents that talk to each other freely. That is a choice: cost stays bounded and each role can be tested alone. Saying it this way is accurate, and it is a stronger answer to an interviewer than "multi-agent" on its own.

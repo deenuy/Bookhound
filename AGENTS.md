@@ -61,9 +61,9 @@ These ports are for development and the server. The Mac app picks free ports at 
 | --- | --- |
 | `server.py`, `cli.py` | The HTTP service and the command line |
 | `config.py`, `db.py` | Settings from `.env`, the connection pool and the migration |
-| `tracing.py` | Usage rows in Postgres and optional Langfuse. Wrap every graph node in `step` and every run in `trace` |
+| `tracing.py` | The ledger of model calls in Postgres, the budget check, and optional Langfuse. A new feature gets its name in `FEATURES`. Wrap every graph node in `step` and every run in `trace` |
 | `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
-| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the five steps, `state.py` what moves between steps |
+| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps |
 | **`prompts/`** | What the model is told, one folder for each step and one file for each version. `__init__.py` says which version is in use |
 | **`tools/`** | What the agent may use, one file for each tool. `base.py` says what a tool is, `__init__.py` lists and runs them. All five only read |
 | **`retrieval/`** | |
@@ -91,11 +91,13 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 | --- | --- |
 | `server.ts` | Identity, the local key, the sign-in check, route registration |
 | `db.ts` | Queries and `VISIBLE`, the permission rule |
-| `account.ts` | Name, picture, password and sessions |
+| `account.ts` | Name, location, time zone, picture, password and signed-in devices |
 | `library.ts`, `reader.ts` | Catalogue, files and covers, then pages, notes and events |
 | `activity.ts`, `stream.ts` | Clicks: taking them in, storing them once, the Activity page and its live view, the switch and the deletion. Then the optional stream in between |
 | `shelves.ts` | Want to read, reading now, finished, and a reader's own collections, stored as tags |
 | `notebooks.ts` | Notebooks, recent questions and searches, conversations |
+| `feedback.ts` | Thumbs up or down on an answer, with reasons and a comment |
+| `usage.ts` | Tokens, cost, prices and the budget, all from `model_calls` |
 | `add.ts`, `ai.ts` | Uploads, folders and models, then requests forwarded to Python and the quality page |
 
 **`web/`** has pages in `app/`, shared parts in `components/`, and `lib.ts` for types and API calls. `Shell.tsx` is the sidebar, account menu and sign-in page. `Shelf.tsx` has covers in rows, cards and the timeline, and collections. `Ask.tsx` is the conversation. `Reader.tsx` uses `PdfPage.tsx` and `EpubPage.tsx`. All colours are in `app/globals.css`. `prefs.ts` keeps theme and sidebar state in cookies. `clicks.ts` notes what is pressed, in ids and codes.
@@ -108,7 +110,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 
 **A document.** `added`, `identified`, `extracted`, `ready`. Three failed attempts lead to `failed`. Postgres is the queue, claimed with `FOR UPDATE SKIP LOCKED` and a lease. Every document is identified before any is embedded, so the catalogue is useful early.
 
-**A question.** `plan`, `act`, `reflect`, `write`, `verify`. The path is fixed and the model fills in the content. Limits are two extra research rounds, one revision, fourteen passages and three minutes.
+**A question.** `plan`, `act`, `reflect`, `write`, `verify`, and `suggest` once the answer is saved. The path is fixed and the model fills in the content. Limits are two extra research rounds, one revision, fourteen passages and three minutes.
 
 ## Rules that must not break
 

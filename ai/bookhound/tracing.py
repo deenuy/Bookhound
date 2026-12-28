@@ -4,18 +4,26 @@ Every AI feature is a LangGraph graph. `trace` opens one trace for a run of a gr
 and `model_call` makes a generation of each call to a model, so a trace has the same shape as the graph.
 """
 import hashlib
+import ipaddress
 import time
 import uuid
 from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache, wraps
+from urllib.parse import urlsplit
 
 from . import db, errors, log, prompts
 from .config import settings
 
 run_id: ContextVar[str | None] = ContextVar("run_id", default=None)
 _log = log.get()
+
+# What a run of a graph is for, in the words of the AI usage page. The outermost run decides, so a search inside a question counts as asking.
+FEATURES = {"ask": "ask", "search": "search", "search page": "search", "diagnose": "search", "similar": "recommend", "recommend": "recommend",
+            "online search": "online", "draft a golden question": "eval"}
+_use: ContextVar[tuple[str, str | None] | None] = ContextVar("use", default=None)  # the feature, and the reader who asked
+BY_PURPOSE = {"embed": "reading", "ocr": "reading", "identify": "reading", "embed_query": "search"}  # for a call outside any run
 
 
 class Expected(Exception):
@@ -89,6 +97,19 @@ def _current() -> str | None:
 @contextmanager
 def trace(name: str, as_type: str = "chain", id: str | None = None, user: str | None = None, session: str | None = None, **kw):
     """One run of one feature. Inside another run it is a step of that run. A given id links the trace to its row in Postgres."""
+    if (before := _use.get()) is None:
+        test = user == "eval" or name.startswith("eval")
+        feature = "eval" if test else "reading" if name.startswith("ingest") else FEATURES.get(name, "other")
+        _use.set((feature, None if test else user))
+    try:
+        with _trace(name, as_type, id, user, session, **kw) as s:
+            yield s
+    finally:
+        _use.set(before)  # set, not reset: a stream can end in another context than it began in
+
+
+@contextmanager
+def _trace(name: str, as_type: str, id: str | None, user: str | None, session: str | None, **kw):
     lf = _langfuse()
     if lf is None or _current():
         with span(name, as_type, **kw) as s:
@@ -126,11 +147,34 @@ def score(name: str, value: float | bool | str, trace_id: str | None = None, onc
         lf.create_score(name=name, value=value if isinstance(value, str) else float(value), data_type=kind, trace_id=id, **({"score_id": f"{id}-{name}"} if once else {}))
 
 
+@lru_cache
+def is_own(address: str) -> bool:
+    """Whether a model behind this address runs on the owner's own computers, where a call costs nothing. No address: inside this program."""
+    host = (urlsplit(address).hostname or "") if address else ""
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")  # the second is what Tailscale gives out
+    except ValueError:
+        return "." not in host or host.endswith((".local", ".internal", ".ts.net"))
+
+
+def _within_budget(model: str, own: bool) -> None:
+    """Refuses a call that costs money when this month's budget is spent and the owner chose to stop there."""
+    if not _local and db.one("""SELECT 1 AS x FROM app_state WHERE key='ai_budget' AND (value->>'stop')::boolean AND (NOT %s OR EXISTS (SELECT 1 FROM price_at(%s, now())))
+            AND (SELECT coalesce(sum(cost_usd), 0) FROM model_calls WHERE created_at >= date_trunc('month', now())) >= (value->>'usd')::numeric""", (own, model)):
+        raise errors.AppError("BUDGET_REACHED")
+
+
 @contextmanager
-def model_call(purpose: str, model: str, kind: str = "generation", input=None):
+def model_call(purpose: str, model: str, kind: str = "generation", input=None, address: str | None = None):
     """Times a model call and records tokens. The caller fills usage['in'] and usage['out'].
-    usage['problem'] says why an answer could not be used, in names of fields and never in text. Such a call counts as failed."""
-    usage = {"in": 0, "out": 0, "output": None, "problem": None}
+    usage['cached'] is the part of 'in' that the service had seen before, and usage['thinking'] the part of 'out' that nobody reads.
+    usage['problem'] says why an answer could not be used, in names of fields and never in text. Such a call counts as failed.
+    `address` is where the model answers, when that is not MODEL_BASE_URL. An empty one means inside this program."""
+    own = settings().model_provider == "offline" or is_own(settings().model_base_url if address is None else address)
+    _within_budget(model, own)
+    feature, user = _use.get() or (BY_PURPOSE.get(purpose, "other"), None)
+    usage = {"in": 0, "out": 0, "cached": 0, "thinking": 0, "output": None, "problem": None}
     start, ok = time.perf_counter(), True
     with span(purpose, kind, model=model, input=input, version=prompts.label(purpose) if purpose in prompts.CURRENT else None) as s:
         try:
@@ -143,15 +187,19 @@ def model_call(purpose: str, model: str, kind: str = "generation", input=None):
             raise
         finally:
             ms = int((time.perf_counter() - start) * 1000)
-            s.update(output=usage["output"], usage_details={"input": usage["in"], "output": usage["out"]})
+            s.update(output=usage["output"], usage_details={"input": usage["in"], "output": usage["out"], "cached": usage["cached"], "thinking": usage["thinking"]})
             if usage["problem"]:
                 ok = False
                 _log.warning("model.unusable_answer", purpose=purpose, model=model, ms=ms)
                 s.update(level="WARNING", status_message=f"unusable answer. {usage['problem']}")
             if not _local:
                 try:  # a usage row that can not be written must not hide the error that is already on its way
-                    db.rows("INSERT INTO model_calls (run_id, purpose, model, input_tokens, output_tokens, latency_ms, ok) "
-                            "VALUES (%s,%s,%s,%s,%s,%s,%s)", (run_id.get(), purpose, model, usage["in"], usage["out"], ms, ok))
+                    # A price wins over "own", because a program on this computer may pass the call on to a paid service.
+                    db.rows("""INSERT INTO model_calls (run_id, purpose, model, input_tokens, output_tokens, latency_ms, ok, feature, user_id, cached_tokens, thinking_tokens, own, price_id, cost_usd)
+                        SELECT c.*, p.id, CASE WHEN p.id IS NOT NULL THEN call_cost(p, c.i, c.cached, c.o) WHEN c.own THEN 0 END
+                        FROM (SELECT %s::uuid, %s::text, %s::text AS model, %s::int AS i, %s::int AS o, %s::int, %s::boolean, %s::text, %s::text, %s::int AS cached, %s::int, %s::boolean AS own) c
+                        LEFT JOIN LATERAL price_at(c.model, now()) p ON true""",
+                            (run_id.get(), purpose, model, usage["in"], usage["out"], ms, ok, feature, user, min(usage["cached"], usage["in"]), min(usage["thinking"], usage["out"]), own))
                 except Exception as e:
                     _log.warning("model.usage_not_recorded", exc=e, purpose=purpose)
 

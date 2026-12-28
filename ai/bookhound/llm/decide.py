@@ -40,7 +40,7 @@ def ask(state: dict, questions: dict[str, dict]) -> dict[str, dict]:
     answers = {}
     names = list(questions)
     for i in range(0, len(names), MAX_QUESTIONS):
-        with model_call("decide", s.decision_model) as usage:
+        with model_call("decide", s.decision_model, address=s.decision_base_url) as usage:
             r = _http().post(s.decision_base_url.rstrip("/") + "/v1/systemone", headers={"Authorization": f"Bearer {s.model_api_key}"},
                              json={"model": s.decision_model, "state": state, "questions": {n: questions[n] for n in names[i:i + MAX_QUESTIONS]}})
             r.raise_for_status()

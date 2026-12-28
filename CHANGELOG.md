@@ -8,6 +8,16 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Added
 
+- **Answers that are easy to read.** The page shows headings, lists, tables and code when an answer has them, and code and tables have a copy button. The instructions for the model still ask for short paragraphs, because a version that asks for more layout made more unsupported statements. While it works you see what it looks for and which books it found. Afterwards that is one line, and the sources are behind a button. Code that is not in your books is pointed out, like any other statement without a source.
+- **An answer is no longer lost.** A question is kept when it is asked and shows in Recent at once. Reload or leave the page, and the answer is made to the end and is there when you come back. Only the stop button stops it. No database change.
+- **Formulas and coloured code.** LaTeX in an answer is drawn as mathematics by KaTeX, on your own computer. Code has colours.
+- **Export a conversation** as PDF or Markdown, with its tables, code, formulas and sources.
+- **What to ask next.** Up to three questions follow an answer, and a press asks one in the same conversation. It costs one more call to your model after the answer is shown. `FOLLOW_UPS=false` turns it off.
+- **Say whether an answer was good.** Each answer has a thumb up and a thumb down. A thumb down asks what was wrong, with five reasons and a comment, all optional. Verdicts are kept in the new table `answer_feedback`, which the database gets by itself. The comment never leaves it. Reload tabs that were open during the update. See `docs/CLICKSTREAM-GUIDE.md`.
+- **One box to search and ask.** A switch says which, and Enter does it.
+- **AI usage.** A new page shows the tokens and the cost of every model call by day, feature, model, step and reader. Enter the price of a paid service and see what your work would have cost there. A budget for a month can stop paid calls. Models on your own computer cost nothing and are never stopped. The table of model calls gets seven new columns by itself. See `docs/USAGE-GUIDE.md`.
+- **Your profile.** The Account page shows your picture or initials, name, login and location, and counts your questions, searches and books read. Press Edit to change them, and Save keeps every change together. You can choose a time zone, which notifications use too. It also shows the computer that keeps the library, the collections you can see and your signed-in devices, and you can sign out the others. The database gets a location column, an empty table for other sign-in services and a device name on each session by itself.
+- **Books that are ready.** The bell tells you when a book can be searched. Books that arrive close together share one entry that counts up, and a large import ends with one summary. Books that were ready before this version give nothing. The database gets a new column and a trigger by itself. See `docs/NOTIFICATIONS-GUIDE.md`.
 - **Recently opened.** The home page shows the last ten books you opened on a line of dates, newest first, with the search that led to each. It is made from the clicks that are already recorded, so it follows the switch on the Activity page. No database change.
 - **How far is my library?** `make progress` says how many books are ready, what is being read, what failed and about how long the rest takes. `make progress ASK="when will it finish?"` asks your local model. See `docs/INGESTION-RUNBOOK.md`.
 - **What is missing, said out loud.** The Add page, `make progress` and the message at the end of an import now name the books that are ready but not complete. They also say how many files of a kind Bookhound can not read, such as PowerPoint, are in your folders. The database gets two new columns by itself.
@@ -41,6 +51,8 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Changed
 
+- **A calmer home page.** The three suggested questions under the search box are gone.
+- **An answer is not cut off when you close the page.** It is made to the end and saved. Before, leaving stopped it.
 - **Code and tables keep their lines in passages.** They were joined into one line before. Books that were already read keep the old passages until `bookhound reprocess-document ID`.
 - **Books are finished one at a time, and scans wait until last.** Before, no book could be asked about by meaning until every book had been read.
 - PDFs that draw every letter as a shape were marked ready without any text. They are read like scans now.

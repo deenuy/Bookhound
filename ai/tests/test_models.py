@@ -90,6 +90,43 @@ def test_full_run_reflects_then_revises(live):
     assert any(e["type"] == "token" for e in events) and events[-1]["type"] == "done"
 
 
+def test_the_answer_is_saved_before_questions_are_suggested(live):
+    from bookhound import db
+    good = json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}]})
+    ask_next = ["How large should chunks be?", "What about chunk size?", "Who won the football cup?", "Chunks are nice", "How large should the chunks be?"]
+    REPLIES.update(Plan=[plan("chunk size", simple=True).replace('"q"', '"What about chunk size?"')] * 2, write=["Large chunks blur the vector [1]."] * 2, Verdicts=[good] * 2, FollowUps=[json.dumps({"questions": ask_next}), "nope", "nope"])
+    events = []
+
+    def emit(e):
+        events.append(e)
+        if e["type"] == "done":  # what a reader who leaves now would find in the list of earlier questions
+            assert db.one("SELECT answer FROM agent_runs WHERE id=%s", (e["id"],))["answer"].startswith("Large chunks")
+            assert REPLIES["FollowUps"]  # and nothing was asked of the model yet
+    r = ask("What about chunk size?", Scope("me"), emit=emit, follow_ups=True)
+    assert [e["type"] for e in events][-2:] == ["done", "step"]
+    assert events[-1]["questions"] == ["How large should chunks be?"]  # not the same question again, nothing the passages do not hold, nothing said twice
+    assert db.one("SELECT steps FROM agent_runs WHERE id=%s", (r["id"],))["steps"][-1]["name"] == "suggest"
+    assert ask("What about chunk size?", Scope("me"), follow_ups=True)["checks"]["supported"] == 1  # a model that can not suggest costs nothing
+
+
+def test_a_late_answer_is_not_written_again_but_still_gets_questions(live, monkeypatch):
+    monkeypatch.setattr("bookhound.agent.graph.MAX_SECONDS", -1)
+    REPLIES.update(Plan=[plan("chunk size", simple=True)], write=["Large chunks blur the vector [1]. The moon is made of cheese [1]."],
+                   Verdicts=[json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}, {"claim": 1, "supported": False, "reason": "not in passage"}]})],
+                   FollowUps=[json.dumps({"questions": ["How large should chunks be?"]})])
+    events = []
+    r = ask("What about chunk size?", Scope("me"), emit=events.append, follow_ups=True)
+    assert len(r["checks"]["unsupported"]) == 1 and [e["type"] for e in events].count("done") == 1
+    assert events[-1]["questions"] == ["How large should chunks be?"]
+
+
+def test_code_that_is_not_in_the_passages_is_reported(live):
+    text = "Large chunks blur the vector [1].\n\n```python\nimport antigravity\nlaunch(rocket, orbit=7)\n```"
+    REPLIES.update(Plan=[plan("chunk size", simple=True)], write=[text, text], Verdicts=[json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}]})] * 2)
+    bad = ask("What about chunk size?", Scope("me"))["checks"]["unsupported"]
+    assert [(b["text"], b["reason"]) for b in bad] == [("Code: import antigravity", "this code is not in the passages")]
+
+
 def test_bad_json_is_repaired_once(live):
     REPLIES.update(Plan=["not json", plan("chunk size", simple=True)], write=["Large chunks blur the vector [1]."], Verdicts=[json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}]})])
     assert ask("What about chunk size?", Scope("me"))["checks"]["supported"] == 1
@@ -113,8 +150,10 @@ def test_queries_carry_the_instruction_and_documents_do_not(live):
     assert SEEN[0]["input"][0].startswith("Instruct:") and SEEN[1]["input"] == ["a"]
 
 
-def test_reader_leaving_stops_the_run(live):
-    def gone(_): raise InterruptedError
+def test_a_stopped_run_asks_the_model_nothing_more(live):
+    def gone(e):
+        if e["type"] != "started":
+            raise InterruptedError
     REPLIES.update(Plan=[plan("x")])
     with pytest.raises(InterruptedError):
         ask("anything here", Scope("me"), emit=gone)
@@ -172,8 +211,8 @@ def test_a_prompt_on_trial_reaches_the_model(live, tmp_path, monkeypatch):
     from bookhound import prompts
     shutil.copytree(prompts.HERE, tmp_path / "prompts")
     monkeypatch.setattr(prompts, "HERE", tmp_path / "prompts")
-    (tmp_path / "prompts" / "write" / "v2.md").write_text("Answer in one line.")
-    for trial, told in (({}, "You answer from the numbered passages only."), ({"write": "v2"}, "Answer in one line.")):
+    (tmp_path / "prompts" / "write" / "v99.md").write_text("Answer in one line.")
+    for trial, told in (({}, "You answer from the numbered passages only."), ({"write": "v99"}, "Answer in one line.")):
         SEEN.clear()
         REPLIES.update(Plan=[plan("chunk size", simple=True)], write=["Large chunks blur the vector [1]."], Verdicts=[json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}]})])
         with prompts.trying(trial):

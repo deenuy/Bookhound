@@ -6,6 +6,7 @@ import { account, signedIn } from "./account.ts";
 import { activity } from "./activity.ts";
 import { ai } from "./ai.ts";
 import { add } from "./add.ts";
+import { feedback } from "./feedback.ts";
 import { library } from "./library.ts";
 import { notebooks } from "./notebooks.ts";
 import { notify } from "./notify.ts";
@@ -17,6 +18,7 @@ import { servicesPlugin } from "./services.ts";
 import { shelves } from "./shelves.ts";
 import { pool } from "./db.ts";
 import { acceptId, loggerOptions, newId, QUIET, userRef } from "./log.ts";
+import { usage } from "./usage.ts";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -107,6 +109,8 @@ await app.register(ai, { prefix: "/api" });
 await app.register(add, { prefix: "/api" });
 await app.register(activity, { prefix: "/api" });
 await app.register(reviews, { prefix: "/api" });
+await app.register(feedback, { prefix: "/api" });
+await app.register(usage, { prefix: "/api" });
 await app.register(online, { prefix: "/api" });
 await app.register(notify, { prefix: "/api" });
 startNotifications(app, { owner });

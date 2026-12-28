@@ -1,6 +1,6 @@
 // The notification scheduler. It runs in the api, not in the worker: the worker can be busy for hours with one large PDF,
 // and a reminder must not wait behind it. Every job is safe to run twice, and two api processes may run at once:
-// reminders are claimed with FOR UPDATE SKIP LOCKED, and the pipeline pass holds one advisory lock.
+// reminders and ready books are claimed with FOR UPDATE SKIP LOCKED, and the pipeline pass holds one advisory lock.
 import { statfs, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -8,7 +8,7 @@ import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import { dateOf, inQuiet, nextOccurrence, parseClock, wallAt, type Repeat } from "./clock.ts";
 import { pool, VISIBLE } from "./db.ts";
-import { addNotice, CAP_PER_HOUR, prefsOf, type Queryable } from "./notify.ts";
+import { addNotice, announceBook, CAP_PER_HOUR, prefsOf, type Queryable } from "./notify.ts";
 
 const TICK = 30_000, MIN = 60_000;
 /** Thresholds, each with its reason in docs/NOTIFICATIONS-GUIDE.md. */
@@ -125,6 +125,36 @@ export async function sendDigests(log: Log, now = Date.now()): Promise<number> {
   return sent;
 }
 
+/**
+ * Tells readers about books that became ready, once each. A book is claimed and marked announced in the transaction that
+ * writes its notices, so a crash, a retry or a second scheduler can not send it twice. A book that fails is tried again on
+ * the next tick, and never stops the others. Titles are never logged.
+ */
+export async function announceBooks(log: Log, readers: string[], now = Date.now()): Promise<number> {
+  const waiting = (await pool.query(`SELECT id FROM documents WHERE stage = 'ready' AND announced = false ORDER BY updated_at, id LIMIT 50`)).rows;
+  let told = 0;
+  for (const { id } of waiting) {
+    const started = Date.now();
+    try {
+      const sent = await inTransaction(async (c) => {
+        const [b] = (await c.query(`SELECT id, faults FROM documents WHERE id = $1 AND stage = 'ready' AND announced = false FOR UPDATE SKIP LOCKED`, [id])).rows;
+        if (!b) return [];
+        const out = await announceBook(c, b, readers, now);
+        await c.query(`UPDATE documents SET announced = true WHERE id = $1`, [id]);
+        return out;
+      });
+      if (!sent.length) log.info({ event: "notification.skipped", kind: "added", outcome: "no_reader", ms: Date.now() - started });
+      for (const s of sent) {
+        if (s.outcome === "capped") log.info({ event: "notification.skipped", kind: "added", outcome: "capped", ms: Date.now() - started });
+        else { note(log, "added", s.outcome, started); told++; }
+      }
+    } catch (e) {
+      log.warn({ event: "notification.failed", job: "added", code: (e as { code?: string }).code ?? "" });
+    }
+  }
+  return told;
+}
+
 const stateOf = async (c: Queryable, key: string) => (await c.query(`SELECT value FROM app_state WHERE key = $1`, [key])).rows[0]?.value ?? null;
 const setState = (c: Queryable, key: string, value: unknown) => c.query(`INSERT INTO app_state (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [key, JSON.stringify(value)]);
 const clearState = (c: Queryable, key: string) => c.query(`DELETE FROM app_state WHERE key = $1`, [key]);
@@ -151,7 +181,13 @@ export async function pipelinePass(owner: string, log: Log, dataDir: string, now
     if (s.waiting === 0 && session) {
       const [t] = (await c.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE stage = 'ready')::int AS ready, count(*) FILTER (WHERE stage = 'failed')::int AS failed,
           count(*) FILTER (WHERE stage = 'ready' AND faults <> '{}')::int AS incomplete FROM documents WHERE created_at >= $1`, [session.since])).rows;
-      if (t.total >= IMPORT_MIN) await say("import", `import:${session.since}`, { total: t.total, ready: t.ready, failed: t.failed, incomplete: t.incomplete });
+      if (t.total >= IMPORT_MIN) {
+        await say("import", `import:${session.since}`, { total: t.total, ready: t.ready, failed: t.failed, incomplete: t.incomplete });
+        // For the owner the import message wins: the entries of books announced during this import are set aside, so the
+        // owner sees one summary. Readers who are not the owner keep their entries, because they get no import message.
+        await c.query(`UPDATE notices SET dismissed_at = now(), updated_at = now() WHERE user_id = $1 AND kind = 'added' AND dismissed_at IS NULL
+          AND (facts->>'last')::timestamptz >= $2::timestamptz`, [owner, session.since]);
+      }
       await clearState(c, "notify.session");
     }
 
@@ -198,8 +234,10 @@ export async function retain(log: Log) {
 }
 
 /** Starts the jobs. Each runs on its own, and one that fails is logged by its code only and tried again on the next tick. */
-export function startNotifications(app: FastifyInstance, opts: { owner: string; dataDir?: string }) {
+export function startNotifications(app: FastifyInstance, opts: { owner: string; dataDir?: string; readers?: string[] }) {
   const dataDir = opts.dataDir ?? process.env.DATA_DIR?.replace(/^~(?=\/)/, homedir()) ?? join(homedir(), ".bookhound");
+  // Everyone the server lets in, as server.ts reads them. Permission for each book is still checked in SQL.
+  const readers = opts.readers ?? [...new Set([...(process.env.ALLOWED_USERS ?? "").split(","), process.env.DEV_USER ?? ""].map((s) => s.trim()).filter(Boolean))];
   let busy = false, lastRetain = "";
   const tick = async () => {
     if (busy) return;
@@ -209,6 +247,7 @@ export function startNotifications(app: FastifyInstance, opts: { owner: string; 
         ["uploads", () => sweepUploads(app.log)],
         ["reminders", () => fireReminders(app.log)],
         ["digest", () => sendDigests(app.log)],
+        ["added", () => announceBooks(app.log, readers)],
         ["pipeline", () => pipelinePass(opts.owner, app.log, dataDir)],
       ];
       if (lastRetain !== dateOf(Date.now(), "UTC")) { lastRetain = dateOf(Date.now(), "UTC"); jobs.push(["retain", () => retain(app.log)]); }

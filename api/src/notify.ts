@@ -4,7 +4,7 @@
 import { PassThrough } from "node:stream";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { type Clock, instantOf, knownZone, nextOccurrence, parseClock, type Repeat } from "./clock.ts";
+import { type Clock, canonicalZone, instantOf, knownZone, nextOccurrence, parseClock, type Repeat } from "./clock.ts";
 import { pool, rows, VISIBLE } from "./db.ts";
 import { type Kind, type NoticeRow, type FileRow, describe } from "./notify-text.ts";
 
@@ -14,11 +14,11 @@ export class NoticeError extends Error {
   constructor(message: string, statusCode = 400) { super(message); this.statusCode = statusCode; }
 }
 
-export const KINDS: Kind[] = ["upload", "reminder", "digest", "import", "stalled", "paused", "failures", "disk"];
+export const KINDS: Kind[] = ["upload", "reminder", "digest", "import", "stalled", "paused", "failures", "disk", "added"];
 export const CAP_PER_HOUR = 40; // automatic notices per reader and hour. An upload is an action the reader took, so it is not capped
 export type Prefs = { kinds: Record<Kind, boolean>; quiet: { on: boolean; from: string; to: string }; digest: { at: string }; zone: string };
 export const DEFAULT_PREFS: Prefs = {
-  kinds: { upload: true, reminder: true, digest: false, import: true, stalled: true, paused: true, failures: true, disk: true },
+  kinds: { upload: true, reminder: true, digest: false, import: true, stalled: true, paused: true, failures: true, disk: true, added: true },
   quiet: { on: false, from: "22:00", to: "07:00" }, digest: { at: "08:00" }, zone: "UTC",
 };
 
@@ -63,7 +63,8 @@ export async function listNotices(q: Queryable, user: string) {
     ORDER BY created_at DESC, id DESC LIMIT 100`, [user, shown(prefs)])).rows;
   const ids = items.map((i) => i.id);
   const files: (FileRow & { notice_id: number })[] = ids.length ? (await q.query(`SELECT notice_id, n, name, state, reason, document_id FROM upload_files WHERE notice_id = ANY($1) ORDER BY notice_id, n`, [ids])).rows : [];
-  const docIds = [...new Set([...items.map((i) => i.document_id), ...files.map((f) => f.document_id)].filter((x): x is number => x != null))];
+  const booksIn = items.flatMap((i) => (i.kind === "added" ? [...(i.facts?.docs ?? []), ...(i.facts?.faults ?? [])] : []));
+  const docIds = [...new Set([...items.map((i) => i.document_id), ...files.map((f) => f.document_id), ...booksIn].filter((x): x is number => x != null))];
   const titles = docIds.length ? (await q.query(`SELECT d.id, d.title FROM documents d WHERE ${VISIBLE} AND d.id = ANY($2)`, [user, docIds])).rows : [];
   const visible = new Map<number, string>(titles.map((t: { id: number; title: string }) => [t.id, t.title]));
   const byNotice = new Map<number, FileRow[]>();
@@ -193,6 +194,49 @@ export async function sealBatch(q: Queryable, user: string, batch: string) {
   await q.query(`UPDATE notices SET sealed = true, updated_at = now(), read_at = NULL WHERE user_id = $1 AND dedupe_key = $2 AND NOT sealed`, [user, `upload:${batch}`]);
 }
 
+// ---- Books that are ready. A book is announced once, to each reader who may open it. Books that arrive close together
+// fold into one entry that updates itself, so a large import makes one entry, not hundreds. The scheduler calls this
+// (announceBooks in notify-jobs.ts), never the pipeline, so a notice can not slow or fail a book.
+
+/** Books that arrive this close together share one entry. A longer quiet time starts a new entry. */
+export const FOLD_GAP_MINUTES = 30;
+type Folded = { docs: number[]; faults: number[]; last: string }; // newest first. Ids only: titles are read on each request
+
+/**
+ * Tells each reader who may open the book, except the one who uploaded it: that reader already has the upload notice, which
+ * says the same. Joins the reader's newest open entry when its last book came less than the gap before, otherwise starts one.
+ * Returns who was told and whether the entry is new or was folded. Call it inside the transaction that marks the book announced.
+ */
+export async function announceBook(q: Queryable, book: { id: number; faults: string[] }, readers: string[], now = Date.now()): Promise<{ user: string; outcome: "new" | "folded" | "capped" }[]> {
+  // The rule of VISIBLE, for many readers at once: an empty collection is open to every reader in the list.
+  const told: { user_id: string }[] = (await q.query(`SELECT u.user_id FROM unnest($2::text[]) AS u(user_id)
+    WHERE EXISTS (SELECT 1 FROM documents d WHERE d.id = $1 AND d.collection IN (SELECT name FROM collections WHERE members = '{}' OR u.user_id = ANY(members)))
+      AND NOT EXISTS (SELECT 1 FROM upload_files f JOIN notices n ON n.id = f.notice_id WHERE f.document_id = $1 AND n.user_id = u.user_id)
+    ORDER BY u.user_id`, [book.id, readers])).rows;
+  const out: { user: string; outcome: "new" | "folded" | "capped" }[] = [];
+  for (const { user_id: user } of told) {
+    // The lock is per reader, so two books that finish together fold into one entry, not two.
+    await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`added:${user}`]);
+    const [open] = (await q.query(`SELECT id, facts FROM notices WHERE user_id = $1 AND kind = 'added' AND dismissed_at IS NULL ORDER BY id DESC LIMIT 1`, [user])).rows;
+    const fault = book.faults.length ? [book.id] : [];
+    const folds = !!open && now - Date.parse(open.facts.last) < FOLD_GAP_MINUTES * 60_000;
+    if (folds) {
+      const f = open.facts as Folded;
+      // Unread again, so the new count is news. The banner keys on the entry, so it does not pop up again for each book.
+      await q.query(`UPDATE notices SET facts = $2, read_at = NULL, updated_at = now() WHERE id = $1`,
+        [open.id, JSON.stringify({ docs: [book.id, ...f.docs], faults: [...fault, ...f.faults], last: new Date(now).toISOString() })]);
+    } else {
+      // The key is the first book of the entry, so it is unique for this reader and a repeat changes nothing. A new entry
+      // is an automatic notice, so it counts against the hourly cap like the others. Joining one never does.
+      const made = await addNotice(q, { user, kind: "added", key: `added:${book.id}`, facts: { docs: [book.id], faults: fault, last: new Date(now).toISOString() }, cap: CAP_PER_HOUR });
+      out.push({ user, outcome: made === "capped" ? "capped" : "new" });
+      continue;
+    }
+    out.push({ user, outcome: "folded" });
+  }
+  return out;
+}
+
 // ---- Routes
 
 export async function notify(app: FastifyInstance) {
@@ -215,15 +259,17 @@ export async function notify(app: FastifyInstance) {
   });
 
   app.get("/notices/settings", async (req) => prefsOf(pool, req.user));
-  app.put<{ Body: Partial<Prefs> }>("/notices/settings", async (req) => {
-    const next = body<Partial<Prefs>>(req), current = await prefsOf(pool, req.user);
+  // The zone is chosen on the Account page and kept there. The browser's zone is only a first guess, used until a zone is stored.
+  app.put<{ Body: Partial<Prefs> & { zone_guess?: string } }>("/notices/settings", async (req) => {
+    const next = body<Partial<Prefs> & { zone_guess?: string }>(req), current = await prefsOf(pool, req.user);
+    const [stored] = (await pool.query(`SELECT prefs ? 'zone' AS chosen FROM notification_prefs WHERE user_id = $1`, [req.user])).rows;
+    const guess = canonicalZone(String(next.zone_guess ?? ""));
     const merged: Prefs = {
       kinds: { ...current.kinds, ...pick(next.kinds, KINDS) },
       quiet: { ...current.quiet, ...next.quiet },
       digest: { ...current.digest, ...next.digest },
-      zone: next.zone ?? current.zone,
+      zone: stored?.chosen ? current.zone : guess ?? current.zone,
     };
-    if (next.zone !== undefined && !knownZone(next.zone)) throw new NoticeError("This computer does not know that time zone.");
     for (const t of [merged.quiet.from, merged.quiet.to, merged.digest.at]) if (!parseClock(t)) throw new NoticeError("Give times as hours and minutes, for example 07:00.");
     await pool.query(`INSERT INTO notification_prefs (user_id, prefs) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET prefs = excluded.prefs, updated_at = now()`, [req.user, JSON.stringify(merged)]);
     return merged;

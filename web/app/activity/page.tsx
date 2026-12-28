@@ -10,7 +10,7 @@ type Day = { day: string; clicks: number; documents: number; pages: number };
 type Activity = { recording: boolean; streaming: boolean; days: Day[]; surfaces: { surface: string; clicks: number; position: number | null }[]; trending: (Doc & { this_week: number; week_before: number })[]; recent: Line[] };
 
 const PLACES: Record<string, string> = { search: "Search results", next: "Read next", continue: "Continue reading", similar: "Close to this", trending: "What you come back to", contents: "Contents list", menu: "Menu",
-  "shelf.new": "Recently added", "shelf.want": "Want to read", opened: "Recently opened", home: "Home", library: "Library", doc: "Document page", read: "Reader", activity: "Activity" };
+  "shelf.new": "Recently added", "shelf.want": "Want to read", opened: "Recently opened", home: "Home", library: "Library", doc: "Document page", read: "Reader", ask: "Ask Bookhound", "read.ask": "Ask, beside a book", feedback: "Thumbs under an answer", activity: "Activity", usage: "AI usage" };
 const place = (s: string) => PLACES[s] ?? s.charAt(0).toUpperCase() + s.slice(1);
 const count = (n: number, one: string) => `${n.toLocaleString()} ${n === 1 ? one : `${one}s`}`;
 const date = (day: string) => new Date(`${day}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -73,7 +73,7 @@ export default function Page() {
           api<{ clicks: number }>(`/activity${reading ? "?reading=1" : ""}`, { method: "DELETE" }).then((r) => { setLines([]); setSaid(`${count(r.clicks, "click")} deleted.`); setProblem(""); reload(); }, (x) => setProblem(x.message));
         }}>
           <label className="switch"><input type="checkbox" name="reading" /> Also delete my reading progress</label>
-          <p className="quiet">Notes, highlights, notebooks, collections and earlier questions stay. Suggestions start again from nothing.</p>
+          <p className="quiet">Notes, highlights, notebooks, collections and earlier questions stay, with the thumbs you gave the answers. Suggestions start again from nothing.</p>
           <p className="actions"><button data-click="delete">Delete my activity</button> <span className="quiet" role="status">{said}</span></p>
         </form>
       </section>

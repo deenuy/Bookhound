@@ -12,7 +12,7 @@ import { Icon, Logo, type IconName } from "./Icon";
 import { NotebookDialog } from "./Notebooks";
 import { Problem, useApi } from "./ui";
 
-export type Me = { user: string; owner: boolean; name: string; photo: boolean; password: boolean; signed_in: boolean };
+export type Me = { user: string; owner: boolean; name: string; location: string; photo: boolean; password: boolean; signed_in: boolean };
 const Account = createContext<{ me: Me; reload: () => void; stamp: number }>(null!);
 export const useMe = () => useContext(Account);
 
@@ -41,6 +41,7 @@ const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: 
   { href: "/online", label: "Find books online", icon: "globe", on: (p) => p === "/online" },
   { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
   { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },
+  { href: "/usage", label: "AI usage", icon: "usage", on: (p) => p === "/usage" },
   { href: "/services", label: "Services", icon: "services", on: (p) => p === "/services" },
 ];
 const at = (key: string, value: string) => (p: string, q: URLSearchParams) => p === "/library" && q.get(key) === value;
@@ -137,9 +138,13 @@ export function RecentItem({ r, on, detail }: { r: Recent; on?: boolean; detail?
   );
 }
 
-export function Avatar({ size = 36 }: { size?: number }) {
+/** The first letters of the first and the last name. An e-mail address gives one letter. */
+const initials = (name: string) => { const w = name.trim().split(/\s+/); return (w.length > 1 ? [w[0], w[w.length - 1]] : w).map((x) => [...x][0] ?? "").join("").toUpperCase(); };
+
+/** The picture, or the initials. `blank` shows the initials before a removed picture is saved. */
+export function Avatar({ size = 36, blank = false }: { size?: number; blank?: boolean }) {
   const { me, stamp } = useMe();
-  return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.44 }}>{me.photo ? <img src={`/api/account/photo?${stamp}`} alt="" /> : me.name.trim().charAt(0).toUpperCase()}</span>;
+  return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }}>{me.photo && !blank ? <img src={`/api/account/photo?${stamp}`} alt="" /> : initials(me.name)}</span>;
 }
 
 export function Appearance() {
@@ -162,14 +167,15 @@ function AccountMenu() {
   return (
     <div className="account" ref={box}>
       {open && <div className="menu">
-        <div className="who"><Avatar size={56} /><p><b>{me.name}</b></p>{me.user !== "local" && <p className="quiet">{me.user}</p>}</div>
-        <Appearance />
-        <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Account settings</span></Link>
-        <Link href="/account/notifications" className="item" onClick={() => setOpen(false)}><Icon name="bell" /><span>Notification settings</span></Link>
-        {me.password && <button className="item" onClick={() => api("/signout", { method: "POST", body: {} }).then(reload)}><Icon name="out" /><span>Sign out</span></button>}
+        <div className="who"><Avatar size={40} /><p><b>{me.name}</b><small>{me.user === "local" ? "On this computer" : me.user}</small></p></div>
+        <hr />
+        <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="user" /><span>Account</span></Link>
+        <Link href="/account#preferences" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Preferences</span></Link>
+        <Link href="/account/notifications" className="item" onClick={() => setOpen(false)}><Icon name="bell" /><span>Notifications</span></Link>
+        <a href="https://github.com/deenuy/Bookhound#readme" target="_blank" rel="noreferrer" className="item" onClick={() => setOpen(false)}><Icon name="help" /><span>Help</span></a>
+        {me.password && <><hr /><button className="item" onClick={() => api("/signout", { method: "POST", body: {} }).then(reload)}><Icon name="out" /><span>Sign out</span></button></>}
       </div>}
-      <button className="item me" aria-expanded={open} aria-label={`Account, ${me.name}`} onClick={() => setOpen(!open)}><Avatar /><span className="label"><b>{me.name}</b><small>{me.user === "local" ? "On this computer" : me.owner ? "Owner" : "Reader"}</small></span></button>
-      <Link href="/account" className="plain label" aria-label="Account settings" title="Account settings"><Icon name="settings" /></Link>
+      <button className="item me" aria-expanded={open} aria-label={`Account, ${me.name}`} onClick={() => setOpen(!open)}><Avatar /><span className="label"><b>{me.name}</b><small>{me.user === "local" ? "On this computer" : me.owner ? "Owner" : "Reader"}</small></span><Icon name="more" /></button>
     </div>
   );
 }

@@ -55,9 +55,11 @@ body:has(.notice-panel) .banner { display: none; }
 .reminder-list li { padding: 12px 0; border-bottom: 1px solid var(--bh-border-subtle); }
 
 .settings { display: grid; gap: 20px; }
-.settings fieldset { border: 1px solid var(--bh-border-subtle); border-radius: 16px; padding: 14px 18px; display: grid; gap: 12px; min-width: 0; }
-.settings legend { font-weight: 600; padding: 0 6px; }
-.settings .check { display: flex; align-items: flex-start; gap: 10px; color: var(--bh-ink-primary); }
+.settings fieldset { margin: 0; border: 1px solid var(--bh-border-subtle); border-radius: 18px; background: var(--bh-bg-card); box-shadow: 0 1px 2px #0000000a; padding: 24px; display: grid; gap: 14px; min-width: 0; }
+.settings legend { float: left; width: 100%; padding: 0; font-size: 18px; font-weight: 600; }
+.settings .check { display: flex; align-items: flex-start; gap: 12px; font-size: 15px; color: var(--bh-ink-primary); }
+.settings .check b { display: block; font-weight: 500; } .settings .check small { font-size: 14px; }
+.settings input[type="time"] { width: fit-content; } .settings button.main { justify-self: start; }
 .settings .check input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--bh-accent-link); }
 .row-inputs { display: flex; flex-wrap: wrap; gap: 16px; }
 .browser-messages { margin-top: 24px; padding: 14px 18px; border-radius: 16px; background: var(--bh-bg-response); }
@@ -69,3 +71,4 @@ body:has(.notice-panel) .banner { display: none; }
   .notice-head h3 { flex-basis: 100%; }
   .notices-tools button, .notice-actions button, .reminder-actions button { flex: 1 1 auto; }
 }
+.notices h1 { margin-bottom: 20px; }

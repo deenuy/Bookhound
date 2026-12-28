@@ -1,11 +1,8 @@
 """HTTP surface of the AI service. It listens on localhost and trusts the Node API to say who the user is."""
-import contextvars
 import json
 import os
 import platform
-import queue
 import secrets
-import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -18,7 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Match
 
 from . import db, errors, lifecycle, log, tracing
-from .agent import ask
+from .agent import ask, live
 from .config import settings
 from .ingestion import epub, folders, ingest
 from .llm import models
@@ -173,46 +170,50 @@ def review_to_trace(run: uuid.UUID, x_user: str = Header()):
     return {"ok": bool(r)}
 
 
+@app.post("/runs/{run}/feedback/trace")
+def feedback_to_trace(run: uuid.UUID, x_user: str = Header()):
+    """Puts a reader's thumb on the trace of that answer, with the codes of the reasons. The comment stays in Postgres."""
+    if r := db.one("""SELECT f.good, f.reasons FROM agent_runs a LEFT JOIN answer_feedback f ON f.run_id=a.id AND f.user_id=a.user_id
+                      WHERE a.id=%s AND a.user_id=%s""", (run, x_user)):
+        tracing.score("reader: thumb", {True: "up", False: "down", None: "taken back"}[r["good"]], str(run), once=True)
+        tracing.score("reader: reasons", ", ".join(sorted(r["reasons"] or [])) or "nothing", str(run), once=True)
+    return {"ok": bool(r)}
+
+
 @app.post("/ask")
 def do_ask(body: AskIn, x_user: str = Header()):
-    """Server-sent events. The graph runs in its own thread so tracing context stays intact across yields."""
-    events: queue.Queue = queue.Queue()
-    gone = threading.Event()
+    """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
     rid = log.current("request_id")
 
-    def emit(e):
-        if gone.is_set():
-            raise InterruptedError("reader left")  # stop paying for an answer nobody will see
-        events.put(e)
-
-    def work():
+    def work(run: live.Live):
         try:
-            ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id)
+            ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, run.emit, body.thread_id, follow_ups=settings().follow_ups)
         except InterruptedError:
-            _log.info("ask.abandoned")  # the reader left, so the answer was not finished
+            _log.info("ask.stopped", run_id=run.id)
         except Exception as e:
             err = errors.classify(e)
             (_log.error if err.code == "INTERNAL" else _log.warning)("ask.failed", exc=e, code=err.code)
-            events.put({"type": "error", "text": ask_failure_text(err, rid)})
-        events.put(None)
+            run.fail(ask_failure_text(err, rid))
+    return _events(live.begin(x_user, work))
 
-    def stream():
-        # The graph runs in another thread, which needs the request id copied across.
-        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
-        try:
-            while True:
-                try:
-                    e = events.get(timeout=10)
-                except queue.Empty:
-                    yield ": still working\n\n"  # keeps proxies from closing a slow local model
-                    continue
-                if e is None:
-                    return
-                yield f"data: {json.dumps(e, default=str)}\n\n"
-        finally:
-            gone.set()
 
-    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+def _events(run: live.Live) -> StreamingResponse:
+    return StreamingResponse(run.read(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/runs/{run}/live")
+def read_along(run: uuid.UUID, x_user: str = Header()):
+    """The same events again from the start, for a page that was reloaded. 404 when it is not being made now."""
+    if not (r := live.find(str(run), x_user)):
+        raise HTTPException(404, "This answer is not being made now.")
+    return _events(r)
+
+
+@app.post("/runs/{run}/stop")
+def stop_run(run: uuid.UUID, x_user: str = Header()):
+    if r := live.find(str(run), x_user):
+        r.stopped.set()  # takes effect at the next step or word
+    return {"ok": bool(r)}
 
 
 @app.get("/recommend")

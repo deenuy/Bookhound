@@ -7,8 +7,8 @@ export type Passage = {
   why: { keyword_rank?: number; meaning_rank?: number; words: string[] };
 };
 export type Source = { n: number; document_id: number; title: string; doc_type: string; page: number; section: string; text: string; cited?: boolean };
-export type Step = { name: string; text: string; tool?: string; query?: string; found?: number; ms: number; parts?: string[] };
-export type Run = { id: string; question: string; answer: string; sources: Source[]; steps: Step[]; checks: Checks; latency_ms: number };
+export type Step = { name: string; text: string; tool?: string; query?: string; found?: number; ms: number; parts?: string[]; books?: { id: number; title: string }[]; questions?: string[] };
+export type Run = { id: string; question: string; answer: string; /* null in a saved conversation while it is not finished */ sources: Source[]; steps: Step[]; checks: Checks; latency_ms: number };
 export type Checks = { answered: boolean; claims: number; supported?: number; complete?: boolean; unsupported: { text: string; reason: string }[] };
 export type Note = { id: number; document_id: number; kind: "highlight" | "bookmark"; page_no: number; quote: string; note: string; title: string };
 
@@ -56,7 +56,18 @@ export async function api<T = any>(path: string, init?: { method?: string; body?
 
 /** Reads the answer stream and calls back for every event. */
 export async function askStream(body: unknown, onEvent: (e: any) => void, signal: AbortSignal) {
-  const res = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+  await follow(await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }), onEvent);
+}
+
+/** The same events again from the first one, for an answer that is still being made. False when it is not. */
+export async function readAlong(run: string, onEvent: (e: any) => void, signal: AbortSignal) {
+  const res = await fetch(`/api/runs/${run}/live`, { signal });
+  if (res.status === 404) return false;
+  await follow(res, onEvent);
+  return true;
+}
+
+async function follow(res: Response, onEvent: (e: any) => void) {
   if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "The answer service is not reachable.");
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "", finished = false;
@@ -72,7 +83,7 @@ export async function askStream(body: unknown, onEvent: (e: any) => void, signal
       onEvent(e);
     }
   }
-  if (!finished) throw new Error("The connection closed before the answer was finished. Ask again.");
+  if (!finished) throw new Error("The connection closed before the answer was finished. Reload the page to see how far it is.");
 }
 
 /** Link to the exact passage. It carries its first and last words, and the reader marks everything between them. */

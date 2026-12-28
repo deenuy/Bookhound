@@ -333,6 +333,22 @@ CREATE TABLE IF NOT EXISTS reviews (
   CHECK (NOT good OR (step IS NULL AND mode IS NULL))
 );
 
+-- Thumbs up or down on an answer, pressed while reading it. One row for each answer and reader, and a changed mind replaces it.
+-- `agent_runs.feedback` holds the same verdict as 1 or -1, written in the same statement. Taking a vote back removes the row.
+CREATE TABLE IF NOT EXISTS answer_feedback (
+  run_id      uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
+  user_id     text NOT NULL,
+  page        text NOT NULL CHECK (page IN ('ask', 'reader')), -- the Ask page, or the panel beside an open book
+  workflow    text NOT NULL,                      -- the LangGraph workflow that wrote the answer, by its trace name: ask
+  good        boolean NOT NULL,
+  reasons     text[] NOT NULL DEFAULT '{}' CHECK (reasons <@ ARRAY['out_of_date', 'inaccurate', 'wrong_sources', 'too_long', 'too_short']),
+  comment     text NOT NULL DEFAULT '' CHECK (char_length(comment) <= 1000), -- the reader's own words. They stay in this table
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, user_id),
+  CHECK (NOT good OR (reasons = '{}' AND comment = ''))
+);
+
 -- Notifications. One row for each thing the reader is told about, with ids and codes only: the text is made when it is read,
 -- so a title the reader may no longer open is never written into a message. Uploads share one row per batch.
 CREATE TABLE IF NOT EXISTS notices (
@@ -471,3 +487,77 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER documents_upload_outcome AFTER INSERT OR DELETE OR UPDATE OF stage ON documents
   FOR EACH ROW EXECUTE FUNCTION upload_outcome();
+
+-- A kind added later. The constraint is replaced rather than edited, so applying the schema again is safe.
+ALTER TABLE notices DROP CONSTRAINT IF EXISTS notices_kind_check;
+ALTER TABLE notices ADD CONSTRAINT notices_kind_check CHECK (kind IN ('upload','reminder','digest','import','stalled','paused','failures','disk','added'));
+
+-- A book that is ready is announced to its readers once (announceBooks in notify-jobs.ts). A book that becomes ready is marked
+-- false in the same write as its stage, so a crash can not lose it or announce it twice. NULL is a book that was ready before this
+-- rule existed: it is marked true below, so it gives no notice, and so does a re-read of it later.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS announced boolean;
+CREATE INDEX IF NOT EXISTS documents_announce ON documents (updated_at) WHERE announced = false;
+CREATE OR REPLACE FUNCTION documents_mark_ready() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.announced IS NULL THEN NEW.announced := false; END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER documents_ready_mark BEFORE INSERT OR UPDATE OF stage ON documents
+  FOR EACH ROW WHEN (NEW.stage = 'ready') EXECUTE FUNCTION documents_mark_ready();
+UPDATE documents SET announced = true WHERE stage = 'ready' AND announced IS NULL;
+
+-- A reader's profile. user_id is the key of everything a reader makes: questions, searches, clicks, notes and notices. It is
+-- the login that Tailscale sends, an e-mail address, and it never changes, so another way to sign in must lead to the same user_id.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS location text NOT NULL DEFAULT '';   -- as the reader wrote it. It is never looked up
+
+-- Who a reader is at another sign-in service. Nothing writes here yet: Sign in with Google will. The service's own id for a
+-- person is the key, because an e-mail address there can change. Many identities may lead to one account.
+CREATE TABLE IF NOT EXISTS identities (
+  provider    text NOT NULL,                      -- 'google'
+  subject     text NOT NULL,                      -- the id that the service promises never to give to anyone else
+  user_id     text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  email       text NOT NULL DEFAULT '',           -- as the service last gave it, to show. Never used to find an account again
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS identities_user ON identities (user_id);
+
+-- What a model costs, in US dollars for a million tokens, as the owner entered it. A new price is a new row with a later date, so
+-- old calls keep the price of their time. A model that runs on the owner's own computers needs no price and costs nothing.
+CREATE TABLE IF NOT EXISTS model_prices (
+  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  model          text NOT NULL,                   -- the name in .env, exactly
+  kind           text NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'embedding')),
+  input_usd      numeric(12,6) NOT NULL CHECK (input_usd >= 0),
+  cached_usd     numeric(12,6) NOT NULL CHECK (cached_usd >= 0),   -- input that the service had already seen
+  output_usd     numeric(12,6) NOT NULL CHECK (output_usd >= 0),   -- thinking is billed as output
+  source         text NOT NULL DEFAULT '',        -- the page the price was read from
+  effective_from timestamptz NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (model, effective_from)
+);
+CREATE OR REPLACE FUNCTION call_cost(p model_prices, input_tokens bigint, cached_tokens bigint, output_tokens bigint) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
+  SELECT ((input_tokens - cached_tokens) * p.input_usd + cached_tokens * p.cached_usd + output_tokens * p.output_usd) / 1000000
+$$;
+CREATE OR REPLACE FUNCTION price_at(name text, moment timestamptz) RETURNS SETOF model_prices LANGUAGE sql STABLE AS $$
+  SELECT * FROM model_prices WHERE model = name AND effective_from <= moment ORDER BY effective_from DESC LIMIT 1
+$$;
+
+-- model_calls is the ledger of AI use: one row for each call, written where the call is made. Who and what for are stamped then and
+-- never worked out later. The ids have no foreign key, so deleting a book or a question can not delete what it cost.
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS feature text;               -- ask, search, reading, recommend, online, eval, other
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS user_id text;               -- NULL is work that no reader asked for, such as reading a new book
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS cached_tokens int NOT NULL DEFAULT 0;    -- part of input_tokens
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS thinking_tokens int NOT NULL DEFAULT 0;  -- part of output_tokens
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS own boolean;                -- it ran on the owner's own computers. NULL is a call from before this column
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS price_id bigint;
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS cost_usd numeric(16,10);    -- NULL is not known, which is never the same as free
+UPDATE model_calls m SET
+  user_id = (SELECT a.user_id FROM agent_runs a WHERE a.id = m.run_id AND a.user_id <> 'eval'),
+  feature = CASE WHEN EXISTS (SELECT 1 FROM agent_runs a WHERE a.id = m.run_id AND a.user_id = 'eval') THEN 'eval'
+                 WHEN m.run_id IS NOT NULL OR m.purpose IN ('plan', 'reflect', 'write', 'verify', 'suggest') THEN 'ask'
+                 WHEN m.purpose IN ('ocr', 'identify', 'embed') THEN 'reading' WHEN m.purpose = 'embed_query' THEN 'search' ELSE 'other' END
+  WHERE feature IS NULL;
+
+-- The browser that signed in, such as "Chrome on Mac", so that a reader can tell their devices apart. Empty for sessions from before this column.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device text NOT NULL DEFAULT '';

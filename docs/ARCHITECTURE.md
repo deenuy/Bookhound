@@ -58,7 +58,8 @@ flowchart LR
   reflect -->|gaps| act
   reflect -->|enough| write --> verify
   verify -->|unsupported claims| write
-  verify --> done
+  verify -->|saved and shown| suggest
+  suggest --> done
 ```
 
 | Pattern | Where |
@@ -131,6 +132,7 @@ The method, step by step, is in [EVALS-GUIDE.md](EVALS-GUIDE.md).
 | Is retrieval better? | Reviewed questions, keyword against meaning against hybrid, with the questions that got worse listed by name |
 | Are answers right? | Right page cited, claims supported, declines when it should. Each failure is assigned to extraction, retrieval, writing or support |
 | What goes wrong in real answers? | The Review page. A person reads an answer, says pass or fail, and names the first step that failed. Counted by kind and by the step before it |
+| What do readers say? | Thumbs under each answer, with reasons for a thumb down, in `answer_feedback`. Verdict and reasons also go on the trace |
 | Can the checker be trusted? | Compared with a person's labels, on a half that is never shown. Its error rates then correct the rate it reports for real answers, with a 95% range |
 | Does it work in use? | Click position, zero result rate, searches with no click, latency |
 | Why can't I find my document? | `diagnose.py` follows one document through every stage and names the first that lost it. For a document that reached the index it also shows the evidence: which words it contains and how rare they are, its best similarity and rank, what fusion made of both, and where each retriever alone would have put it. Counted by cause it is a roadmap. Replayed after a change it shows what was fixed |
@@ -223,7 +225,7 @@ New to LangGraph or Langfuse? Start with [TRACING-GUIDE.md](TRACING-GUIDE.md).
 | Identification | `ingestion/identify.py`: rules, a decision model, vision | Inside `ingest: identify` |
 | Search | `retrieval/search.py`: words and meaning side by side, then fusion, an optional reranker and the explanation | `search page`, or a step of an answer |
 | Recommendations | `retrieval/recommend.py`: interests, five generators side by side, ranking, diversity | `recommend` |
-| Answers | `agent/graph.py`: plan, act, reflect, write, verify | `ask`. Its id is the run's id in Postgres, and one session holds a conversation |
+| Answers | `agent/graph.py`: plan, act, reflect, write, verify, suggest | `ask`. Its id is the run's id in Postgres, and one session holds a conversation |
 | Evaluation | None, it runs the graphs above | `eval: ...`, with every metric as a score. Each graded answer also carries `eval: passed` |
 
 `tracing.step` turns a node into a span and records counts, never content. A run that stops to make room for a question ends early without being marked as an error.

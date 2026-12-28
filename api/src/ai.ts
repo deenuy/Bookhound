@@ -40,7 +40,7 @@ function unreachable(req: FastifyRequest, path: string, e: unknown, started: num
 export const forward = (path: (req: any) => string, opts: { timeout?: number } = {}) => async (req: FastifyRequest, reply: FastifyReply) => {
   const left = new AbortController(), timeout = opts.timeout ?? TIMEOUT, started = Date.now();
   let gone = false, timedOut = false;
-  // Closing the tab stops the agent. The time limit is for the start of the reply only: an answer or a download is a stream that may run for minutes.
+  // Closing the tab ends this request. An answer is made to the end all the same, and a reloaded page reads along at /runs/:id/live. The time limit is for the start of the reply only: an answer or a download is a stream that may run for minutes.
   reply.raw.on("close", () => { gone = true; left.abort(); clearTimeout(timer); });
   const timer = setTimeout(() => { timedOut = true; left.abort(); }, timeout);
   let res: Response;
@@ -71,25 +71,19 @@ export async function ai(app: FastifyInstance) {
   app.get<{ Params: { id: string; page: string } }>("/epub/:id/:page", forward((r) => `/epub/${Number(r.params.id) || 0}/${Number(r.params.page) || 0}`));
   app.get<{ Params: { id: string }; Querystring: { name?: string } }>("/epub/:id/image", forward((r) => `/epub/${Number(r.params.id) || 0}/image?name=${encodeURIComponent(r.query.name ?? "")}`));
   app.post("/ask", forward(() => "/ask"));
+  app.get<{ Params: { id: string } }>("/runs/:id/live", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/live`));
+  app.post<{ Params: { id: string } }>("/runs/:id/stop", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/stop`));
   app.get("/health", forward(() => "/health"));
   app.get("/recommend", forward(() => "/recommend"));
   app.get<{ Params: { id: string } }>("/similar/:id", forward((r) => `/similar/${Number(r.params.id) || 0}`));
   app.post<{ Params: { name: string } }>("/collections/:name", forward((r) => `/collections/${encodeURIComponent(r.params.name)}`));
 
-  app.post<{ Params: { id: string }; Body: { feedback: 1 | -1 } }>("/runs/:id/feedback", async (req) => {
-    await rows(`UPDATE agent_runs SET feedback = $1 WHERE id = $2 AND user_id = $3`, [req.body.feedback, req.params.id, req.user]);
-    return { ok: true };
-  });
-
   app.get("/quality", async (req) => {
-    const [[search], usage, evals, stages, missed, decisions, failed, reports] = await Promise.all([
+    const [[search], evals, stages, missed, decisions, failed, reports] = await Promise.all([
       rows(`SELECT count(*)::int AS searches, avg((results = 0)::int)::float AS zero_rate, avg((clicked_rank IS NOT NULL)::int)::float AS click_rate,
                    avg(CASE WHEN clicked_rank IS NULL THEN 0 ELSE 1.0 / clicked_rank END)::float AS click_mrr,
                    percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
             FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days'`, [req.user]),
-      rows(`SELECT purpose, model, count(*)::int AS calls, sum(input_tokens)::int AS input_tokens, sum(output_tokens)::int AS output_tokens,
-                   percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50, count(*) FILTER (WHERE NOT ok)::int AS errors
-            FROM model_calls WHERE created_at > now() - interval '30 days' GROUP BY 1, 2 ORDER BY 3 DESC`),
       rows(`SELECT DISTINCT ON (suite) suite, config, metrics, failures, created_at FROM eval_runs ORDER BY suite, id DESC`),
       rows(`SELECT stage, count(*)::int AS n FROM documents GROUP BY 1`),
       rows(`SELECT query, count(*)::int AS n, max(results) AS results FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days'
@@ -100,6 +94,6 @@ export async function ai(app: FastifyInstance) {
       // "no permission" is folded in here. Shown separately it would confirm that a hidden document exists.
       rows(`SELECT CASE cause WHEN 'no permission' THEN 'not in the library' ELSE cause END AS cause, count(*)::int AS reported, count(fixed_at)::int AS fixed FROM search_reports GROUP BY 1 ORDER BY 2 DESC`),
     ]);
-    return { search, usage, evals, stages, missed, decisions, failed, reports };
+    return { search, evals, stages, missed, decisions, failed, reports };
   });
 }

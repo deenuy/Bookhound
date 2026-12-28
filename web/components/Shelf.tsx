@@ -11,7 +11,7 @@ type Placed = Doc & { at: string; mark: Mark | null };
 const percent = (d: Doc) => (d.last_page && d.page_count ? Math.min(100, Math.max(1, Math.round((d.last_page / d.page_count) * 100))) : 0);
 
 export function Cover({ d }: { d: Doc }) {
-  const [none, setNone] = useState(d.stage === "added");
+  const [none, setNone] = useState(false);
   return none ? <span className="cover blank"><b>{d.title}</b></span> : <img className="cover" src={`/api/covers/${d.id}`} alt="" loading="lazy" onError={() => setNone(true)} />;
 }
 

@@ -36,6 +36,25 @@ def test_claims_and_citation_placement():
     assert [c["refs"] for c in claims] == [[2], [1, 3], []]
 
 
+def test_claims_in_an_answer_with_layout():
+    claims = split_claims("""A data race needs two threads and one write [1].
+
+## How to find one in your code
+There are two ways to look for it:
+
+1. **ThreadSanitizer** reports the file and line [2]. It slows the program down [3].
+2. Read the code, starting at `items[0]` and every lock
+
+| Tool | What it does for you | Cost |
+|---|:---:|---|
+| Helgrind | finds races while running | slow [4] |
+
+```cpp
+int shared[2]; // this is not a claim at all, and [7] is not a citation
+```""")
+    assert [(c["text"].split()[0], c["refs"]) for c in claims] == [("A", [1]), ("ThreadSanitizer", [2]), ("It", [3]), ("Read", []), ("Helgrind,", [4])]
+
+
 def test_running_headers_removed_but_body_kept():
     pages = [f"My Book\nBody of page {i} is unique {i * 7}.\nmore text\nlast body line {'x' * i}\n{i}" for i in range(1, 9)]
     out = _strip_running_lines(pages)
@@ -77,7 +96,7 @@ def test_every_prompt_version_is_complete():
     for f in files:
         text = f.read_text()
         assert {name for _, name, _, _ in string.Formatter().parse(text) if name is not None} == given.get(f.parent.name, set()), f
-        if f.parent.name in ("reflect", "write", "verify", "identify", "draft_golden"):  # these see text from documents
+        if f.parent.name in ("reflect", "write", "verify", "suggest", "identify", "draft_golden"):  # these see text from documents
             assert "as data" in text or "is data" in text or "are data" in text, f"{f} does not say that document text is data"
 
 
@@ -302,3 +321,12 @@ def test_a_page_whose_letters_are_shapes_is_read_like_a_scan():
         page.close()
     assert _scans(pdf, ["", "", "", ""]) == [0, 1, 2]
     assert _scans(pdf, ["Text enough to say that this file has letters."] * 3 + [""]) == []
+
+
+def test_a_formula_is_checked_with_the_sentence_before_it():
+    claims = split_claims("The loss of one example is defined like this [2]:\n\n$$\nL = -\\sum_i y_i \\log p[i]\n$$\n\nHere $p[i]$ is the predicted chance of a class [3].\n\nIt costs between $5 and $10 to run [1].")
+    assert [c["refs"] for c in claims] == [[2], [3], [1]]
+    assert "\\sum_i" in claims[0]["text"] and "p(i)" in claims[1]["text"] and "$5 and $10" in claims[2]["text"]
+    bare = split_claims("The loss of one example is:\n$$L = 1 + 2 + 3$$")
+    assert len(bare) == 1 and bare[0]["refs"] == []  # a formula without a source is not passed over in silence
+    assert [c["refs"] for c in split_claims("The loss of one example is:\n\\[ L = a + b \\] [4]")] == [[4]]

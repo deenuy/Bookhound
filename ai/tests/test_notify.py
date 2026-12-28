@@ -58,3 +58,19 @@ def test_batch_with_a_duplicate_and_a_broken_file(library):
     assert files["copy-b.txt"]["state"] == "already"
     assert files["broken.pdf"]["state"] == "failed" and files["broken.pdf"]["reason"] in {"identify", "extract", "other"}
     assert files["copy-a.txt"]["document_id"] == files["copy-b.txt"]["document_id"]
+
+
+def test_a_book_the_pipeline_finishes_is_marked_once_for_its_readers(library):
+    """The pipeline only marks a book for announcing. A later read of the same book does not mark it again."""
+    third = b"A third upload, with words of its own, so that the mark is set on this book and on no other in this file."
+    nid = arrive("reader-mark", str(uuid.uuid4()), 1, "marked.txt", third)
+    folders.uploads_arrived()
+    while folders.scan_due_folder():
+        pass
+    ingest.process_documents()
+    doc_id = files_of(nid)["marked.txt"]["document_id"]
+    assert db.one("SELECT stage, announced FROM documents WHERE id = %s", (doc_id,)) == {"stage": "ready", "announced": False}
+    db.rows("UPDATE documents SET announced = true WHERE id = %s", (doc_id,))  # the scheduler has told the readers
+    db.rows("UPDATE documents SET stage = 'identified' WHERE id = %s", (doc_id,))  # read again, as after an update to the reader
+    db.rows("UPDATE documents SET stage = 'ready' WHERE id = %s", (doc_id,))
+    assert db.one("SELECT announced FROM documents WHERE id = %s", (doc_id,))["announced"] is True

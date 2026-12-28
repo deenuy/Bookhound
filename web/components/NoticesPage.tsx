@@ -33,7 +33,7 @@ export function NoticesPage() {
       {gone && <p className="undo" role="status">{gone.text} <button onClick={() => undo(gone.ids).then(() => setGone(null), () => setGone(null))}>Undo</button></p>}
       {!loaded && <p className="quiet">Loading your notifications.</p>}
       {loaded && !error && !list.length && (
-        <p className="empty">Nothing new. Notices appear here when an upload is finished, a reminder is due, or processing needs you.</p>
+        <p className="empty">Nothing new. Notices appear here when a book is ready to search, an upload is finished, a reminder is due, or processing needs you.</p>
       )}
       <ul className="notice-list" aria-label="Notifications">
         {list.map((n) => (
@@ -140,7 +140,7 @@ function Settings({ prefs, owner }: { prefs: Prefs; owner: boolean }) {
         <label className="check"><input type="checkbox" checked={draft.kinds.digest === true} onChange={(e) => setDraft({ ...draft, kinds: { ...draft.kinds, digest: e.target.checked } })} /><span>Send a short note once a day, only when something waits</span></label>
         <label>Time<input type="time" value={draft.digest.at} onChange={(e) => setDraft({ ...draft, digest: { at: e.target.value } })} /></label>
       </fieldset>
-      <p className="quiet">Times use this computer's time zone, so daylight saving is handled for you.</p>
+      <p className="quiet">Times use {draft.zone}. <Link href="/account">Change the time zone</Link> on your Account page.</p>
       <Problem text={problem} />
       <p role="status" className="quiet">{message}</p>
       <button className="main" type="submit">Save settings</button>
