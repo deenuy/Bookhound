@@ -35,7 +35,7 @@ function Numbers() {
   return (
     <>
       <section><h2 className="hush">The library in numbers</h2>
-        <dl className="tiles big">
+        <dl className="tiles big kinds">
           <Tile n={all.toLocaleString()} name="Documents" note={`${short(s.added.pages)} pages`} href="/library" />
           {KINDS.filter(([k], i) => i < 4 || s.types[k]).map(([k, name]) => <Tile key={k} n={(s.types[k] ?? 0).toLocaleString()} name={name} href={`/library?type=${k}`} />)}
         </dl>
@@ -104,11 +104,11 @@ export default function Page() {
         {data && (data.books.length ? <div className="sideways"><table><thead><tr><th>Book</th><th>State</th><th>Pages</th><th>Passages</th><th>Vectors</th><th>Catalogue entry</th><th>Cover</th><th>Last step</th></tr></thead>
           <tbody>{data.books.map((b) => { const has = data.metadata.length - b.missing.length; return <tr key={b.id}>
             <th><span className="bookcell"><Cover b={b} /><span><Link href={`/doc/${b.id}`}>{b.title}</Link><small>{TYPE_NAMES[b.doc_type]}, {b.file_ext.slice(1).toUpperCase()}, {b.collection}</small></span></span></th>
-            <td><span className={`state ${b.working ? "working" : b.stage === "failed" ? "failed" : b.stage !== "ready" ? "waiting" : b.faults.length ? "gaps" : "ready"}`}>{state(b)}</span>
+            <td><span className={`state ${b.working ? "busy" : b.stage === "failed" ? "failed" : b.stage !== "ready" ? "waiting" : b.faults.length ? "gaps" : "ready"}`}>{state(b)}</span>
               <small>{b.stage === "failed" ? b.error : b.working ? (step?.document === b.id ? STEPS[step.name] : "") : b.stage !== "ready" ? next[b.stage] : b.faults.map((f) => FAULTS[f] ?? f).join(", ")}</small></td>
             <td>{b.pages.toLocaleString()}<small>{readBy(b.extractor)}</small></td>
             <td>{b.passages.toLocaleString()}</td>
-            <td>{!b.ai ? "off" : b.passages ? (b.vectors === b.passages ? "all" : `${b.vectors.toLocaleString()} of ${b.passages.toLocaleString()}`) : "none yet"}<small>{b.ai && b.stage === "ready" && !b.book_vector ? "none for the book itself" : ""}</small></td>
+            <td>{!b.ai ? "off" : b.passages ? (b.vectors === b.passages ? "all" : `${b.vectors.toLocaleString()} of ${b.passages.toLocaleString()}`) : b.stage === "ready" ? "none" : "none yet"}<small>{b.ai && b.stage === "ready" && !b.book_vector ? "none for the book itself" : ""}</small></td>
             <td>{b.stage === "added" ? "none yet" : `${has} of ${data.metadata.length}`}<small>{b.stage !== "added" && b.missing.length > 0 && `no ${b.missing.join(", ")}`}</small></td>
             <td>{{ own: "its own", drawn: "drawn", none: "none yet" }[b.cover]}</td>
             <td><time dateTime={b.at}>{when(b.at)}</time></td></tr>; })}</tbody></table></div>

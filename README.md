@@ -233,7 +233,7 @@ Bookhound has a read-only MCP connector. Claude Code, Claude Desktop, an agent f
 | --- | --- |
 | [Product requirements](docs/PRD.md) | What a feature must do, and how to tell that it does |
 | [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md) | How it is built, and why |
-| [Settings](docs/SETTINGS-GUIDE.md), [Reading a library in](docs/INGESTION-RUNBOOK.md), [Operations](docs/OPERATIONS-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
+| [Settings](docs/SETTINGS-GUIDE.md), [Reading a library in](docs/INGESTION-RUNBOOK.md), [Operations](docs/OPERATIONS-GUIDE.md), [Mac app](docs/MAC-APP-RUNBOOK.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
 | [Tracing](docs/TRACING-GUIDE.md), [Evals](docs/EVALS-GUIDE.md), [Eval runbook](docs/AI-EVAL-RUNBOOK.md) | Following each AI step, and measuring the answers |
 | [Clicks and reviews](docs/CLICKSTREAM-GUIDE.md), [Notifications](docs/NOTIFICATIONS-GUIDE.md), [Online search](docs/ONLINE-SEARCH-GUIDE.md) | How these features work |
 
@@ -265,7 +265,15 @@ Memory guide for the default models: about 6.6 GB for chat and vision and 1 GB f
 
 ## Build the Mac app
 
-You need Xcode command line tools, Node 22.18 or later, and uv.
+**To show a library that runs on another computer**, such as the Mac mini above, use the light app. It holds no database and no models, and updates itself:
+
+```bash
+make mac-app-deploy SERVER=https://<machine>.<tailnet>.ts.net
+```
+
+The [Mac app runbook](docs/MAC-APP-RUNBOOK.md) explains the updates, how to go back, and what is checked.
+
+**To keep the library on this Mac**, build the full app. You need Xcode command line tools, Node 22.18 or later, and uv.
 
 ```bash
 cd desktop

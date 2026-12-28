@@ -7,7 +7,7 @@ CLI := uv run --project ai bookhound
 
 # The ports are 3000, 4000 and 8000. Change them in .env, or for one run: make start WEB_PORT=3100 API_PORT=4100 AI_PORT=8100
 
-.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test standards version check app pack dmg runtime server server-start server-stop server-restart server-status server-test logs progress clean
+.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test standards version check app pack dmg mac-app mac-app-deploy mac-app-status mac-app-rollback mac-app-updates-off runtime server server-start server-stop server-restart server-status server-test logs progress clean
 
 # The Mac mini services are launchd agents, and the server-* commands control them with infra/ctl.sh.
 # From another computer, REMOTE=user@host runs the same command over ssh, in REMOTE_DIR on that computer.
@@ -22,7 +22,7 @@ SRV = bash infra/ctl.sh
 endif
 
 help: ## Show this list
-	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z-]+:.*## / {printf "  make %-19s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ## Run
 start: doctor install .env ## Start everything and open it in the browser. Ctrl-C stops it
@@ -113,6 +113,21 @@ dmg: runtime ## Make an installer. Signing needs an Apple Developer account
 desktop/node_modules/.package-lock.json: desktop/package-lock.json desktop/package.json
 	cd desktop && npm ci --no-audit --no-fund
 	@touch $@
+
+mac-app: desktop/node_modules/.package-lock.json ## Build and test the light app, which shows a library kept on another computer
+	cd desktop && export BUILD="$${BUILD:-$$(bash scripts/update.sh published 2>/dev/null || echo 0)}" && npm run light && npm test
+
+mac-app-deploy: mac-app ## Rebuild that app and put it over the one in Applications. The first time, add SERVER=https://address-of-the-library
+	@bash desktop/scripts/install.sh $(SERVER)
+
+mac-app-status: ## What is installed and waiting, and the last lines of the update log
+	@bash /Applications/Bookhound.app/Contents/Resources/update.sh status; tail -n 5 "$(HOME)/Library/Logs/Bookhound/update.log"
+
+mac-app-rollback: ## Go back to the build before this one
+	@bash /Applications/Bookhound.app/Contents/Resources/update.sh rollback
+
+mac-app-updates-off: ## Stop the automatic updates. The app stays
+	@bash desktop/scripts/install.sh remove-updates
 
 runtime: desktop/node_modules/.package-lock.json
 	@$(DEV) runtime

@@ -188,6 +188,7 @@ Electron starts Postgres, the Python service, the worker, the API and the web ap
 - The window is sandboxed and cannot leave the app. Web links open in the normal browser.
 - A service that stops is started again. One that stops five times in a minute is reported.
 - **Remote mode.** With `BOOKHOUND_SERVER` or a `server.json` in the app's data folder (`{"url": "https://..."}`), the app starts no services. It waits for the server, shows "Connecting to" its name, then loads the server's web address. If the server goes away, a page offers "Try again" and keeps trying. Only https is accepted, or `127.0.0.1`. The folder picker is the server's own browser, and a dropped folder is copied, not watched.
+- **Light app.** Without the bundled runtime the app can only work in remote mode. Its first page asks for the address and writes `server.json`. GitHub builds it from `main`, and a launch agent on the Mac checks where the build came from and replaces the inside of the installed app. See [MAC-APP-RUNBOOK.md](MAC-APP-RUNBOOK.md) and decision 43.
 - The page names the server through `HOST_LABEL` in the server's environment, such as "the Mac mini", and shows "Connected to" in a small line while the server answers.
 - If the app itself crashes, the Python processes end by themselves, and the next start stops a leftover Postgres before opening the data.
 - Closing the window on a Mac leaves the app running, so files keep being added. Quitting stops everything, Postgres last.
@@ -208,7 +209,7 @@ The api writes notices and reminders to Postgres and sends them to the browser o
 ## What is not done yet
 
 - No BM25. Decision 2 explains why it is next.
-- The services run on one Mac mini, and the tests run on Linux. The desktop app has had little testing.
+- The services run on one Mac mini, and the tests run on Linux. The full desktop app has had little testing.
 - No learned ranker. There is not enough click data to train one.
 - No live comparison of two rankers. Interleaving is the right method at low traffic.
 - Tables and figures are read as text only.

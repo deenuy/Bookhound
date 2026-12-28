@@ -12,7 +12,9 @@
     "runtime": "bash scripts/build-runtime.sh",
     "start": "electron .",
     "pack": "electron-builder --mac dir -c.mac.identity=-",
-    "dist": "electron-builder --mac"
+    "dist": "electron-builder --mac",
+    "light": "bash scripts/build-light.sh",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "devDependencies": {
     "electron": "45.8.2",
