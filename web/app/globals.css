@@ -120,6 +120,8 @@ mark { background: var(--bh-highlight-user); color: inherit; padding: 0 2px; bor
 .composer .segmented { flex: none; border: 0; background: var(--bh-bg-response); } .round { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; } .round .icon { width: 21px; height: 21px; }
 .composer input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 8px 12px; font-size: 17px; }
 .home { max-width: 1160px; margin: 0 auto; }
+/* The rows on the home page stand under the search box. A row that is too long for the page starts at the left and scrolls. */
+.home .shelf { text-align: center; } .home .slide { text-align: left; } .home .slide > :first-child { justify-content: safe center; }
 .hero { max-width: 780px; margin: 7vh auto 48px; text-align: center; } .hero .logo { display: block; margin: 0 auto 16px; } .hero h1 { font-size: 38px; font-weight: 450; margin-bottom: 28px; }
 /* Shelves. Every cover has the same height, and a narrow book takes less room, as on a real shelf. Nothing is cut off, unless a page is wider than it is high. */
 .cover { display: block; width: 100%; height: auto; border-radius: 4px; background: var(--bh-bg-response); box-shadow: var(--bh-cover-shadow); }
