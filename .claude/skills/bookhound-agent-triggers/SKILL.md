@@ -16,6 +16,8 @@ The comparison follows Sean's AI Stories, "You Can Learn Super Agent vs Personal
 | Personal agent, always on | A message or a clock | Briefings, reminders, errands for one person | A morning report |
 | Event agent, always on ("super agent") | Something that happens | A queue of small, similar jobs with a clear end | A router that gives each new issue to one worker |
 
+For what an agent needs around its model, and for a review of one, use `bookhound-agent-harness`.
+
 ## Do you need an agent at all?
 
 Stop at the first yes.
