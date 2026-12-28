@@ -16,6 +16,7 @@ The section above is loaded in every session. It holds the scope, the map of the
 - A hook checks every command and edit. When it stops you, read the reason and choose another way. Do not reword the command to get past it. When it asks, the owner is deciding, so wait.
 - Use the `bookhound-change-cycle` skill for branches, commits, pull requests, versions and releases.
 - Use the `bookhound-agent-memory` skill before adding anything an agent should remember, and `bookhound-agent-triggers` before anything runs an agent by itself. Use `bookhound-agent-harness` to review or design an agent.
+- Use the `bookhound-observability` skill to read a run, and when a new AI step is added.
 - Use the `bookhound-evals` skill when an answer, a search result or a book looks wrong, and before and after a change to a prompt, a model, search or ingestion.
 
 ### Before editing

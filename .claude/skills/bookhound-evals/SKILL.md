@@ -7,6 +7,8 @@ description: How to find out what is wrong with Bookhound's AI and whether a cha
 
 Start from what went wrong, not from what could be measured. Most faults need a repair and no eval.
 
+To read a run, find a slow step or decide on a release, use `bookhound-observability`.
+
 The method follows Hamel Husain in "How to Build Evals That Actually Improve Your AI Agents", What's AI by Louis-François Bouchard, <https://www.youtube.com/watch?v=JXJptjmoWHE>.
 
 The details are in the guides. Read the one you need: `docs/EVALS-GUIDE.md` (why), `docs/AI-EVAL-RUNBOOK.md` (every step and command), `docs/TRACING-GUIDE.md` (Langfuse). Run commands in `ai/`, on the computer that holds the library.
