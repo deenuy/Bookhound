@@ -123,6 +123,34 @@ Each line has a state word and an icon: `ok` (✓), `warn` (!), `down` (✗), `o
 
 The logs are in `~/Library/Logs/bookhound/`, one file for each service. The status shows the last lines with any credential masked, and it leaves out lines that may hold a secret. Read the full file when you need more.
 
+## One database for the library, one for experiments
+
+Bookhound uses the database that `DATABASE_URL` names, and a new installation calls it `bookhound`. On a computer that runs day and night, two databases are safer: `bookhound_prd` for the library, and `bookhound_dev` for anything that is tried out. A database administrator makes the second one, because the `bookhound` role can not create databases:
+
+```sql
+CREATE DATABASE bookhound_dev OWNER bookhound;
+\connect bookhound_dev
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+The tables are made by Bookhound at its first start, from `db/schema.sql`, so both have the same schema. To try something, give the command another database and another folder for its files. `.env` stays as it is:
+
+```bash
+DATABASE_URL=postgresql://bookhound:your-password@127.0.0.1:5432/bookhound_dev \
+DATA_DIR=$HOME/bookhound-dev/data LIBRARY_DIR=$HOME/bookhound-dev/books DUPLICATES_DIR= \
+LANGFUSE_TRACING_ENVIRONMENT=dev uv run bookhound process-documents
+```
+
+`LANGFUSE_TRACING_ENVIRONMENT` keeps the traces of experiments apart from real use.
+
+### Rename the library's database
+
+1. Stop everything that is connected: `make server-stop SERVICE=worker`, then the same for `web`, `mcp`, `api` and `ai`. Postgres keeps running.
+2. As the administrator, in the database `postgres`: `ALTER DATABASE bookhound RENAME TO bookhound_prd;`. It refuses while a program is connected, and changes nothing then.
+3. Change the name at the end of `DATABASE_URL` in `.env`, and run `make server-start`.
+
+Projects that use the MCP connector need no change. They know an address and a credential, and never the name of the database. Only a program with its own database login has to be told the new name.
+
 ## Other computers
 
 From a Mac that is not the server, set `BOOKHOUND_REMOTE` to the server's login and address, in your shell, not in a file of the repository. Then the same commands run on the server, over ssh, in the folder `bookhound` in its home folder:

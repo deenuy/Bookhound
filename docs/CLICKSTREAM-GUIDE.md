@@ -87,7 +87,7 @@ Clicks and reviews answer different questions. A click says that something looke
 Run these on the computer that holds the library. They only read. Use the database name from `DATABASE_URL`.
 
 ```bash
-psql bookhound
+psql bookhound        # or the name you use, such as bookhound_prd
 ```
 
 ```sql

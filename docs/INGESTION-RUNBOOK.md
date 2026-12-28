@@ -65,6 +65,10 @@ The **Add documents** page in the app shows the same progress, and can pause and
 
 **In Langfuse**, each book is a session named `document` and its number, with a trace for each stage. Filter on the score `book: complete` with value 0 to see the books that need a look. The scores `book: words kept`, `book: layout kept` and the others say why.
 
+## Try something without touching the library
+
+Use a second database and copies of a few books, never the library itself. The [operations guide](OPERATIONS-GUIDE.md) has the commands. Then `uv run bookhound eval ingestion` against that database says whether the books arrived whole.
+
 ## Let a local model run it
 
 **The safe way, with nothing to install.** `make progress ASK="..."` gives the report to the chat model in `.env`, for example Qwen in Ollama. The model explains. You run the command.

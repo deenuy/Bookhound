@@ -9,6 +9,7 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 ### Added
 
 - **How far is my library?** `make progress` says how many books are ready, what is being read, what failed and about how long the rest takes. `make progress ASK="when will it finish?"` asks your local model. See `docs/INGESTION-RUNBOOK.md`.
+- **A database for experiments.** `docs/OPERATIONS-GUIDE.md` shows how to keep `bookhound_dev` next to the library, and how to rename the library's database. `make server` now uses the name in `.env` and no longer assumes `bookhound`.
 - **Every book is checked when it is done.** Its words, its code and tables and its vectors are counted against its pages. The results are scores in Langfuse, and `bookhound eval ingestion` checks the whole library.
 - **A Services page.** It shows what runs and whether each part answers, with a version and, for the owner, the counts of Critical, High, Medium, Low and unrated advisories. The owner can restart a part on the Mac mini and scan now. Non-owners see names and status only. See `docs/SERVICES-GUIDE.md`.
 - **A Node version of its own.** `.nvmrc` names it, and the background services use nvm's copy when there is one.
