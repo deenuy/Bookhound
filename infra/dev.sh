@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 STATE="$ROOT/.dev"; LOGS="$STATE/logs"
-PATH="$PATH:/Applications/Ollama.app/Contents/Resources"
+PATH="$PATH:$HOME/.local/bin:/Applications/Ollama.app/Contents/Resources" # uv installs itself in .local/bin
 NAMES=(); PIDS=()
 
 die() { echo "$*" >&2; exit 1; }
@@ -37,18 +37,54 @@ doctor() {
   has uv || bad="$bad\n  uv"
   { has npm && node_ok; } || bad="$bad\n  Node 22.18 or later"
   find_psql >/dev/null || bad="$bad\n  Postgres (or set PG_BIN to its bin folder)"
-  [ -z "$bad" ] || die "$(printf "Missing:$bad\nOn a Mac, run: make tools")"
+  [ -z "$bad" ] || die "$(printf "Missing:$bad\nRun: make tools")"
 }
 
+agree() { # what is about to happen. YES=1 answers for scripts
+  printf '%s\n' "$*"
+  [ "${YES:-}" != 1 ] || return 0
+  [ -t 0 ] || die "Nothing was installed. Run it in a terminal, or with YES=1 to agree beforehand."
+  local answer; read -r -p "Go on? [y/N] " answer
+  case "$answer" in y|Y|yes) ;; *) die "Nothing was installed." ;; esac
+}
+
+tools_apt() { # Debian and Ubuntu, also inside Windows (WSL). Each source is the one its own project names
+  has apt-get || die "Only Debian and Ubuntu are set up automatically. On this system, install what README.md lists under Prerequisites, then run make db install."
+  [ "$(id -u)" != 0 ] || die "Run this as your own user. It asks for sudo where that is needed."
+  local base=() more=() c
+  for c in curl git make lsof ps:procps tesseract:tesseract-ocr zstd; do has "${c%%:*}" || base+=("${c##*:}"); done
+  node_ok || more+=("Node 24 (deb.nodesource.com)")
+  find_psql >/dev/null || more+=("PostgreSQL 17 with pgvector (apt.postgresql.org)")
+  has uv || more+=("uv (astral.sh)")
+  [ "${OLLAMA:-1}" = 0 ] || has ollama || more+=("Ollama (ollama.com)")
+  [ $((${#base[@]} + ${#more[@]})) -gt 0 ] || { echo "Everything is installed."; return; }
+  agree "This installs, with sudo:$(printf '\n  %s' ${base[@]+"${base[@]}"} ${more[@]+"${more[@]}"})"
+  sudo apt-get update -q
+  sudo apt-get install -y -q ca-certificates gnupg ${base[@]+"${base[@]}"}
+  if ! node_ok; then curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -; sudo apt-get install -y -q nodejs; fi
+  if ! find_psql >/dev/null; then
+    sudo apt-get install -y -q postgresql-common
+    sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+    sudo apt-get install -y -q postgresql-17 postgresql-17-pgvector
+    server_answers || sudo service postgresql start # the one that was installed a moment ago, so nobody else uses it
+  fi
+  has uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+  [ "${OLLAMA:-1}" = 0 ] || has ollama || curl -fsSL https://ollama.com/install.sh | sh
+  hash -r; doctor
+}
+
+server_answers() { (exec 3<>"/dev/tcp/127.0.0.1/${1:-5432}") 2>/dev/null; }
+
 tools() {
+  [ "$(uname -s)" != Linux ] || { tools_apt; return; }
   has brew || die "Install Homebrew first: https://brew.sh"
   local need=()
   has uv || need+=(uv)
   node_ok || need+=(node)
   find_psql >/dev/null || need+=(postgresql@17 pgvector) # an install that is already there is used as it is
-  has ollama || need+=(ollama)
+  [ "${OLLAMA:-1}" = 0 ] || has ollama || need+=(ollama)
   [ ${#need[@]} -gt 0 ] || { echo "Everything is installed."; return; }
-  echo "Installing ${need[*]}"; brew install "${need[@]}"
+  agree "This installs with Homebrew: ${need[*]}"; brew install "${need[@]}"
   hash -r; doctor
 }
 
@@ -81,7 +117,7 @@ parse_url() { # postgresql://user:password@host:port/name
 connect() {
   PSQL="$(find_psql)" || die "Postgres is missing. Run: make tools"
   DB_URL="$(setting DATABASE_URL postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound)"; parse_url
-  (exec 3<>"/dev/tcp/$DB_HOST/$DB_PORT") 2>/dev/null || die "No Postgres answers at $DB_HOST:$DB_PORT (DATABASE_URL in .env). If yours comes from Homebrew, start it with brew services start postgresql@17 (brew services list shows the name), then run this again."
+  (exec 3<>"/dev/tcp/$DB_HOST/$DB_PORT") 2>/dev/null || die "No Postgres answers at $DB_HOST:$DB_PORT (DATABASE_URL in .env). Start it, then run this again. With Homebrew: brew services start postgresql@17 (brew services list shows the name). On Ubuntu: sudo service postgresql start"
 }
 
 db_up() {
@@ -89,13 +125,16 @@ db_up() {
   [ "$("$PSQL" -Xw "$DB_URL" -tAc "SELECT 1 FROM pg_extension WHERE extname = 'vector'" 2>/dev/null)" = 1 ] || die "The database $DB_NAME is not set up on this server yet. Run: make db"
 }
 
-db() { # the only step that needs a Postgres superuser. On a Homebrew server that is your Mac account, otherwise set PG_ADMIN
+db() { # the only step that needs a Postgres superuser. With Homebrew that is your Mac account, on Linux the postgres user, otherwise set PG_ADMIN
   connect
   local admin=("$PSQL" -X -q -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "${PG_ADMIN:-$(id -un)}")
+  if [ "$(uname -s)" = Linux ] && [ -z "${PG_ADMIN:-}" ]; then
+    case "$DB_HOST" in 127.0.0.1|localhost) admin=(sudo --preserve-env=NEW_ROLE,NEW_PASSWORD,PGOPTIONS -u postgres "$PSQL" -X -q -v ON_ERROR_STOP=1 -p "$DB_PORT") ;; esac
+  fi
   local name version
   [ "$("${admin[@]}" -d postgres -tAc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")" = t ] || die "${PG_ADMIN:-$(id -un)} is not a superuser on this server. Name one: make db PG_ADMIN=postgres"
   version="$("${admin[@]}" -d postgres -tAc "SELECT default_version FROM pg_available_extensions WHERE name = 'vector'")"
-  case "$version" in "") die "This server does not offer pgvector. With Homebrew: brew install pgvector" ;; 0.[0-6]|0.[0-6].*) die "This server offers pgvector $version. Bookhound needs 0.7 or later." ;; esac
+  case "$version" in "") die "This server does not offer pgvector. With Homebrew: brew install pgvector. On Ubuntu: sudo apt install postgresql-17-pgvector, with the version of your server" ;; 0.[0-6]|0.[0-6].*) die "This server offers pgvector $version. Bookhound needs 0.7 or later." ;; esac
   if [ "$("${admin[@]}" -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DB_USER'")" != 1 ]; then
     NEW_ROLE="$DB_USER" NEW_PASSWORD="$DB_PASSWORD" "${admin[@]}" -d postgres <<'SQL'
 \set r `printenv NEW_ROLE`

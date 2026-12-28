@@ -1,5 +1,6 @@
 // The version is written in seven files. `node infra/release.mjs 0.4.0` sets them all, and `check` fails when they or the documents disagree.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, ".."), V = String.raw`(\d+\.\d+\.\d+)`;
@@ -16,6 +17,10 @@ const PLACES = [
 const HEADING = new RegExp(`^## What's New in Bookhound ${V} - \\d{4}-\\d{2}-\\d{2}$`, "m");
 const SKIP = new Set(["node_modules", ".venv", ".git", ".next", ".dev", ".cache", "runtime", "dist", "pdfjs", "library-sample", "__pycache__", ".pytest_cache", ".idea", ".jbeval"]);
 const TEXT = /\.(md|py|ts|tsx|js|cjs|mjs|css|html|sh|yml|sql|toml)$|^(Makefile|NOTICE|\.env\.example|\.gitignore)$/;
+
+// Books, logs, databases and secrets. Nothing of a reader's library may be in the repository, not even by accident.
+const PRIVATE = /\.(pdf|epub|mobi|azw3?|djvu|eml|log|dump|sqlite|db|pem|key|p12)$|(^|\/)\.env($|\.(?!example$))/i, LARGEST = 2_000_000;
+const tracked = () => { try { return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean); } catch { return []; } };
 
 function* files(dir = "") {
   for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
@@ -35,13 +40,17 @@ function check() {
   const latest = HEADING.exec(read("CHANGELOG.md"))?.[1];
   if (latest !== version) wrong.push(`CHANGELOG.md: the newest entry is ${latest ?? "missing"}, but the version is ${version}`);
   if (read("CHANGELOG.md").includes("**What a reader notices.**")) wrong.push("CHANGELOG.md: the newest entry is not written yet");
+  for (const file of tracked()) {
+    if (PRIVATE.test(file)) wrong.push(`${file}: a book, a log, a database or a secret does not belong in the repository`);
+    else if (existsSync(join(root, file)) && statSync(join(root, file)).size > LARGEST) wrong.push(`${file}: larger than 2 MB`);
+  }
   for (const file of files()) {
     read(file).split("\n").forEach((line, i) => { if (/[\u2013\u2014]/.test(line)) wrong.push(`${file}:${i + 1}: em or en dash`); });
     if (file.endsWith(".md")) for (const [, link] of read(file).replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)#\s]+)[^)]*\)/g))
       if (!/^[a-z]+:/.test(link) && !existsSync(join(root, dirname(file), decodeURI(link)))) wrong.push(`${file}: the link to ${link} leads nowhere`);
   }
   if (wrong.length) { console.error(wrong.join("\n")); process.exit(1); }
-  console.log(`Standards: version ${version} everywhere, links resolve, no em dashes`);
+  console.log(`Standards: version ${version} everywhere, links resolve, no em dashes, no books or logs`);
 }
 
 function set(next) {

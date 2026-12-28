@@ -11,13 +11,13 @@ Open an issue first. `docs/DECISIONS.md` records what was chosen and what would 
 ## Set up
 
 ```bash
-make setup    # on a Mac: tools, .env, database and packages
+./setup.sh    # tools, .env, database and packages. On Windows: setup.ps1
 make demo     # a sample library with no models
 make check    # tests, build and type checks
 make audit    # known vulnerabilities in the packages
 ```
 
-"By hand, or on Linux" in the README has the same steps by hand.
+"By hand" in the README has the same steps by hand.
 
 ## What a change needs
 

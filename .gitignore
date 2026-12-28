@@ -14,3 +14,19 @@ web/public/pdfjs
 .idea
 .jbeval
 /data/
+
+# A library, its logs and its secrets never belong here. infra/release.mjs and the pre-push hook check it too.
+.env.*
+!.env.example
+*.pdf
+*.epub
+*.mobi
+*.azw
+*.azw3
+*.djvu
+*.eml
+*.log
+*.dump
+*.sqlite
+*.pem
+*.key

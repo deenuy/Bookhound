@@ -4,6 +4,20 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.5.2 - 2026-12-28
+
+The first release on GitHub, with a starter setup for macOS, Linux and Windows.
+
+### New Features
+
+- Added a starter setup for macOS, Linux and Windows that shows what is missing, asks before it installs, and opens a sample library, making the first look possible without any preparation.
+- Added a list of everything Bookhound needs, with versions, memory and disk, so you know before you begin whether your computer is enough.
+- Added a guard that stops books, logs, databases and secrets from entering the repository, preventing a private library from being published by accident.
+
+### UX Improvements
+
+- Added the version that is running beside the name. It follows a new release within a minute, also on a page that was open all along, and one press loads the new pages.
+
 ## What's New in Bookhound 0.5.1 - 2026-12-28
 
 ### UX Improvements
