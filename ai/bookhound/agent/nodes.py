@@ -96,7 +96,7 @@ def write(s: State) -> State:
         return {"answer": offline.write(s["question"], [e["text"] for e in s["evidence"]]) or NOT_FOUND}
     prompt = f"Question: {s['question']}\n\nPassages:\n{_passages(s['evidence'])}"
     if critique:
-        prompt += f"\n\nYour draft:\n{s['answer']}\n\nThese statements are not supported by their citations. Fix or remove them:\n" + "\n".join(f"- {c['text']} ({c['reason']})" for c in critique)
+        prompt += f"\n\nYour draft:\n{s['answer']}\n\nThese statements in it are not supported by their citations. Write the whole answer again with each of them put right or left out. Do not repeat this list:\n" + "\n".join(f"- {c['text']} ({c['reason']})" for c in critique)
     emit({"type": "reset"})
     text = ""
     for t in models.stream_text("write", prompts.get("write"), prompt):

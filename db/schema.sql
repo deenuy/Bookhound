@@ -505,3 +505,19 @@ END $$;
 CREATE OR REPLACE TRIGGER documents_ready_mark BEFORE INSERT OR UPDATE OF stage ON documents
   FOR EACH ROW WHEN (NEW.stage = 'ready') EXECUTE FUNCTION documents_mark_ready();
 UPDATE documents SET announced = true WHERE stage = 'ready' AND announced IS NULL;
+
+-- A reader's profile. user_id is the key of everything a reader makes: questions, searches, clicks, notes and notices. It is
+-- the login that Tailscale sends, an e-mail address, and it never changes, so another way to sign in must lead to the same user_id.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS location text NOT NULL DEFAULT '';   -- as the reader wrote it. It is never looked up
+
+-- Who a reader is at another sign-in service. Nothing writes here yet: Sign in with Google will. The service's own id for a
+-- person is the key, because an e-mail address there can change. Many identities may lead to one account.
+CREATE TABLE IF NOT EXISTS identities (
+  provider    text NOT NULL,                      -- 'google'
+  subject     text NOT NULL,                      -- the id that the service promises never to give to anyone else
+  user_id     text NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  email       text NOT NULL DEFAULT '',           -- as the service last gave it, to show. Never used to find an account again
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS identities_user ON identities (user_id);

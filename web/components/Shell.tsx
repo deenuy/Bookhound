@@ -12,7 +12,7 @@ import { Icon, Logo, type IconName } from "./Icon";
 import { NotebookDialog } from "./Notebooks";
 import { Problem, useApi } from "./ui";
 
-export type Me = { user: string; owner: boolean; name: string; photo: boolean; password: boolean; signed_in: boolean };
+export type Me = { user: string; owner: boolean; name: string; location: string; photo: boolean; password: boolean; signed_in: boolean };
 const Account = createContext<{ me: Me; reload: () => void; stamp: number }>(null!);
 export const useMe = () => useContext(Account);
 
@@ -137,9 +137,12 @@ export function RecentItem({ r, on, detail }: { r: Recent; on?: boolean; detail?
   );
 }
 
+/** The first letters of the first and the last name. An e-mail address gives one letter. */
+const initials = (name: string) => { const w = name.trim().split(/\s+/); return (w.length > 1 ? [w[0], w[w.length - 1]] : w).map((x) => [...x][0] ?? "").join("").toUpperCase(); };
+
 export function Avatar({ size = 36 }: { size?: number }) {
   const { me, stamp } = useMe();
-  return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.44 }}>{me.photo ? <img src={`/api/account/photo?${stamp}`} alt="" /> : me.name.trim().charAt(0).toUpperCase()}</span>;
+  return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }}>{me.photo ? <img src={`/api/account/photo?${stamp}`} alt="" /> : initials(me.name)}</span>;
 }
 
 export function Appearance() {
@@ -162,9 +165,9 @@ function AccountMenu() {
   return (
     <div className="account" ref={box}>
       {open && <div className="menu">
-        <div className="who"><Avatar size={56} /><p><b>{me.name}</b></p>{me.user !== "local" && <p className="quiet">{me.user}</p>}</div>
+        <div className="who"><Avatar size={56} /><p><b>{me.name}</b></p>{me.user !== "local" && <p className="quiet">{me.user}</p>}{me.location && <p className="quiet">{me.location}</p>}</div>
         <Appearance />
-        <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Account settings</span></Link>
+        <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Profile and account</span></Link>
         <Link href="/account/notifications" className="item" onClick={() => setOpen(false)}><Icon name="bell" /><span>Notification settings</span></Link>
         {me.password && <button className="item" onClick={() => api("/signout", { method: "POST", body: {} }).then(reload)}><Icon name="out" /><span>Sign out</span></button>}
       </div>}

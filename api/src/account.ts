@@ -4,7 +4,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { aiJson } from "./ai.ts";
-import { rows } from "./db.ts";
+import { rows, VISIBLE } from "./db.ts";
 
 const COOKIE = "bh_session", DAYS = 30, TRIES = 5, PAUSE = 30_000;
 // The only things that answer before sign-in: what the sign-in page itself needs.
@@ -21,10 +21,10 @@ const matches = async (password: string, stored: string) => {
 
 const state = async (req: FastifyRequest) => {
   const token = cookie(req);
-  const [a] = await rows(`SELECT name, photo IS NOT NULL AS photo, password,
+  const [a] = await rows(`SELECT name, location, photo IS NOT NULL AS photo, password,
       EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = a.user_id AND s.token = $2 AND s.created_at > now() - make_interval(days => ${DAYS})) AS session
     FROM accounts a WHERE user_id = $1`, [req.user, token ? digest(token) : ""]);
-  return a as { name: string; photo: boolean; password: string | null; session: boolean } | undefined;
+  return a as { name: string; location: string; photo: boolean; password: string | null; session: boolean } | undefined;
 };
 
 export async function signedIn(req: FastifyRequest): Promise<boolean> {
@@ -58,7 +58,18 @@ export async function account(app: FastifyInstance) {
 
   app.get("/me", async (req) => {
     const a = await state(req);
-    return { user: req.user, owner: req.owner, name: a?.name || req.fullName || req.user, photo: !!a?.photo, password: !!a?.password, signed_in: !a?.password || a.session };
+    return { user: req.user, owner: req.owner, name: a?.name || req.fullName || req.user, location: a?.location ?? "", photo: !!a?.photo, password: !!a?.password, signed_in: !a?.password || a.session };
+  });
+
+  // The profile page. The counts are the reader's own, so they show whose history this is.
+  app.get("/account", async (req) => {
+    const [p] = await rows(`SELECT
+        (SELECT count(*)::int FROM agent_runs WHERE user_id = $1) AS questions,
+        (SELECT count(*)::int FROM searches WHERE user_id = $1) AS searches,
+        (SELECT count(DISTINCT e.document_id)::int FROM events e JOIN documents d ON d.id = e.document_id WHERE e.user_id = $1 AND e.kind = 'read' AND ${VISIBLE}) AS books,
+        least((SELECT min(created_at) FROM accounts WHERE user_id = $1), (SELECT min(created_at) FROM agent_runs WHERE user_id = $1),
+              (SELECT min(created_at) FROM searches WHERE user_id = $1), (SELECT min(created_at) FROM events WHERE user_id = $1)) AS since`, [req.user]);
+    return p;
   });
 
   // For the desktop app and the page's connection line: is everything running, and where is the library kept?
@@ -83,10 +94,13 @@ export async function account(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.patch<{ Body: { name?: string } }>("/account", async (req, reply) => {
-    const name = String(req.body?.name ?? "").trim().slice(0, 80);
-    if (!name) return reply.code(400).send({ error: "Enter a name." });
-    await rows(`INSERT INTO accounts (user_id, name) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET name = $2`, [req.user, name]);
+  // A field that is left out keeps its value. An empty location removes it.
+  app.patch<{ Body: { name?: string; location?: string } }>("/account", async (req, reply) => {
+    const line = (v: unknown) => (v == null ? null : String(v).replace(/\s+/g, " ").trim().slice(0, 80));
+    const name = line(req.body?.name), location = line(req.body?.location);
+    if (name === "") return reply.code(400).send({ error: "Enter a name." });
+    await rows(`INSERT INTO accounts (user_id, name, location) VALUES ($1, coalesce($2, ''), coalesce($3, ''))
+      ON CONFLICT (user_id) DO UPDATE SET name = coalesce($2, accounts.name), location = coalesce($3, accounts.location)`, [req.user, name, location]);
     return { ok: true };
   });
 

@@ -9,6 +9,7 @@ Older features are described in their own guides and are added here when they ch
 - [Export a conversation](#export-a-conversation)
 - [Feedback on answers](#feedback-on-answers)
 - [Books that are ready](#books-that-are-ready)
+- [Your profile](#your-profile)
 
 ## Recently opened
 
@@ -194,3 +195,49 @@ A folder fills, and the library is read for hours. The reader wants to know when
 ### How to tell that it works
 
 The automated tests are in `api/test/notify.test.ts` and `ai/tests/test_notify.py`. By hand: add three files at once and watch one entry count up. Add a single file later, and it has its own entry.
+
+## Your profile
+
+**State:** built, not yet released. Sign in with Google is the next step and is not built.
+
+### The need
+
+Everything a reader does belongs to that reader: questions, searches, books opened, notes and notifications. The reader wants to see that it does, under their own name, and wants to find it all again when the way to sign in changes.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| P1 | The profile page shows the picture, name, login, location and role of the reader |
+| P2 | Without a picture, the first letters of the first and last name are shown |
+| P3 | The reader can change the name, the location and the picture. The location is what the reader types. It is never detected or looked up |
+| P4 | The page counts the reader's own questions, searches and books read, and leads to them |
+| P5 | Until the reader enters a name, the name from Tailscale or the computer is used |
+| P6 | One key, the login, joins a reader to everything they made. It never changes |
+
+### Sign in with Google, when it is built
+
+| Number | Requirement |
+|---|---|
+| P7 | The first sign-in with a verified address that is also the login of a reader leads to that reader, with the whole history. Nothing is copied or moved |
+| P8 | After that, the reader is found by the id that Google gives a person, not by the address, because an address can change |
+| P9 | Only people the owner has allowed get in, whatever Google says |
+| P10 | A picture or name that the reader chose here is not replaced by the one from Google |
+
+### Data
+
+| Table | Holds |
+|---|---|
+| `accounts` | One row for each reader: name, location, picture, an optional password |
+| `identities` | Who that reader is at another sign-in service. Empty until Sign in with Google exists |
+
+The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` and `/api/account/photo`.
+
+### Privacy
+
+- The profile stays in your database and is shown to nobody else.
+- Sign in with Google will tell Google when a reader signs in. That is why a local password was chosen first (decision 19), and it stays possible to run without Google.
+
+### How to tell that it works
+
+The automated tests are in `api/test/account.test.ts`. By hand: change your name and location, and see them in the menu at the lower left.

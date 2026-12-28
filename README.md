@@ -298,7 +298,7 @@ Back up with `pg_dump bookhound`. Notes and highlights exist only in the databas
 
 ## Account and sign-in
 
-Bookhound knows who you are from your Mac account, or from Tailscale when it runs as a server. On the Account page you can change your name and picture, choose light or dark, and set a password. With a password, every new device has to sign in, and signs out after 30 days. The password keeps other people who use the device out. It does not encrypt the files or the database.
+Bookhound knows who you are from your Mac account, or from Tailscale when it runs as a server. On the Account page you can change your name, location and picture, choose light or dark, and set a password. With a password, every new device has to sign in, and signs out after 30 days. The password keeps other people who use the device out. It does not encrypt the files or the database.
 
 If you forget it, quit the app and run this on the same computer. It removes the password and changes nothing else.
 
