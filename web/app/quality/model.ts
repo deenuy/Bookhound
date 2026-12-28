@@ -1,0 +1,240 @@
+// What the Quality figures mean, in plain words. Nothing here fetches or draws: it names each figure, says how sure it is,
+// and decides which problems are worth a line. The numbers come from /quality, which computes them.
+
+export type Suite = {
+  suite: string;
+  created_at: string;
+  config: Record<string, any>;
+  metrics: Record<string, any>;
+  /** Retrieval: the questions the hybrid search missed. Answers: the questions that failed, with the step that broke first. */
+  failures: { question: string; cause: string | null }[];
+};
+
+export type Quality = {
+  search: { searches: number; zero: number; clicks: number; zero_rate: number | null; click_rate: number | null; click_mrr: number | null; p50: number | null; p95: number | null };
+  queries: { query: string; n: number; clicks: number; results: number; last: string }[];
+  missed: { query: string; n: number; results: number }[];
+  evals: Suite[];
+  stages: { stage: string; n: number }[];
+  decisions: { kind: string; n: number; accepted: number | null; agreement: number | null }[];
+  failed: { id: number; title: string; error: string | null; failed_stage: string | null; attempts: number; updated_at: string }[];
+  reports: { cause: string; reported: number; fixed: number }[];
+  examples: Record<string, { id: number; title: string }[]>;
+  checked_at: string | null;
+};
+
+export type Collection = { name: string; ai_enabled: boolean; members: number; documents: number };
+
+export const TABS = [["overview", "Overview"], ["search", "Search"], ["catalogue", "Catalogue"], ["evaluations", "Evaluations"], ["pipeline", "Pipeline"]] as const;
+export type Tab = (typeof TABS)[number][0];
+/** Anything that is not a known tab opens the overview, so an old or wrong link never shows an empty page. */
+export const tabOf = (value: string | null): Tab => (TABS.some(([key]) => key === value) ? (value as Tab) : "overview");
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+/** A share with the counts behind it, so 6% of 50 is never shown without the 3 and the 50. */
+export const share = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "none yet");
+export const of = (part: number, whole: number) => `${part.toLocaleString()} of ${whole.toLocaleString()}`;
+/** A share that the server has already computed, such as a rate of checked statements. */
+export const rate = (x: number | null | undefined) => (x == null ? "none yet" : `${Math.round(x * 100)}%`);
+export const millis = (ms: number | null | undefined) => (ms == null ? "none yet" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+export const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export const suite = (q: Quality, name: string) => q.evals.find((e) => e.suite === name);
+export const count = (q: Quality, stage: string) => q.stages.find((s) => s.stage === stage)?.n ?? 0;
+
+/** What each figure is. Shown in the note beside it, so the reader does not have to know the term. */
+export const DEFINE = {
+  searches: "Searches you made in the last 30 days.",
+  clickThrough: "Share of searches that were followed by a click on a result. A search with no click is not a failure by itself.",
+  zeroResults: "Share of searches that found nothing at all. A search with results and no click is counted in the other figure only.",
+  typical: "P50, the median: half of the searches were answered faster than this.",
+  slowest: "P95, the 95th percentile: 95 in 100 searches were answered faster than this.",
+  clickRank: "The average of 1 divided by the rank of the clicked result, counted as 0 for a search with no click. 1.00 means every search had its first result clicked. It shows where clicks land, not whether a result was right.",
+  rightFirst: "Share of questions whose right page is the first result.",
+  rightTop5: "Share of questions whose right page is in the top 5. Each question has one right page, so this is also recall at 5.",
+  rightTopK: (k: string) => `Share of questions whose right page is in the top ${k}. Each question has one right page, so this is also recall at ${k}.`,
+  mrr: "Mean reciprocal rank: for each question, 1 divided by the rank of the right page, or 0 when it was not found. Averaged over the questions.",
+  ndcg: "Normalised discounted cumulative gain. A right page at rank r scores 1 divided by log2(r + 1). With one right page per question, that is the whole score, averaged over the questions.",
+  cites: "Share of questions with an answer in the library whose answer cites the page that holds it.",
+  supported: "Share of the statements in answers that the checker judged backed by the passage they cite. The checker is an AI, so see its own numbers before trusting this.",
+  declines: "Share of questions the library can not answer that the agent declined to answer.",
+  faultShare: "Share of catalogue entries with this fault. An entry can have more than one fault, so these shares do not add up.",
+  passed: "Entries that the automated checks found no fault in. The checks only see some faults: a wrong title that looks right is not one of them.",
+  typeRight: "Share of documents whose kind (book, paper and so on) matched your own correction. Only documents you corrected by hand are counted.",
+  brier: "Brier score: the mean squared gap between the probability and what was true. Lower is better, and 0 is perfect.",
+  calibration: "Calibration error: how far the probabilities sit from the share that were right, across five bands. Lower is better.",
+  auroc: "AUROC: the chance that a supported claim gets a higher probability than an unsupported one. 0.5 is a coin toss, 1 is perfect.",
+  checkerReported: "The checker's own share of supported statements, before it is corrected for its errors.",
+  checkerCorrected: "The share corrected for how often the checker wrongly accepts or rejects, using your own labels, with a likely range.",
+} as const;
+
+/** The plain name of each key the evaluations store. An unknown key keeps its own name, so nothing is hidden. */
+export const METRIC_NAMES: Record<string, string> = {
+  "cites the right page": "Cites the right page",
+  "statements supported": "Statements supported",
+  "declines when it should": "Declines when it should",
+  p50_ms: "Typical time",
+  p95_ms: "Slowest 5%",
+  "accepts good claims, while improving": "Good claims it accepts, while improving",
+  "rejects bad claims, while improving": "Bad claims it rejects, while improving",
+  "accepts good claims, held out": "Good claims it accepts, held out",
+  "rejects bad claims, held out": "Bad claims it rejects, held out",
+  "labels to improve it": "Labels used to improve it",
+  "labels held out": "Labels held out for testing",
+  "claims in real answers": "Statements in real answers",
+  "supported, as reported": "Supported, as the checker reports",
+  "supported, corrected": "Supported, corrected for its errors",
+  "likely range": "Likely range",
+  labels: "Labels",
+  "accuracy at 0.5": "Right at a cut-off of 0.5",
+  brier: "Brier score",
+  "calibration error": "Calibration error",
+  auroc: "AUROC",
+  DECIDE_YES_AT: "Accepted without the LLM at or above",
+  DECIDE_NO_AT: "Rejected without the LLM at or below",
+  "decided without the LLM": "Decided without the LLM, held out",
+  "wrong among those": "Wrong among those decided",
+  "ms per decision": "Time per decision",
+  entries: "Catalogue entries",
+  "with a known fault": "With a fault the checks can see",
+  "without a known fault": "Passed the automated checks",
+  labelled: "Kinds corrected by you",
+  accuracy: "Kind right, by your corrections",
+  "rules alone": "Kind right from rules alone",
+};
+
+export const CAUSE_NAMES: Record<string, string> = {
+  "not in the library": "Not in the library",
+  "not processed": "Not processed yet",
+  "processing failed": "Processing failed",
+  "no text": "No text was found",
+  "different words, AI off": "Different words, and AI is off for it",
+  "different words": "Different words",
+  "buried by fusion": "Buried when the results were combined",
+  "not a candidate": "Not among the candidates",
+  "ranked too low": "Ranked below the first page",
+  shown: "Found on the first page now",
+};
+
+export const FAILED_AT: Record<string, string> = {
+  extraction: "The page was never read",
+  retrieval: "The right page was not found",
+  writing: "The right page was in view but not cited",
+  "unsupported statement": "A statement the source does not back",
+  "should have declined": "It answered a question the library can not answer",
+};
+
+export const DECISION_NAMES: Record<string, string> = { support: "Statement support", sufficient: "Enough evidence", doc_type: "Kind of document" };
+export const STAGE_NAMES: Record<string, string> = { added: "Added", identified: "Identified", extracted: "Extracted", ready: "Ready", failed: "Failed" };
+/** The step that was running when a document failed. Retry puts it back one stage, so it is named by the step, not the stage. */
+export const FAILED_STEP: Record<string, string> = { identify: "Identifying", extract: "Extracting text", embed: "Indexing by meaning" };
+
+/** Each fault the catalogue check can see. `metadata` marks the ones that the Overview lists as missing metadata. */
+export const FAULTS: Record<string, { name: string; what: string; metadata?: boolean }> = {
+  "no author": { name: "No author", what: "A book or paper with no author, when the file name does not give one.", metadata: true },
+  "no author, though the file name has one": { name: "No author, but the file name has one", what: "An author can be taken from the file name.", metadata: true },
+  "no summary": { name: "No summary", what: "The entry has no summary.", metadata: true },
+  "title is the whole cover": { name: "Title is the whole cover page", what: "The title is over 150 characters or reads like a cover. Only some wrong titles can be seen this way.", metadata: true },
+  "summary is not about the subject": { name: "Summary may not be about the subject", what: "The summary reads like boilerplate, or a list of people." },
+  "year in the future": { name: "Year in the future", what: "The year is more than a year ahead." },
+};
+
+export type Item = { key: string; count: number; title: string; detail: string; href: string; problem: boolean };
+
+const mostCommon = (values: (string | null | undefined)[]) => {
+  const tally = new Map<string, number>();
+  for (const v of values) if (v) tally.set(v, (tally.get(v) ?? 0) + 1);
+  return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0];
+};
+
+/** The faults of the last catalogue check, largest first. Their counts overlap, so they are never added up. */
+export function faults(q: Quality, entries: number) {
+  const found = suite(q, "identification")?.metrics.faults ?? {};
+  return Object.entries<number>(found)
+    .map(([key, n]) => ({ key, n, name: FAULTS[key]?.name ?? key, what: FAULTS[key]?.what ?? "", metadata: !!FAULTS[key]?.metadata, share: entries ? n / entries : 0 }))
+    .sort((a, b) => b.n - a.n);
+}
+
+/** Needs attention: the problems that exist now, each with the place to look at it. Nothing is listed when nothing is wrong. */
+export function attention(q: Quality): Item[] {
+  const items: Item[] = [];
+  const failed = count(q, "failed");
+  if (failed) {
+    const why = mostCommon(q.failed.map((f) => f.error));
+    items.push({ key: "failed", count: failed, title: `${plural(failed, "document")} failed`, detail: why ?? "Open the list to see why", href: "/quality?tab=pipeline", problem: true });
+  }
+  const waiting = count(q, "added") + count(q, "identified") + count(q, "extracted");
+  if (waiting) items.push({ key: "waiting", count: waiting, title: `${waiting.toLocaleString()} not ready yet`, detail: "Waiting to be processed, or in progress", href: "/ingestion", problem: false });
+  const entries = suite(q, "identification")?.metrics.entries ?? 0;
+  const meta = faults(q, entries).filter((f) => f.metadata);
+  if (meta.length) {
+    const top = meta[0];
+    const others = meta.slice(1).map((f) => `${f.name.toLowerCase()} (${f.n.toLocaleString()})`);
+    items.push({ key: "metadata", count: top.n, title: `${top.n.toLocaleString()} entries: ${top.name.toLowerCase()}`, detail: others.length ? `Also: ${others.join("; ")}. An entry can have more than one fault.` : "From the last catalogue check", href: "/quality?tab=catalogue", problem: false });
+  }
+  const summaries = faults(q, entries).find((f) => f.key === "summary is not about the subject");
+  if (summaries) items.push({ key: "summaries", count: summaries.n, title: `${summaries.n.toLocaleString()} summaries flagged`, detail: "Possible topic mismatch, from the last catalogue check", href: "/quality?tab=catalogue", problem: false });
+  const open = q.reports.reduce((a, r) => a + (r.reported - r.fixed), 0);
+  if (open > 0) items.push({ key: "reports", count: open, title: `${plural(open, "document")} people could not find`, detail: "Open reports, by cause", href: "/quality?tab=search#reports", problem: false });
+  const answers = suite(q, "answers");
+  const wrong = Object.values<number>(answers?.metrics["failure causes"] ?? {}).reduce((a, n) => a + n, 0);
+  if (wrong > 0) items.push({ key: "answers", count: wrong, title: `${plural(wrong, "answer")} went wrong`, detail: "In the last answer test, by the first step that failed", href: "/quality?tab=evaluations#answers", problem: false });
+  const missed = suite(q, "retrieval")?.failures.length ?? 0;
+  if (missed > 0) items.push({ key: "missed", count: missed, title: `${plural(missed, "question")} the search missed`, detail: "Hybrid search, in the last retrieval test", href: "/quality?tab=evaluations#retrieval", problem: false });
+  return items;
+}
+
+export type Readiness = { area: string; ran: string | null; size: string; status: string; detail?: string; ready: boolean | null };
+
+/** Whether each kind of evaluation has enough behind it to be read. The stored note is quoted as it is, so the target lives in one place. */
+export function readiness(q: Quality): Readiness[] {
+  const reviewed = (run: Suite | undefined) => {
+    if (!run) return { status: "Not run yet", ready: null };
+    if (run.config.unreviewed === true) return { status: "Includes questions nobody has reviewed", ready: false };
+    if (run.config.unreviewed === false) return { status: "Reviewed questions only", ready: true };
+    return { status: "Not recorded for this run", ready: false };
+  };
+  const retrieval = suite(q, "retrieval"), answers = suite(q, "answers"), checker = suite(q, "checker"), decisions = suite(q, "decisions");
+  const test = (area: string, run: Suite | undefined) => ({ area, ran: run ? when(run.created_at) : null, size: run ? plural(run.config.questions ?? 0, "question") : "", ...reviewed(run) });
+  const labelled = (area: string, run: Suite | undefined, held: number | undefined, note: string | undefined) => ({
+    area, ran: run ? when(run.created_at) : null, size: run ? `${(held ?? 0).toLocaleString()} labels held out` : "",
+    status: !run ? "Not run yet" : note ? "Too few labels yet" : "Enough labels for these rates", detail: note, ready: !run ? null : !note,
+  });
+  return [
+    test("Search, against questions", retrieval),
+    test("Answers, against questions", answers),
+    labelled("Answer checker", checker, checker?.metrics["labels held out"], checker?.metrics.note),
+    {
+      area: "Decision model", ran: decisions ? when(decisions.created_at) : null, size: decisions ? plural(decisions.metrics.labels ?? 0, "label") : "",
+      status: !decisions ? "Not run yet" : decisions.metrics.note ? "Too few labels yet" : "Enough labels for the thresholds", detail: decisions?.metrics.note, ready: !decisions ? null : !decisions.metrics.note,
+    },
+  ];
+}
+
+/** The state of a query in the table: the zero-result case is named apart from one that found results nobody clicked. */
+export const queryState = (r: { results: number; clicks: number }) => (r.results === 0 ? "No results" : r.clicks > 0 ? "Clicked" : "Results, no click");
+
+/** Retrieval rows, with the plain name of each method and each measure. Keys follow k, so a test at another k still reads. */
+export function retrievalColumns(run: Suite) {
+  const k = Object.keys(run.metrics.hybrid ?? {}).find((x) => x.startsWith("ndcg@"))?.split("@")[1] ?? "10";
+  return [
+    { key: "recall@1", name: "Right page first", note: DEFINE.rightFirst, latency: false },
+    { key: "recall@5", name: "Right page in top 5", note: DEFINE.rightTop5, latency: false },
+    { key: `recall@${k}`, name: `Right page in top ${k}`, note: DEFINE.rightTopK(k), latency: false },
+    { key: "mrr", name: "MRR", note: DEFINE.mrr, latency: false },
+    { key: `ndcg@${k}`, name: `nDCG@${k}`, note: DEFINE.ndcg, latency: false },
+    { key: "p50_ms", name: "Typical time", note: DEFINE.typical, latency: true },
+    { key: "p95_ms", name: "Slowest 5%", note: DEFINE.slowest, latency: true },
+  ];
+}
+
+export const METHODS: Record<string, string> = { keyword: "Keyword only", meaning: "Meaning only", hybrid: "Both, hybrid" };
+export const FAILED_AT_NAME = (cause: string) => FAILED_AT[cause] ?? cause;
+export const DEV = {
+  retrieval: "bookhound eval retrieval",
+  answers: "bookhound eval answers",
+  decisions: "bookhound eval decisions",
+  checker: "bookhound eval checker",
+  identification: "bookhound eval identification",
+  reports: "bookhound eval reports",
+} as const;
