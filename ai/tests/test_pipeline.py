@@ -41,6 +41,7 @@ def test_history_says_what_became_of_each_book(shelf):
     assert (by[shelf["ready"]]["passages"], by[shelf["ready"]]["vectors"], by[shelf["ready"]]["cover"]) == (2, 1, None)
     assert "no passage" not in by[shelf["silent"]]["faults"] and [b["id"] for b in pipeline.books("bob", "incomplete", "pipe")["books"]] == [shelf["silent"], shelf["gaps"]]  # ready with no text is a gap, checked or not
     assert by[shelf["ready"]]["missing"] == list(pipeline.METADATA)
+    assert (by[shelf["ready"]]["authors"], by[shelf["ready"]]["year"]) == ([], None) and "collection" not in by[shelf["ready"]]
     assert r["counts"] == {"all": 5, "working": 1, "waiting": 1, "ready": 3, "incomplete": 2, "failed": 0}
     assert [b["id"] for b in pipeline.books("bob", "waiting", "pipe")["books"]] == [shelf["waits"]]
     assert [b["id"] for b in pipeline.books("bob", q="100% ready")["books"]] == [shelf["ready"]] and not pipeline.books("bob", q="Pipe _ gaps")["books"]

@@ -62,8 +62,13 @@
 .page tbody tr:hover > * { background: var(--row-hover); }
 .page tr > :nth-child(2) { text-align: center; }
 .page tr > :nth-child(3) { text-align: right; }
-.book { display: flex; gap: var(--space-3); min-width: var(--book-width); white-space: normal; }
-.page .book a { display: -webkit-box; overflow: hidden; color: var(--label-primary); font: var(--type-strong); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.page tr > :first-child { width: 100%; } /* the names get what the other columns leave */
+.first { display: block; min-width: var(--book-width); }
+.book { display: flex; gap: var(--space-3); width: 0; min-width: 100%; } /* as wide as its column, and never the reason for it */
+.words { flex: 1; min-width: 0; }
+.title { display: flex; align-items: center; }
+.page .words small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page .book a { min-width: 0; overflow: hidden; color: var(--label-primary); font: var(--type-strong); text-overflow: ellipsis; white-space: nowrap; }
 .page .book a:focus-visible { outline-offset: 0; }
 .cover { flex: none; width: var(--cover-width); height: var(--cover-height); border-radius: var(--radius-xs); background: var(--bg-page); object-fit: cover; object-position: top; box-shadow: 0 0 0 var(--hair) var(--separator); }
 .name { color: var(--label-primary); font: var(--type-body); }
@@ -84,6 +89,7 @@
 @media (max-width: 1199.98px) { .stats { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 767.98px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
+  .first { min-width: 0; }
   .book { width: calc(var(--card-width) - var(--space-5)); min-width: 0; }
   .panel { scroll-padding-left: var(--card-width); } /* nor behind the fixed first column */
   .page tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-raised); }

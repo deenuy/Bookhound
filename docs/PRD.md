@@ -322,6 +322,7 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 | I7 | The history can be cut down to one state and searched by title |
 | I8 | A state is an icon with a shape and a colour of its own. Its note, which a mouse, a finger, the keyboard and a screen reader can all reach, gives the words and what is missing. A book that is ready without any text is never shown as plainly ready. A cover is Original, from the document itself, or Custom, drawn by Bookhound |
 | I9 | Each reader sees only the collections they may open |
+| I10 | A book shows its title on one line and its author, and nothing else. A small "i" gives the full title, every author and the year it was published |
 
 ### Data
 

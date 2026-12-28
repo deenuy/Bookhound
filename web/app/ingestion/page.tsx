@@ -6,11 +6,11 @@ import { useMe } from "@/components/Shell";
 import { Age, Tip } from "@/components/Tip";
 import { Problem, useApi } from "@/components/ui";
 import { type Graph, Workflow } from "@/components/Workflow";
-import { FAULTS, TYPE_NAMES } from "@/lib";
+import { FAULTS } from "@/lib";
 import css from "./page.module.css";
 
 type Book = {
-  id: number; title: string; doc_type: string; file_ext: string; collection: string; stage: string; failed_stage: string | null; error: string | null; pages: number; extractor: string | null; faults: string[];
+  id: number; title: string; authors: string[]; year: number | null; stage: string; failed_stage: string | null; error: string | null; pages: number; extractor: string | null; faults: string[];
   at: string; working: boolean; ai: boolean; book_vector: boolean; passages: number; vectors: number; missing: string[]; cover: "own" | "drawn" | null; catalogue_model: string | null; embed_model: string | null;
 };
 type Stats = { types: Record<string, number>; pages: number; passages: number; vectors: number;
@@ -87,6 +87,15 @@ function State({ b, step }: { b: Book; step?: string }) {
   return <Tip label={more ? `${word}: ${more}` : word} face={<StateIcon of={s} />}><b>{word}</b>{more && sentence(more)}</Tip>;
 }
 
+/** The title on one line and who wrote it. The full title, every author and the year are in the note, because long ones are cut off. */
+function Name({ b }: { b: Book }) {
+  const by = b.authors.join(", ") || (b.stage === "added" ? "Not identified yet" : "Author not known");
+  return <span className={css.words}>
+    <span className={css.title}><Link href={`/doc/${b.id}`}>{b.title}</Link><Tip label={`About ${b.title}`}><b>{b.title}</b><span className={css.line}>{by}</span><span className={css.line}>{b.year ? `Published ${b.year}` : "Year not known"}</span></Tip></span>
+    <small>{b.authors.length > 2 ? `${b.authors[0]} and ${b.authors.length - 1} others` : by}</small>
+  </span>;
+}
+
 function Cover({ b }: { b: Book }) {
   const [none, setNone] = useState(false);
   return none || !b.cover ? <span className={css.cover} /> : <img className={css.cover} src={`/api/covers/${b.id}`} alt="" loading="lazy" onError={() => setNone(true)} />;
@@ -126,12 +135,12 @@ export default function Page() {
           <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Find a title" aria-label="Find a title" />
         </div>
         <Problem text={error} />
-        {data && (data.books.length ? <div className={css.panel}><table><thead><tr><th>Book</th><th>State</th><th>Pages</th>
+        {data && (data.books.length ? <div className={css.panel}><table><thead><tr><th><span className={css.first}>Book</span></th><th>State</th><th>Pages</th>
             <Head name="Model">The model behind the catalogue entry, or else the one behind the vectors. +1 means that one more took part. Point at a name or press it to see them all.</Head><th>Vectors</th>
             <Head name="Entry">The catalogue entry. It can hold {data.metadata.join(", ")}. Not every document has them all: a paper has no publisher.</Head>
             <Head name="Cover">Original is the cover of the document itself, and Custom is one that Bookhound drew for it.</Head><th>Last step</th></tr></thead>
           <tbody>{data.books.map((b) => { const has = data.metadata.length - b.missing.length; return <tr key={b.id}>
-            <th><span className={css.book}><Cover b={b} /><span><Link href={`/doc/${b.id}`}>{b.title}</Link><small>{TYPE_NAMES[b.doc_type]}, {b.file_ext.slice(1).toUpperCase()}, {b.collection}</small></span></span></th>
+            <th><span className={css.book}><Cover b={b} /><Name b={b} /></span></th>
             <td><State b={b} step={step?.document === b.id ? STEPS[step.name] : undefined} /></td>
             <td>{b.pages.toLocaleString()}</td>
             <td><Model b={b} /></td>

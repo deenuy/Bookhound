@@ -45,7 +45,7 @@ def books(user: str, state: str = "", q: str = "", offset: int = 0) -> dict:
     """The books this reader may open, the ones in work first and then the last changed."""
     p = {"u": user, "q": "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", "offset": offset, "page": PAGE}
     where = f"{SEEN} AND d.title ILIKE %(q)s" + (f" AND {STATES[state]}" if state in STATES else "")
-    found = db.rows(f"""SELECT d.id, d.title, d.doc_type, d.file_ext, d.collection, d.stage, d.failed_stage, d.error, d.page_count AS pages, d.extractor, d.catalogue_model, d.embed_model, d.cover_kind AS cover, d.faults, d.updated_at AS at, d.ready_at,
+    found = db.rows(f"""SELECT d.id, d.title, d.authors, d.year, d.stage, d.failed_stage, d.error, d.page_count AS pages, d.extractor, d.catalogue_model, d.embed_model, d.cover_kind AS cover, d.faults, d.updated_at AS at, d.ready_at,
           coalesce({WORKING}, false) AS working, k.ai_enabled AS ai, d.front_embedding IS NOT NULL AS book_vector,
           (SELECT count(*) FROM chunks c WHERE c.document_id = d.id)::int AS passages,
           (SELECT count(*) FROM chunks c WHERE c.document_id = d.id AND c.embedding IS NOT NULL)::int AS vectors,
