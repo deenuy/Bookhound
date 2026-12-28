@@ -4,7 +4,10 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, screen, session, shell } from "electron";
 
 const here = import.meta.dirname, quiet = Boolean(process.env.BOOKHOUND_QUIET); // the tests: no window and no icon in the Dock
-if (quiet) app.setActivationPolicy?.("accessory");
+if (quiet) {
+  app.setActivationPolicy?.("accessory");
+  process.on("uncaughtException", (e) => { console.error(e); app.exit(1); }); // otherwise Electron opens a message and waits for a click
+}
 if (process.env.BOOKHOUND_HOME) app.setPath("userData", process.env.BOOKHOUND_HOME); // a separate library, used by the tests
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -22,7 +25,6 @@ else {
   app.on("second-instance", show);
   app.on("activate", show);
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); }); // on a Mac, files keep being added
-  app.on("will-quit", () => { if (offered && !restarting) askToInstall("quit"); });
   app.on("before-quit", (e) => {
     if (quitting || !services) return;
     e.preventDefault();
