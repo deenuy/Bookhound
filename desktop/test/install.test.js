@@ -34,7 +34,7 @@ beforeEach(() => {
   writeFileSync(join(root, "bin/osascript"), `#!/bin/bash\nkill "$(cat "${root}/pid")"`, { mode: 0o755 });
   writeFileSync(join(root, "bin/open"), `#!/bin/bash\necho "$*" >> "${root}/opened"`, { mode: 0o755 });
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 test("the first install keeps the address, and leaves one app", () => {
   make(made, 5);
