@@ -39,18 +39,29 @@ _dropped: set[str] = set()
 _lock = threading.Lock()
 
 # A file name can hold spaces, so a path runs to the end of its segment. Too much is removed, on purpose.
-_PATH = re.compile(r"(?:/Users|/Volumes|/private|/home|/tmp|/var|/opt|/mnt|/media)/[^\n'\"()[\]]*|~/[^\n'\"()[\]]*")
+_PATH = re.compile(r"(?:/Users|/Volumes|/private|/home|/tmp|/var|/opt|/mnt|/media|/srv|/usr|/etc|/Library|/Applications|/app|/code|/data|/projects)/[^\n'\"()[\]]*|~/[^\n'\"()[\]]*")
 _QUOTED = re.compile(r"'([^']*)'|\"([^\"]*)\"")
 _IDENT = re.compile(r"^[A-Za-z_][\w.]*$")
 _HOME = re.compile(r"/Users/[^/\s]+")
+# A whole URL goes, query string and all, because a search is in the query. Then mail, hosts, addresses and tokens.
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_HOST = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.(?:ts\.net|local|lan|internal)\b")
+_ADDRESS = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b")
+# A long run of letters and digits that has both, such as a key or a session token. A request id is too short to match.
+_TOKEN = re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b")
 
 
-def scrub(text: object, limit: int = 300) -> str:
-    """Removes what may be private from a message: paths, and quoted text unless it is a plain name such as 'NoneType'."""
+def scrub(text: object, limit: int = 300, strict: bool = False) -> str:
+    """Removes what may be private from a message: URLs, paths, quoted text unless it is a plain name such as 'NoneType',
+    mail addresses, host names, addresses and tokens. Strict keeps no quoted text at all, which plain log lines need."""
     def quoted(m: re.Match) -> str:
         inner = m.group(1) if m.group(1) is not None else m.group(2)
-        return m.group(0) if _IDENT.match(inner) and len(inner) < 60 else "'...'"
-    return _QUOTED.sub(quoted, _PATH.sub("[path]", str(text)))[:limit]
+        return m.group(0) if not strict and _IDENT.match(inner) and len(inner) < 60 else "'...'"
+    out = _URL.sub("[url]", str(text))
+    out = _QUOTED.sub(quoted, _PATH.sub("[path]", out))
+    out = _TOKEN.sub("[token]", _ADDRESS.sub("[address]", _HOST.sub("[host]", _EMAIL.sub("[email]", out))))
+    return out[:limit]
 
 
 def _clean(value: object) -> object:

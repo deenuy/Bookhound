@@ -1,0 +1,263 @@
+{
+  "_comment": "The index template for the log search. The shipper creates each daily index from `template`, and the api reads the field names from `mappings`. Only the fields listed here are stored or searched: `dynamic` is false, so nothing else can enter. Read docs/LOGGING-GUIDE.md before adding a field.",
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "2s",
+      "analysis": {
+        "filter": {
+          "split_words": {
+            "type": "word_delimiter",
+            "preserve_original": true,
+            "split_on_case_change": true,
+            "split_on_numerics": false,
+            "catenate_words": false,
+            "catenate_numbers": false,
+            "catenate_all": false
+          }
+        },
+        "analyzer": {
+          "log_text": {
+            "type": "custom",
+            "char_filter": [
+              "split_acronym",
+              "split_camel"
+            ],
+            "tokenizer": "standard",
+            "filter": [
+              "split_words",
+              "lowercase"
+            ]
+          }
+        },
+        "char_filter": {
+          "split_acronym": {
+            "type": "pattern_replace",
+            "pattern": "([A-Z]+)([A-Z][a-z])",
+            "replacement": "$1 $2"
+          },
+          "split_camel": {
+            "type": "pattern_replace",
+            "pattern": "([a-z0-9])([A-Z])",
+            "replacement": "$1 $2"
+          }
+        }
+      }
+    },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "id": {
+          "type": "keyword"
+        },
+        "ts": {
+          "type": "date"
+        },
+        "level": {
+          "type": "keyword"
+        },
+        "service": {
+          "type": "keyword"
+        },
+        "version": {
+          "type": "keyword"
+        },
+        "event": {
+          "type": "text",
+          "analyzer": "log_text",
+          "fields": {
+            "raw": {
+              "type": "keyword"
+            }
+          }
+        },
+        "detail": {
+          "type": "text",
+          "analyzer": "log_text"
+        },
+        "request_id": {
+          "type": "keyword"
+        },
+        "document_id": {
+          "type": "keyword"
+        },
+        "run_id": {
+          "type": "keyword"
+        },
+        "trace_id": {
+          "type": "keyword"
+        },
+        "stage": {
+          "type": "keyword"
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "code": {
+          "type": "keyword",
+          "fields": {
+            "text": {
+              "type": "text",
+              "analyzer": "log_text"
+            }
+          }
+        },
+        "route": {
+          "type": "keyword",
+          "fields": {
+            "text": {
+              "type": "text",
+              "analyzer": "log_text"
+            }
+          }
+        },
+        "method": {
+          "type": "keyword"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "ms": {
+          "type": "float"
+        },
+        "user": {
+          "type": "keyword"
+        },
+        "component": {
+          "type": "keyword"
+        },
+        "model": {
+          "type": "keyword"
+        },
+        "purpose": {
+          "type": "keyword"
+        },
+        "tool": {
+          "type": "keyword"
+        },
+        "outcome": {
+          "type": "keyword"
+        },
+        "reason": {
+          "type": "keyword"
+        },
+        "source": {
+          "type": "keyword"
+        },
+        "client": {
+          "type": "keyword"
+        },
+        "extractor": {
+          "type": "keyword"
+        },
+        "file_type": {
+          "type": "keyword"
+        },
+        "kind": {
+          "type": "keyword"
+        },
+        "job": {
+          "type": "keyword"
+        },
+        "signal": {
+          "type": "keyword"
+        },
+        "pid": {
+          "type": "long"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "pages": {
+          "type": "integer"
+        },
+        "chunks": {
+          "type": "integer"
+        },
+        "passages": {
+          "type": "integer"
+        },
+        "batch": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "long"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "page": {
+          "type": "integer"
+        },
+        "added": {
+          "type": "integer"
+        },
+        "unchanged": {
+          "type": "integer"
+        },
+        "unreadable": {
+          "type": "integer"
+        },
+        "set_aside": {
+          "type": "integer"
+        },
+        "steps": {
+          "type": "integer"
+        },
+        "seconds": {
+          "type": "float"
+        },
+        "delay": {
+          "type": "float"
+        },
+        "reminders": {
+          "type": "integer"
+        },
+        "notices": {
+          "type": "integer"
+        },
+        "skipped": {
+          "type": "keyword"
+        },
+        "queued": {
+          "type": "keyword"
+        },
+        "paused": {
+          "type": "keyword"
+        },
+        "err": {
+          "properties": {
+            "type": {
+              "type": "text",
+              "analyzer": "log_text",
+              "fields": {
+                "raw": {
+                  "type": "keyword"
+                }
+              }
+            },
+            "message": {
+              "type": "text",
+              "analyzer": "log_text"
+            },
+            "stack": {
+              "type": "text",
+              "analyzer": "log_text"
+            }
+          }
+        },
+        "text": {
+          "type": "text",
+          "analyzer": "log_text"
+        },
+        "approx": {
+          "type": "boolean"
+        },
+        "seq": {
+          "type": "long"
+        }
+      }
+    }
+  }
+}

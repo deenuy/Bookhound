@@ -6,7 +6,7 @@ How Bookhound writes its logs, what it never writes, how to follow one request o
 
 | Where | What | Format |
 | --- | --- | --- |
-| Mac mini, `~/Library/Logs/bookhound/` | `ai.log`, `worker.log`, `api.log`, `web.log`, `ollama.log` | JSON lines, except `web.log` and `ollama.log`, which keep their own tools' text |
+| Mac mini, `~/Library/Logs/bookhound/` | `ai.log`, `worker.log`, `api.log`, `mcp.log`, `web.log`, `ollama.log`, `stream.log`, `rotate-logs.log`, `ship-logs.log` | JSON lines for Bookhound's own code. The web app, Ollama, NATS and the tracebacks of any service keep their tools' text, which the log search reads as plain lines |
 | `make start`, in `.dev/logs/` | `<service>.log`, one per service. The terminal shows the same lines with the service's name in front | JSON lines, the same as the Mac mini |
 | Desktop app | `$BOOKHOUND_HOME/logs`, or the app's logs folder when that is not set, one file per service | Each service's own output, not JSON |
 
@@ -118,6 +118,34 @@ Where a code is turned into a response:
 - `_failed` in `ai/bookhound/ingestion/ingest.py`, for documents. The row's `error` keeps the reader's message, and the log keeps the cause.
 - `classify` in `ai/bookhound/errors.py` turns any exception into a code. Anything it does not know is `INTERNAL`.
 
+## Log search: what is sent, and what is left out
+
+With `LOG_SEARCH=on`, the `ship-logs` service reads these files and sends each line to OpenSearch, where the Logs page searches them. The files stay the source of truth, and a service never waits for OpenSearch. Lines are kept for the last 45 days, by UTC day.
+
+| Source | What it covers | What is left out |
+| --- | --- | --- |
+| `ai` | Start-up, ready and stop of the assistant (`service.starting`, `service.started`, `service.stopped`). Requests (`http.request` with the route and status). Asks and online searches (`ask.finished`, `online.search`). Model failures | Questions and answers. The words of a search. Model prompts. The query string of a URL |
+| `api` | Start-up and stop. Every request with its route, status, time taken and request id (`request.done`). Search requests (`/api/search`) are found by route, time taken, status and request id. Restarts and notifications | Request bodies, cookies and headers. The words of a search, which are never logged (see below) |
+| `worker` | Ingestion: each stage of each document (`document.stage_done`), checks, duplicates set aside, library scans. Start-up and stop. Tracebacks | File names, paths, titles, the text of pages. A document is named by its number |
+| `mcp` | Connector calls (`mcp.tool`) with the tool, the client and the outcome. Refusals (`mcp.refused`). Start-up | Questions, and the passages returned to the client. Tokens |
+| `web` | Start-up and ready of the web app. Upstream failures. Errors with their stack. Plain lines, scrubbed | Page addresses with their query strings (the whole URL is replaced by `[url]`). Request bodies |
+| `ollama` | Start, stop, model loads, warnings and errors. Each kept line is checked by its level and its message | Model output, which is hundreds of thousands of lines a day. Those lines are counted as `routine` and never sent. Prompts |
+| `stream` | NATS server start, stop and warnings | Click payloads |
+| `rotate-logs` | Each rotation (`logs.rotated`) | Nothing else |
+| `ship-logs` | The shipper's own output | Everything. It is counted as `own_output`, so its own lines never feed back into the index |
+
+**Search words are never logged, on purpose.** A search is found by its route (`/api/search`, `/api/ask`, `online.search`, `mcp.tool`), its time taken, its count, its status and its request or run id. The words the reader typed are not in any log, so they can not be searched later from the logs either. The Logs page says the same.
+
+Plain lines are read as records:
+
+- A traceback, or any line indented under the line before it, is one record with its last line.
+- A line with no time of its own takes the time of the line before it in the same file, and is marked `approx`. The Logs page shows that as a note. A line before any dated line in its file takes the file's last change, also marked `approx`.
+- Blank lines, progress bars, binary bytes and frames made only of box characters are dropped and counted by reason. A frame that has words in it keeps the words.
+- Every text is scrubbed in strict mode: quoted text is replaced by `'...'`, and so are paths, whole URLs with their query strings, mail addresses, host names, addresses and tokens. A line that can not be made safe keeps its event and its level, and its text is not stored. Its count shows on the Logs page.
+- A record's place is its source, its generation of the file and its byte offset. Two identical lines at different places are two records. A resend writes the same records over themselves, so it never makes a copy.
+
+The Logs page shows, for each source: the last line seen, the last line sent, how many were sent, how many were too old, how many had their text kept back, and how many were dropped, by reason.
+
 ## Rotation
 
 `bookhound rotate-logs` runs once an hour under launchd. It looks at every `*.log` in `~/Library/Logs/bookhound`, and any file over 10 MB is copied to `.1`, the older copies move up one number, and the copy past `.5` is dropped. The original is then cut back to zero.
@@ -157,3 +185,7 @@ req.log.warn({ event: "upstream.timeout", component: "ai", route, method: req.me
 - The Electron app writes its services' output as they were printed, not as JSON lines. Its rotation is by size, while it runs.
 - Ollama writes its own log, which is verbose. It is rotated like the others and not made JSON.
 - Node and Python each keep their own copy of the scrubbing rules. A change to one needs the same change in the other, and the tests in both check the same examples.
+- **The Mac app on a laptop writes no such file in remote mode.** Its services run elsewhere, so the log search on the laptop has nothing to send. The Mac mini sends its own logs.
+- **OpenSearch is shared.** The server may hold other projects' indices. Bookhound writes, searches and deletes only names that start with its own prefix (`bookhound-logs`), and only daily names that pass the strict pattern. This build has no sign-in, so that separation is by name and by Bookhound's code, and the server does not enforce it. See DECISIONS.md, decision 45, for what would enforce it and what it costs.
+- A line written in the last second is not searchable yet, because OpenSearch refreshes once a second.
+- An index made before a field was added keeps its old mapping, so that field is not searchable in it. The shipper makes each new daily index with the current mapping.

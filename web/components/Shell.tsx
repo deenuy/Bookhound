@@ -34,7 +34,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: URLSearchParams) => boolean }[] = [
+const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: URLSearchParams) => boolean; owner?: boolean }[] = [
   { href: "/", label: "New search", icon: "search", on: (p) => p === "/" },
   { href: "/add", label: "Add documents", icon: "add", on: (p) => p === "/add" },
   { href: "/ingestion", label: "Ingestion", icon: "flow", on: (p) => p === "/ingestion" },
@@ -43,6 +43,7 @@ const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: 
   { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },
   { href: "/usage", label: "AI usage", icon: "usage", on: (p) => p === "/usage" },
   { href: "/services", label: "Services", icon: "services", on: (p) => p === "/services" },
+  { href: "/logs", label: "Logs", icon: "list", on: (p) => p === "/logs", owner: true },
 ];
 const at = (key: string, value: string) => (p: string, q: URLSearchParams) => p === "/library" && q.get(key) === value;
 const SPECIAL = ["shelf", "tag", "type", "format"];
@@ -58,6 +59,7 @@ const LIBRARY: typeof NAV = [
 const SHOWN = 5, COLLECTIONS = 12;
 
 function Sidebar() {
+  const { me } = useMe();
   const path = usePathname(), params = useSearchParams(), router = useRouter();
   const [drawer, setDrawer] = useState(false), [creating, setCreating] = useState(false);
   const notebooks = useApi<Notebook[]>("/notebooks"), recent = useApi<Recent[]>("/recent"), tags = useApi<{ tag: string; documents: number }[]>("/tags");
@@ -82,7 +84,7 @@ function Sidebar() {
           <button className="plain shut" onClick={() => setDrawer(false)} aria-label="Close menu"><Icon name="close" /></button>
         </div>
         <nav>
-          {NAV.map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
+          {NAV.filter((n) => !n.owner || me.owner).map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
           <Branch id="library" label="Library" icon="library" href="/library" on={LIBRARY.some((n) => n.on(path, params))}>
             {LIBRARY.map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
           </Branch>

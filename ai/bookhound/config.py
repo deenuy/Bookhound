@@ -71,6 +71,11 @@ class Settings(BaseSettings):
     mcp_calls_per_minute: int = 30
     mcp_daily_text_limit: int = 100_000  # characters of book text one connector may receive in 24 hours
 
+    # The Logs page. The service logs are sent to OpenSearch, which keeps the last LOG_SEARCH_DAYS days. Off until LOG_SEARCH=on.
+    log_search: bool = False
+    opensearch_url: str = "http://127.0.0.1:9200"  # a separate OpenSearch for Bookhound, on this computer only
+    log_search_days: int = 45
+
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_base_url: str = "https://cloud.langfuse.com"

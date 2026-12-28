@@ -93,6 +93,43 @@ def rotate_logs(folder: Path = typer.Option(logfiles.LOG_DIR, help="The folder w
 
 
 @app.command()
+def ship_logs(once: bool = typer.Option(False, "--once", help="One pass, printed as JSON, then exit"),
+              folder: Path = typer.Option(logfiles.LOG_DIR, help="The folder with the service logs")):
+    """Sends the service logs to OpenSearch for the Logs page, and deletes the days older than LOG_SEARCH_DAYS. Runs as a service when LOG_SEARCH=on."""
+    from datetime import UTC, datetime
+
+    from .logsearch import shipper, store
+
+    log.setup("ship")
+    if not settings().log_search:
+        raise typer.BadParameter("LOG_SEARCH is off. Set LOG_SEARCH=on in .env first.")
+    if settings().log_search_days < 1:
+        raise typer.BadParameter("LOG_SEARCH_DAYS must be at least 1.")
+    ship = shipper.Shipper(folder, settings().data_dir / "logsearch" / "shipper.json", store.Store(settings().opensearch_url), settings().log_search_days)
+    if once:
+        typer.echo(json.dumps(ship.cycle(datetime.now(UTC)), indent=1))
+        return
+    lifecycle.install()
+    log.get().info("service.started", pid=os.getpid())
+    shipper.watch(ship, interval=5, stop=lifecycle.stopping)
+    log.get().info("service.stopped")
+
+
+@app.command()
+def prune_logs():
+    """Deletes the daily log indices older than LOG_SEARCH_DAYS. ship-logs does this every hour, so this is for a check by hand."""
+    from datetime import UTC, datetime
+
+    from .logsearch import store
+
+    log.setup("ship")
+    if not settings().log_search:
+        raise typer.BadParameter("LOG_SEARCH is off. Set LOG_SEARCH=on in .env first.")
+    gone = store.Store(settings().opensearch_url).prune(datetime.now(UTC).date(), settings().log_search_days)
+    typer.echo(f"{len(gone)} daily indices deleted")
+
+
+@app.command()
 def status():
     """Counts per stage, and the most common errors."""
     for r in db.rows("SELECT stage, count(*) AS n, sum(page_count) AS pages FROM documents GROUP BY 1 ORDER BY 1"):
