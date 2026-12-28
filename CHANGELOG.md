@@ -8,7 +8,8 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 ### New Features
 
-- The Logs page searches the service logs from the last 45 days, with words, exact codes, time ranges, counts by level, service and code, and each line in full with the lines around it. Only the owner can open it, and what each service writes is listed in docs/LOGGING-GUIDE.md. It is off until LOG_SEARCH is turned on.
+- Added a Logs page that searches the logs of every service from the last 45 days, by words, exact codes and time, making it quick to follow one question or one book from start to end. It is off until you turn it on, and it needs OpenSearch.
+- Added separation from other projects on a shared OpenSearch server, preventing Bookhound from reading, changing or deleting anything that is not its own.
 
 ## What's New in Bookhound 0.4.0 - 2026-12-28
 
