@@ -40,7 +40,14 @@ quick_tests() {
   expect "json escapes quotes and backslashes" 'a\"b\\c' "$(jesc 'a"b\c')"
   expect "unknown service names are refused" "" "$(valid_service nope && echo yes || true)"
   expect "api waits for ai" "ai" "$(deps_of api)"
-  expect "stream is the only optional service" "stream" "$(for n in ollama ai api web worker stream; do required_of "$n" || echo "$n"; done)"
+  expect "stream and mcp are the only optional services" "stream mcp" "$(for n in ollama ai api web worker stream mcp; do required_of "$n" || echo "$n"; done | xargs)"
+
+  printf 'MCP_PORT=8655\n' > "$WORK/mcp.env"
+  expect "the connector's port has a default" "8600" "$(port_of mcp)"
+  expect "the connector's port comes from the settings" "8655" "$(ENV_FILE="$WORK/mcp.env"; port_of mcp)"
+  bash -n "$HERE/services.sh" && ok "services.sh parses with bash -n"
+  bash "$HERE/services.sh" nope >/dev/null 2>&1 && src=0 || src=$?
+  expect "services.sh refuses an unknown name before it does anything" "64" "$src"
 
   # Tailscale Serve output: the port of each entry, from a fake CLI. Nothing from it is printed.
   cat > "$WORK/fake-tailscale" <<'SERVE'
@@ -76,7 +83,7 @@ SERVE
   # Usage and refusals, before anything reaches launchd.
   ctl bogus; expect "unknown command exits 64" "64" "$RC"
   ctl start nope; expect "unknown service exits 64" "64" "$RC"
-  contains "unknown service lists the names" "ollama ai api web worker stream" "$OUT"
+  contains "unknown service lists the names" "ollama ai api web worker stream mcp" "$OUT"
   ctl restart postgres; expect "postgres is never restarted" "2" "$RC"
   contains "the refusal says why" "other projects share it" "$OUT"
   ctl start --json; expect "json is for status only" "64" "$RC"

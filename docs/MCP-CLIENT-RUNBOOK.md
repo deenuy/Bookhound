@@ -425,11 +425,28 @@ Each project gets its own credential. Each can be withdrawn without affecting th
 uv run bookhound mcp-token --name project-a
 ```
 
-The command prints one line, `name:digest`, and the token once. Add the line to `MCP_CLIENTS` in the repository's `.env`, separated by commas from any other entries. Restart the connector. Give the token to the project's owner through a password manager, not in chat or in email. It cannot be shown again.
+The command prints one line, `name:digest`, and the token once. Add the line to `MCP_CLIENTS` in the repository's `.env`, separated by commas from any other entries. Restart the connector with `make server-restart SERVICE=mcp`. Give the token to the project's owner through a password manager, not in chat or in email. It cannot be shown again.
 
-**To withdraw access.** Remove that project's entry from `MCP_CLIENTS` and restart the connector. From the restart on, that token gets `401`. The other projects keep working. Until the restart, the old entry is still active.
+**To withdraw access.** Remove that project's entry from `MCP_CLIENTS` and run `make server-restart SERVICE=mcp`. From the restart on, that token gets `401`. The other projects keep working. Until the restart, the old entry is still active.
 
 **To rotate.** Withdraw the old entry as above, then grant a new one under the same or a new name, and give the new token to the project.
+
+**To hand over the token without showing it.** This keeps it out of the screen, the shell history and any chat. Run it in `ai/` on the computer that runs the connector, with the project's own name in place of `project-a`:
+
+```
+umask 077; mkdir -p ~/bookhound-tokens
+uv run bookhound mcp-token --name project-a > ~/bookhound-tokens/new
+grep -oE 'project-a:[0-9a-f]{64}' ~/bookhound-tokens/new
+sed -n 's/^Token for .*: //p' ~/bookhound-tokens/new | tr -d '\n' > ~/bookhound-tokens/project-a.txt
+rm ~/bookhound-tokens/new
+```
+
+The third line prints the entry for `MCP_CLIENTS`, which is not secret. Add it to `.env` and restart the connector. Then finish in the other project:
+
+1. Copy the token: `pbcopy < ~/bookhound-tokens/project-a.txt`
+2. Paste it into the other project's own secret settings, and save it in your password manager.
+3. Delete the file: `rm ~/bookhound-tokens/project-a.txt`
+4. Run one search from the other project. When it works, remove any older way in that the project had, such as a database role of its own. A direct database login has no allowance and no log for each project.
 
 **To see who called.** Each call is logged with the project's name in the `client` field, and never with the token, the question or the text. See `docs/LOGGING-GUIDE.md`.
 

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const KEYS = ["web", "api", "ai", "worker", "ollama", "stream", "postgres", "colima", "langfuse", "opensearch"] as const;
+export const KEYS = ["web", "api", "ai", "worker", "ollama", "stream", "mcp", "postgres", "colima", "langfuse", "opensearch"] as const;
 export type Key = (typeof KEYS)[number];
 
 /** A program whose version is read from the running thing. Its advisories come from a free source (see scan.ts). */
@@ -49,6 +49,9 @@ export const COMPONENTS: Record<Key, Component> = {
   stream: { key: "stream", needs: [], label: "Click stream", what: "NATS server with JetStream. Only when NATS_URL is set",
     restart: { label: "com.bookhound.stream", waitSeconds: 60, note: "Clicks go straight to Postgres while it is away, as they do when it is off." },
     refusal: null, cve: [{ program: "nats" }], cveNote: "" },
+  mcp: { key: "mcp", needs: ["postgres", "ollama"], label: "MCP connector", what: "Read-only search of the library for other AI tools. Only when MCP_SERVER is on",
+    restart: { label: "com.bookhound.mcp", waitSeconds: 60, note: "Other projects lose the library for a few seconds. Their daily allowances start again. A change to MCP_CLIENTS takes effect." },
+    refusal: null, cve: [{ lock: "python" }, { program: "python" }], cveNote: "" },
   postgres: { key: "postgres", needs: [], label: "PostgreSQL", what: "Database server with pgvector, shared with other projects on this computer",
     restart: null, refusal: "Postgres is shared with other projects, so it is not restarted or upgraded from this page. Status and version only.",
     cve: [{ program: "postgres" }], cveNote: "" },
@@ -64,7 +67,7 @@ export const COMPONENTS: Record<Key, Component> = {
 };
 
 /** Restart all goes in this order, the same as `make server-start`. Each one comes after everything it needs. A test holds that true. */
-export const RESTART_ORDER: Key[] = ["ollama", "stream", "ai", "api", "web", "worker"];
+export const RESTART_ORDER: Key[] = ["ollama", "stream", "ai", "api", "web", "worker", "mcp"];
 
 // The URLs are read from the environment with the defaults of this computer. The desktop app and the tests change them.
 const port = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
@@ -76,6 +79,7 @@ export const URLS = {
   langfuse: process.env.LANGFUSE_STATUS_URL ?? "http://127.0.0.1:3100",
   opensearch: process.env.OPENSEARCH_URL ?? "http://127.0.0.1:9200",
   nats: process.env.NATS_URL ?? "",
+  mcp: /^(on|true|1|yes)$/i.test(process.env.MCP_SERVER ?? "") ? `http://127.0.0.1:${port("MCP_PORT", 8600)}` : "",
 };
 
 /** Where the data folder is, the same rule as add.ts. */

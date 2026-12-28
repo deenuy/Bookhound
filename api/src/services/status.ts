@@ -93,6 +93,13 @@ async function probe(d: Deps, key: Key, ai: { version: string | null }): Promise
       const open = await tcp(u.hostname, Number(u.port || 4222), d.timeoutMs);
       return open ? t("up", null, "Port answering") : t("down", null, "Port not answering");
     }
+    case "mcp": {
+      // Only the port is tried: a request without a credential would be refused, and would fill the log with refusals.
+      if (!URLS.mcp) return t("off", null, "Off on purpose: MCP_SERVER is not on, so no other tool can search the library");
+      const u = new URL(URLS.mcp);
+      const open = await tcp(u.hostname, Number(u.port), d.timeoutMs);
+      return open ? t("up", API_VERSION, "Port answering, on this computer only") : t("down", null, "Port not answering");
+    }
     case "postgres": {
       try {
         const [r] = await d.query(`SELECT current_setting('server_version') AS version,

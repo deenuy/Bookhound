@@ -15,7 +15,7 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 - **Your library on another computer.** The Mac app can show a library that runs on a Mac mini. It says when it is connected and reconnects by itself.
 - **Better catalogue entries.** The first ten pages are read instead of three, and a vision model fills in a missing title or authors.
 - **A vision model for scans.** Set `OCR_MODEL`, for example to `glm-ocr`. Its text is used only where the built-in text recognition agrees.
-- **A read-only MCP connector.** `bookhound mcp-serve` lets Claude Code, Claude Desktop and your own scripts search your library. Off until `MCP_SERVER=on`, with one credential per project. The tools cannot write, and the JSON Schema contract is in `docs/mcp-connector.schema.json`. See `docs/MCP-GUIDE.md` and `docs/MCP-CLIENT-RUNBOOK.md`.
+- **A read-only MCP connector.** `bookhound mcp-serve` lets Claude Code, Claude Desktop and your own scripts search your library. Off until `MCP_SERVER=on`, with one credential per project. On the Mac mini, `bash infra/services.sh mcp` runs it as a background service. The tools cannot write, and the JSON Schema contract is in `docs/mcp-connector.schema.json`. See `docs/MCP-GUIDE.md` and `docs/MCP-CLIENT-RUNBOOK.md`.
 - **Every AI step can be followed.** Ingestion, search, recommendations and answers are graphs, and Langfuse shows each run step by step with quality scores. Text is withheld by default.
 
 - **Extra copies out of the way.** Set `DUPLICATES_DIR` and second copies of a book are moved there, with a list of what came from where.

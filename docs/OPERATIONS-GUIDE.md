@@ -17,7 +17,7 @@ make server-status JSON=1           the same health, as JSON for other tools
 make server-test                    test the commands with throwaway agents (on a Mac). Touches no service
 ```
 
-Services: `ollama`, `ai`, `api`, `web`, `worker`, and `stream` when the optional click stream is installed. Postgres is shown in the status, but no command here starts, stops or restarts it. It is shared with other projects.
+Services: `ollama`, `ai`, `api`, `web`, `worker`, and `stream` and `mcp` when the optional click stream and MCP connector are installed. Postgres is shown in the status, but no command here starts, stops or restarts it. It is shared with other projects.
 
 Before the first use, `make server` installs the services (see the README). After an update, run `bash infra/services.sh` from the checkout, with Homebrew on the path: `PATH=/opt/homebrew/bin:$PATH bash infra/services.sh`. It rewrites the agents and restarts the Bookhound services, and it leaves Postgres alone. `make server` also runs the full set-up, with Homebrew and npm, so it is for a first install in a terminal.
 
@@ -92,6 +92,7 @@ Each line has a state word and an icon: `ok` (✓), `warn` (!), `down` (✗), `o
 - **web.** The same check as api, through the web app. `answers, but the ai service does not` means api reports 503.
 - **worker.** `reporting: <what it is doing>` means the worker wrote a heartbeat to the database in the last two minutes. `processing` may hold for longer, because one long document can take a while.
 - **stream** (optional). Only when `NATS_URL` is set. It is off otherwise.
+- **mcp** (optional). The read-only connector for other AI tools, on port 8600 unless `MCP_PORT` says otherwise. Only when `MCP_SERVER` is on. The check opens the port and sends nothing.
 - **langfuse** (optional). Its health answer on port 3100. It is off when nothing answers, and that is fine unless Tailscale still publishes it, when it warns.
 
 **Machine**

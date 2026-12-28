@@ -3,8 +3,11 @@
 # Models and services run natively: containers on macOS cannot use the Apple GPU.
 # Run it again after an update, with Homebrew on the PATH. It rewrites the agents and restarts the Bookhound services, never Postgres.
 # infra/ctl.sh starts, stops and checks them (make server-start, server-stop, server-status).
+# With a name, such as `bash infra/services.sh mcp`, only that service is installed again and nothing else is touched.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ONLY="${1:-}"
+case " ollama ai worker stream api web mcp rotate-logs " in *" ${ONLY:-ai} "*) ;; *) echo "Unknown service: $ONLY"; exit 64 ;; esac
 AGENTS="$HOME/Library/LaunchAgents"; LOGS="$HOME/Library/Logs/bookhound"
 mkdir -p "$AGENTS" "$LOGS"
 UV="$(command -v uv)"; NODE="$(command -v node)"; OLLAMA="$(command -v ollama)"
@@ -16,6 +19,7 @@ SERVICE_PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:
 
 WHEN="<key>KeepAlive</key><true/>"   # runs all the time. The log job below replaces this with an interval
 service() { # name, working directory, command...
+  [ "${ONLY:-$1}" = "$1" ] || return 0
   local name="com.bookhound.$1" dir="$2" domain="gui/$(id -u)" i; shift 2
   local args=""; for a in "$@"; do args+="<string>$a</string>"; done
   cat > "$AGENTS/$name.plist" <<PLIST
@@ -66,8 +70,22 @@ fi
 service api "$ROOT/api" "$NODE" --env-file=../.env src/server.ts
 service web "$ROOT/web" "$NODE" ../node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
 
+# The read-only MCP connector for other projects, only when .env turns it on. The program itself listens on 127.0.0.1 only.
+case "$(setting MCP_SERVER | tr '[:upper:]' '[:lower:]')" in
+  on|true|1|yes)
+    if [ -n "$(setting MCP_USER)" ] && [ -n "$(setting MCP_CLIENTS)" ]; then
+      service mcp "$ROOT/ai" /bin/bash "$ROOT/infra/ctl.sh" wait-exec mcp "$UV" run bookhound mcp-serve --transport http
+    else echo "MCP_SERVER is on, but MCP_USER or MCP_CLIENTS is empty, so the connector was not installed. See docs/MCP-GUIDE.md."; fi ;;
+  *) if [ -f "$AGENTS/com.bookhound.mcp.plist" ]; then  # turned off again, so its agent goes. It would only exit and be started again
+      launchctl bootout "gui/$(id -u)/com.bookhound.mcp" 2>/dev/null || true
+      rm -f "$AGENTS/com.bookhound.mcp.plist"; echo "The MCP connector is off, so its agent was removed."
+    fi ;;
+esac
+
 # Cuts the logs back once an hour, because launchd never does.
 WHEN="<key>StartInterval</key><integer>3600</integer>" service rotate-logs "$ROOT/ai" "$UV" run bookhound rotate-logs
+
+[ -z "$ONLY" ] || exit 0   # one service was asked for, so publishing is left as it is
 
 # Serve, not Funnel. Serve is reachable only from your own Tailscale devices and tells the app who is asking.
 # Funnel would put a library of copyrighted books on the public internet with no identity at all.

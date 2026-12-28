@@ -25,6 +25,7 @@ API_PORT="${BOOKHOUND_API_PORT:-4000}"
 WEB_PORT="${BOOKHOUND_WEB_PORT:-3000}"
 LANGFUSE_PORT="${BOOKHOUND_LANGFUSE_PORT:-3100}"
 NATS_PORT="${BOOKHOUND_NATS_PORT:-4222}"
+MCP_PORT="${BOOKHOUND_MCP_PORT:-}"   # from .env when empty, see port_of
 START_TIMEOUT="${BOOKHOUND_START_TIMEOUT:-60}"   # seconds a service has to answer after it is started
 LOCK_WAIT="${BOOKHOUND_LOCK_WAIT:-60}"           # seconds to wait for another command to finish
 WORKER_STALE="${BOOKHOUND_WORKER_STALE:-120}"    # seconds without a heartbeat before the worker is suspect
@@ -38,9 +39,9 @@ DOMAIN="gui/$(id -u)"
 LOCK_DIR=""
 PG_UP=0   # set by the Postgres probe; the probes of ai, api and worker read it
 
-# Services with a launchd agent, in start order. Stop runs the reverse. Only stream may be missing.
-START_ORDER="ollama stream ai api web worker"
-STOP_ORDER="web api worker ai stream ollama"
+# Services with a launchd agent, in start order. Stop runs the reverse. Only stream and mcp may be missing.
+START_ORDER="ollama stream ai api web worker mcp"
+STOP_ORDER="mcp web api worker ai stream ollama"
 
 # ---- Output
 
@@ -59,7 +60,7 @@ Bookhound services on this Mac (launchd).
   infra/ctl.sh restart [service]        stop and start again, one at a time
   infra/ctl.sh status [service] [--json] health of each part, with exit codes 0, 1, 2 and 3
 
-Services: ollama, ai, api, web, worker, stream (only when installed). Postgres is shown in status
+Services: ollama, ai, api, web, worker, and stream and mcp when installed. Postgres is shown in status
 but is never started, stopped or restarted here, because other projects share it.
 USAGE
 }
@@ -70,14 +71,15 @@ gui_ready() { launchctl print "$DOMAIN" >/dev/null 2>&1; }
 
 label_of() { printf '%s.%s' "$PREFIX" "$1"; }
 plist_of() { printf '%s/%s.plist' "$AGENTS_DIR" "$(label_of "$1")"; }
-valid_service() { case " ollama ai worker api web stream " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+valid_service() { case " ollama ai worker api web stream mcp " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 deps_of() { case "$1" in api) echo ai ;; web) echo api ;; *) echo "" ;; esac; }
 dependents_of() { case "$1" in ai) echo api ;; api) echo web ;; *) echo "" ;; esac; }
-required_of() { [ "$1" != stream ]; }
+required_of() { case "$1" in stream|mcp) return 1 ;; *) return 0 ;; esac; }
+switch_of() { case "$1" in stream) echo "NATS_URL is set" ;; mcp) echo "MCP_SERVER is on" ;; esac; }   # what installs an optional service
 port_of() {
   case "$1" in
     ollama) echo "$OLLAMA_PORT" ;; ai) echo "$AI_PORT" ;; api) echo "$API_PORT" ;; web) echo "$WEB_PORT" ;;
-    stream) echo "$NATS_PORT" ;; *) echo "" ;;
+    stream) echo "$NATS_PORT" ;; mcp) local p="${MCP_PORT:-$(env_value MCP_PORT || true)}"; echo "${p:-8600}" ;; *) echo "" ;;
   esac
 }
 
@@ -186,6 +188,14 @@ probe_stream() {
   else P_REASON="nothing is listening on 127.0.0.1:$NATS_PORT"; fi
 }
 
+# Only the port is tried. A request without a credential would be refused, as designed, and would fill the log with refusals.
+probe_mcp() {
+  local p; p="$(port_of mcp)"
+  reset_probe
+  if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then P_OK=1; P_DETAIL="accepts connections on port $p"; P_VERSION="$APP_VERSION"
+  else P_REASON="nothing is listening on 127.0.0.1:$p"; fi
+}
+
 probe_langfuse() {
   reset_probe; http_probe "http://127.0.0.1:$LANGFUSE_PORT/api/public/health"
   if [ "$H_CODE" = 200 ]; then P_OK=1; P_DETAIL="answers on port $LANGFUSE_PORT"; P_MS="$H_MS"
@@ -283,7 +293,7 @@ evaluate() {
   R_STATE=down; R_DETAIL=""; R_REASON=""; R_VERSION=""; R_MS=""; R_PROBE_OK=0; R_REQUIRED=1
   required_of "$n" || R_REQUIRED=0
   if [ ! -f "$plist" ]; then
-    if [ "$R_REQUIRED" = 0 ]; then R_STATE=off; R_DETAIL="not installed"; R_REASON="optional. It is installed only when NATS_URL is set in .env"
+    if [ "$R_REQUIRED" = 0 ]; then R_STATE=off; R_DETAIL="not installed"; R_REASON="optional. It is installed only when $(switch_of "$n") in .env"
     else R_REASON="not installed. Run make server once on this Mac"; fi
     return
   fi
@@ -584,7 +594,7 @@ not_started_note() { say "Stopped at $1, and the services after it were not star
 cmd_start() { # [service]
   local list="${1:-}" n rc=0 failed=""
   check_start_ready
-  [ -z "$list" ] || [ -f "$(plist_of "$list")" ] || die 2 "$list is not installed on this Mac. Run make server once here. For stream, set NATS_URL in .env first."
+  [ -z "$list" ] || [ -f "$(plist_of "$list")" ] || die 2 "$list is not installed on this Mac. Run make server once here. For stream, set NATS_URL in .env first. For mcp, see docs/MCP-GUIDE.md."
   lock_acquire "start ${list:-all}"
   say "Starting Bookhound services in order, each one checked before the next."
   for n in ${list:-$START_ORDER}; do
@@ -598,7 +608,7 @@ cmd_start() { # [service]
 cmd_restart() { # [service]
   local list="${1:-}" n failed="" rc=0
   check_start_ready
-  [ -z "$list" ] || [ -f "$(plist_of "$list")" ] || die 2 "$list is not installed on this Mac. Run make server once here. For stream, set NATS_URL in .env first."
+  [ -z "$list" ] || [ -f "$(plist_of "$list")" ] || die 2 "$list is not installed on this Mac. Run make server once here. For stream, set NATS_URL in .env first. For mcp, see docs/MCP-GUIDE.md."
   lock_acquire "restart ${list:-all}"
   say "Restarting Bookhound services, one at a time, each checked before the next."
   for n in ${list:-$START_ORDER}; do
@@ -729,7 +739,7 @@ main() {
   done
   [ "$json" = 0 ] || [ "$cmd" = status ] || [ "$cmd" = health ] || die 64 "--json works with status only."
   if [ -n "$svc" ] && [ "$svc" != postgres ] && ! valid_service "$svc"; then
-    die 64 "Unknown service: $svc. Use one of: ollama ai api web worker stream (status also accepts postgres)."
+    die 64 "Unknown service: $svc. Use one of: ollama ai api web worker stream mcp (status also accepts postgres)."
   fi
   if [ "$svc" = postgres ] && [ "$cmd" != status ] && [ "$cmd" != health ]; then
     die 2 "Bookhound never starts, stops or restarts Postgres, because other projects share it. Use make server-status to see it."

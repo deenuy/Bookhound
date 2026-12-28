@@ -19,7 +19,7 @@ const STATE: Record<Row["state"], { icon: IconName; word: string }> = {
   off: { icon: "pause", word: "Off" },
   unknown: { icon: "alert", word: "Unknown" },
 };
-const PART: Record<string, IconName> = { web: "globe", api: "braces", ai: "spark", worker: "gear", ollama: "chip", stream: "stream", postgres: "database", colima: "container", langfuse: "trace", opensearch: "search" };
+const PART: Record<string, IconName> = { web: "globe", api: "braces", ai: "spark", worker: "gear", ollama: "chip", stream: "stream", mcp: "plug", postgres: "database", colima: "container", langfuse: "trace", opensearch: "search" };
 const STEP: Record<Plan["steps"][number]["state"], { icon: IconName; word: string; look: string }> = {
   waiting: { icon: "recent", word: "Waiting", look: "" },
   restarting: { icon: "recent", word: "Restarting", look: "starting" },
@@ -114,7 +114,7 @@ export default function Services() {
   const owner = data.owner;
   const planning = data.plan?.state === "running";
   const name = (key: string) => data.components.find((c) => c.key === key)?.label ?? key;
-  const order = ["ollama", "stream", "ai", "api", "web", "worker"].filter((k) => data.components.find((c) => c.key === k)?.restart?.offered);
+  const order = ["ollama", "stream", "ai", "api", "web", "worker", "mcp"].filter((k) => data.components.find((c) => c.key === k)?.restart?.offered);
   const cols = owner ? 9 : 2;
   const file = data.scan?.file;
   // On a computer without background services no part can be restarted. That is said once, not in every row.

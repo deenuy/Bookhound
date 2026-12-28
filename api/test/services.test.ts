@@ -192,7 +192,7 @@ async function build(opts: { fake?: Fake; fetchOk?: boolean; dataDir?: string; d
   const dataDir = opts.dataDir ?? scratch();
   await app.register(servicesPlugin({
     run: fakeLaunchd(fake), fetch, now: () => clock, sleep: async (ms) => { clock += ms; }, dataDir, daily: false,
-    available: async (key) => key !== "stream", cooldownMs: 30_000, delayMs: 0, pollMs: 1000, probeTimeoutMs: 200,
+    available: async (key) => key !== "stream" && key !== "mcp", cooldownMs: 30_000, delayMs: 0, pollMs: 1000, probeTimeoutMs: 200,
     query: async () => { if (opts.postgres === false) throw new Error("down"); return [{ version: "17.5", vector: "0.8.0" }]; },
     detach: (file, args) => { opts.detached?.push([file, ...args]); fake.kicks += 1; fake.pid += 1; },
   }), { prefix: "/api" });

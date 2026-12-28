@@ -33,7 +33,9 @@ Settings live in the repository's `.env`. The example file lists every key with 
 
 1. Set `MCP_SERVER=on` and `MCP_USER` to the login the library knows the reader by.
 2. For each project that will connect, create a credential: in `ai/`, run `uv run bookhound mcp-token --name project-a`. It prints `name:digest` and the token once. Add the line to `MCP_CLIENTS` (comma-separated) in `.env`.
-3. Start the HTTP form for other projects: in `ai/`, run `uv run bookhound mcp-serve --transport http`. It listens on `127.0.0.1:MCP_PORT`. Stop it with Ctrl-C.
+3. Start the HTTP form for other projects. It listens on `127.0.0.1:MCP_PORT`.
+   - On the Mac mini, run `bash infra/services.sh mcp`. It installs the connector as a background service that starts by itself, and touches no other service. `make server-status` and the Services page show it. After a change to `MCP_CLIENTS`, run `make server-restart SERVICE=mcp`. To turn it off, set `MCP_SERVER=off` and run `bash infra/services.sh mcp` again, which removes it.
+   - For a short trial, run `uv run bookhound mcp-serve --transport http` in `ai/`, and stop it with Ctrl-C.
 4. Check it: `uv run bookhound mcp-serve --help` lists the options, and the tests in `ai/tests/test_connector*.py` cover the start-up refusals.
 
 The stdio form (`--transport stdio`, the default) needs no port and no credential. The client starts it itself, so it is the form for Claude Desktop on the owner's computer.

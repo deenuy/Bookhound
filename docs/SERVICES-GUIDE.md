@@ -24,12 +24,13 @@ Status is checked when the page loads and at most every five seconds, so a busy 
 - **Worker** has no port. It writes a heartbeat to Postgres in every loop, and the AI service reports the age of the newest one. Up means a heartbeat in the last 30 seconds.
 - **Ollama, Langfuse, OpenSearch** answer their version endpoints. OpenSearch may ask for a login, which still counts as an answer.
 - **Click stream** is up when its port accepts a connection. It is off on purpose when `NATS_URL` is empty.
+- **MCP connector** is up when its port accepts a connection. It is off on purpose when `MCP_SERVER` is not on.
 - **Postgres** is up when a query answers. It is shown with its version and the pgvector version. It is never restarted from the page.
 - **Colima** is up when `colima status` exits with 0. It is never restarted from the page.
 
 ## Restart
 
-Restart is an allowlist in `api/src/services/components.ts`. Each key that can be restarted maps to one launchd label: `com.bookhound.web`, `api`, `ai`, `worker`, `ollama` and `stream`. The command is always `/bin/launchctl kickstart -k gui/<user>/<label>`, run without a shell. The only thing that comes from the request is the key, and an unknown key is refused before any command is built. Postgres, Colima, Langfuse and OpenSearch have no entry, so there is no command for them.
+Restart is an allowlist in `api/src/services/components.ts`. Each key that can be restarted maps to one launchd label: `com.bookhound.web`, `api`, `ai`, `worker`, `ollama`, `stream` and `mcp`. The command is always `/bin/launchctl kickstart -k gui/<user>/<label>`, run without a shell. The only thing that comes from the request is the key, and an unknown key is refused before any command is built. Postgres, Colima, Langfuse and OpenSearch have no entry, so there is no command for them.
 
 The rules, in the order a request meets them:
 
@@ -49,7 +50,7 @@ Each request and each outcome is one line in the log: `service.restart.requested
 
 ### Order, and Restart all
 
-Each component names what it needs in `components.ts` (`needs`), and `RESTART_ORDER` puts them in the same order as `make server-start`: Ollama, click stream, AI service, API, web, worker. A test fails when the order and the needs disagree.
+Each component names what it needs in `components.ts` (`needs`), and `RESTART_ORDER` puts them in the same order as `make server-start`: Ollama, click stream, AI service, API, web, worker, MCP connector. A test fails when the order and the needs disagree.
 
 - **One component.** What it needs is checked first, twice, so that one slow answer is not taken for an outage. A part that does not answer is started first, in order. When Postgres does not answer, the restart is refused with `needs_down`, because Postgres is shared and is never started or stopped from here.
 - **Restart all** (`POST /api/services/restart`, owner only) goes through the whole order. Each one must be a new process that answers before the next begins. The first failure stops the rest, and the page shows which ones were not restarted.
@@ -66,6 +67,7 @@ These are the notes the page shows before the owner confirms.
 - **Worker.** The document being read stops. It goes back into the queue at once: the worker waits three seconds for the work in hand, then gives the document back and ends. Pages already saved are kept, and the document resumes from its last saved page. Only a crash leaves the 30 minute lease to run out.
 - **Ollama.** Loaded models are unloaded. The next question or indexing step loads them again, which is slow.
 - **Click stream.** Clicks go straight to Postgres while it is away, as they do when it is off.
+- **MCP connector.** Other projects lose the library for a few seconds, and their daily allowances start again. A new or withdrawn credential takes effect.
 
 ## CVE counts
 
@@ -75,8 +77,8 @@ These are the notes the page shows before the owner confirms.
 | --- | --- | --- |
 | Web, API | OSV.dev | npm packages in `package-lock.json`, by exact version. Workspace and local packages are skipped, so no private name is sent. |
 | Web, API | OSV.dev | Bitnami's records for Node.js at the running version |
-| AI service, worker | OSV.dev | Python packages in `ai/uv.lock`. The project itself is skipped. |
-| AI service, worker | OSV.dev | Bitnami's records for Python at the running version |
+| AI service, worker, MCP connector | OSV.dev | Python packages in `ai/uv.lock`. The project itself is skipped. |
+| AI service, worker, MCP connector | OSV.dev | Bitnami's records for Python at the running version |
 | Ollama | OSV.dev | The Go module `github.com/ollama/ollama` at the running version |
 | Click stream | OSV.dev | The Go module `github.com/nats-io/nats-server/v2` at the running version |
 | Postgres | OSV.dev | Bitnami's records for PostgreSQL at the running version |
@@ -126,7 +128,7 @@ launchctl print gui/$(id -u)/com.bookhound.api | grep -E 'state|pid ='
 launchctl kickstart -k gui/$(id -u)/com.bookhound.web
 ```
 
-Use the label for `web`, `api`, `ai`, `worker`, `ollama` or `stream`. Do not use this for Postgres or Colima. Those are shared, and are restarted by their own owners.
+Use the label for `web`, `api`, `ai`, `worker`, `ollama`, `stream` or `mcp`. Do not use this for Postgres or Colima. Those are shared, and are restarted by their own owners.
 
 **Read the outcome of restarts**
 
