@@ -92,7 +92,6 @@ button.version.fresh { width: auto; height: auto; min-height: 24px; margin-botto
 .item:hover { background: var(--bh-bg-hover); } .item[aria-current] { background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); font-weight: 550; }
 .item .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .item:focus-visible { outline-offset: -2px; }
 .sidebar h2 { font-size: 14px; font-weight: 400; color: var(--bh-ink-muted); margin: 22px 0 4px; padding: 0 13px; }
-.heading { display: flex; align-items: end; justify-content: space-between; margin-top: 12px; } .heading h2 { margin-top: 10px; } .heading .plain { width: 36px; height: 36px; } .heading .icon { width: 19px; }
 .branch { position: relative; } .branch > .item { padding-right: 48px; } .fold { position: absolute; top: 3px; right: 6px; width: 36px; height: 36px; color: var(--bh-ink-muted); } .fold .icon { width: 16px; transition: rotate .15s; } .branch[data-open] > .fold .icon { rotate: 90deg; }
 .branch[data-on]:not([data-open]) > .item { background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); font-weight: 550; }
 .twigs { margin-left: 23px; padding-left: 12px; border-left: 1px solid var(--bh-border-subtle); } .twigs .item { min-height: 38px; padding: 6px 13px; gap: 12px; } .twigs .icon { width: 19px; height: 19px; }
