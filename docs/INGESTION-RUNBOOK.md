@@ -25,6 +25,7 @@ make server-restart SERVICE=worker           for a stuck worker
 cd ai
 uv run bookhound retry-failed                put failed books back in the queue
 uv run bookhound reprocess-document 42       read one book again from its file
+uv run bookhound read-outdated-again         after an update: read the books again that an older version read
 uv run bookhound eval ingestion              check every finished book
 uv run bookhound logs --document 42          everything that happened to one book
 ```
@@ -111,7 +112,20 @@ while true; do clear; date; make progress; sleep 300; done
 - **Time left** is measured from recent work on your computer. It counts hours of work, and work stops for three minutes after each question you ask.
 - **A scan** takes many seconds a page. A page counter that moves is work, even when no book finishes for hours.
 - **No text found in this file** means there was nothing to read, for example an EPUB made of pictures. Trying again gives the same result, except after an update that reads more kinds of files. A PDF of the same book often works.
+- **Reading this file stopped the worker** means that the file crashed the reader, or kept it busy for 25 minutes without one finished page, three times. The other books go on. Try another copy of the file.
+- **Ready but not complete** means that the book can be searched and the check found something missing. The table below says what each mark counts. `reprocess-document` reads it again.
+- **Read by an older version** appears after an update that reads better. Nothing is wrong. `read-outdated-again` queues those books.
+- **Not read** counts the files of a kind that Bookhound can not read, such as PowerPoint, in the folders it watches.
 - **Vector index: not yet** is normal for a small library. It is built by itself when enough passages exist and the queue is empty.
+
+## Does reading again store a book twice?
+
+No. A book is known by the content of its file, and its row is changed in place. Its pages and passages are replaced in one step, so either all the old ones are there or all the new ones, and the database refuses a second copy of either. Your notes, tags and corrected titles stay. There is never a need to empty a table, and doing so would throw away the identification and the scanned pages, which take the longest.
+
+| Command | Reads again | Keeps |
+|---|---|---|
+| `read-outdated-again` | Books that an older version read | What the book is, scanned pages, notes |
+| `reprocess-document 42` | One book, from nothing | Notes, tags and your corrections |
 
 ## Is it any good
 

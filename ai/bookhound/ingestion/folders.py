@@ -47,6 +47,7 @@ def add_folder(path: str, label: str | None = None) -> dict:
 def remove_folder(path: str) -> int:
     """Forgets a folder and its documents, with their notes. Files on disk are not touched."""
     db.rows("DELETE FROM folders WHERE path=%s", (path,))
+    db.rows("DELETE FROM app_state WHERE key=%s", (f"skipped:{path}",))
     rest = [r["path"].rstrip("/") + "/" for r in db.rows("SELECT path FROM folders")]
     gone = db.rows("""DELETE FROM documents WHERE starts_with(path, %s)
                       AND NOT EXISTS (SELECT 1 FROM unnest(%s::text[]) f WHERE starts_with(path, f)) RETURNING id""", (path.rstrip("/") + "/", rest))
@@ -85,7 +86,8 @@ def scan_due_folder() -> bool:
         return True
     db.rows("UPDATE folders SET status='scanning', files=0 WHERE path=%s", (f["path"],))
     def seen(n): db.rows("UPDATE folders SET files=%s WHERE path=%s", (n, f["path"]))
-    ingest.add_documents(root, f["label"], seen)
+    found = ingest.add_documents(root, f["label"], seen)
+    set_state(f"skipped:{f['path']}", found["skipped"] | ({"unreadable": found["unreadable"]} if found["unreadable"] else {}))
     db.rows("UPDATE folders SET status='watching', scanned_at=now() WHERE path=%s", (f["path"],))
     return True
 
@@ -146,9 +148,12 @@ def progress(user: str) -> dict:
         "counts": counts, "total": sum(counts.values()), "waiting": sum(counts.get(s, 0) for s in ("added", "identified", "extracted")),
         "eta_seconds": round(eta) if eta else None, "active": active, "paused": get_state("paused", False),
         "worker": worker["doing"] if active or scanning or time.time() - worker["at"] < 30 else "stopped",
-        "folders": db.rows("SELECT path, label, status, files, scanned_at FROM folders ORDER BY created_at"),
+        "folders": db.rows("""SELECT path, label, status, files, scanned_at, coalesce((SELECT value FROM app_state WHERE key = 'skipped:' || path), '{}') AS skipped
+                              FROM folders ORDER BY created_at"""),
         "recent": db.rows(f"SELECT id, title, doc_type, page_count FROM documents WHERE stage='ready' AND collection IN {seen} ORDER BY updated_at DESC LIMIT 5", {"u": user}),
         "problems": db.rows(f"SELECT error, count(*)::int AS n, (array_agg(title))[1:3] AS titles FROM documents WHERE stage='failed' AND collection IN {seen} GROUP BY 1 ORDER BY 2 DESC LIMIT 10", {"u": user}),
+        # Ready, and the check at the end found something missing
+        "incomplete": db.rows(f"SELECT id, title, faults FROM documents WHERE stage='ready' AND faults <> '{{}}' AND collection IN {seen} ORDER BY updated_at DESC LIMIT 20", {"u": user}),
     }
 
 

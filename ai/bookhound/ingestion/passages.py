@@ -3,6 +3,7 @@ import re
 from collections.abc import Iterator
 
 WORDS, OVERLAP = 260, 40   # about 350 and 55 tokens
+READ_VERSION = 2           # raise it when books that were read before should be read again: a change to reading, OCR or splitting
 
 _CONTENTS = re.compile(r"(\.\s?){6,}\d+")
 _SENTENCE = re.compile(r"(?<=[.!?:])\s+|\n\s*\n")

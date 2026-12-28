@@ -149,9 +149,9 @@ export async function pipelinePass(owner: string, log: Log, dataDir: string, now
     const session = (await stateOf(c, "notify.session")) as { since: string } | null;
     if (s.waiting > 0 && !session) await setState(c, "notify.session", { since: new Date(now).toISOString() });
     if (s.waiting === 0 && session) {
-      const [t] = (await c.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE stage = 'ready')::int AS ready, count(*) FILTER (WHERE stage = 'failed')::int AS failed
-        FROM documents WHERE created_at >= $1`, [session.since])).rows;
-      if (t.total >= IMPORT_MIN) await say("import", `import:${session.since}`, { total: t.total, ready: t.ready, failed: t.failed });
+      const [t] = (await c.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE stage = 'ready')::int AS ready, count(*) FILTER (WHERE stage = 'failed')::int AS failed,
+          count(*) FILTER (WHERE stage = 'ready' AND faults <> '{}')::int AS incomplete FROM documents WHERE created_at >= $1`, [session.since])).rows;
+      if (t.total >= IMPORT_MIN) await say("import", `import:${session.since}`, { total: t.total, ready: t.ready, failed: t.failed, incomplete: t.incomplete });
       await clearState(c, "notify.session");
     }
 

@@ -10,8 +10,9 @@ export type Progress = {
   worker: "processing" | "paused" | "idle" | "waiting for models" | "stopped";
   active: { id: number; title: string; stage: string; page_count: number }[];
   recent: { id: number; title: string; doc_type: string; page_count: number }[];
-  folders: { path: string; label: string; status: "waiting" | "scanning" | "watching" | "missing"; files: number; scanned_at: string | null }[];
+  folders: { path: string; label: string; status: "waiting" | "scanning" | "watching" | "missing"; files: number; scanned_at: string | null; skipped: Record<string, number> }[];
   problems: { error: string; n: number; titles: string[] }[];
+  incomplete: { id: number; title: string; faults: string[] }[];
 };
 
 /** Asks often while there is work and rarely when there is none. */

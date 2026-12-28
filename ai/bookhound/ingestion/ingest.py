@@ -16,7 +16,10 @@ import hashlib
 import os
 import re
 import time
+from collections import Counter
 from collections.abc import Callable
+from contextlib import nullcontext
+from functools import wraps
 from pathlib import Path
 from typing import TypedDict
 
@@ -35,6 +38,7 @@ from .identify import identify
 _log = log.get()
 MAX_ATTEMPTS = 3
 EMBED_BATCH = 32
+SILENT = 25 * 60  # seconds without a finished page, batch or step before the worker gives up on a file. Under the 30 minutes of a lease, and over three tries of a model
 QUIET = "3 minutes"  # how long phase 2 stays out of the way after a question
 # In the order the worker looks for work: the whole catalogue, then one book at a time from start to finish, so each can be asked about at once
 NEXT = {"identify": ("added", "identified"), "embed": ("extracted", "ready"), "extract": ("identified", "extracted")}
@@ -43,6 +47,8 @@ NEXT = {"identify": ("added", "identified"), "embed": ("extracted", "ready"), "e
 # Folders that look like files on a Mac, and folders that never hold a library
 SKIP_SUFFIXES = {".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".bundle"}
 SKIP_NAMES = {"node_modules", "__pycache__", "venv"}
+# Documents that a reader may expect to find, and that Bookhound can not read. They are counted by kind, and every other file as "other".
+UNREAD = {".ppt", ".pptx", ".key", ".doc", ".docx", ".rtf", ".odt", ".pages", ".xls", ".xlsx", ".xlsm", ".csv", ".mobi", ".azw", ".azw3", ".djvu", ".ps", ".zip", ".rar", ".7z"}
 
 
 class Yielded(tracing.Expected):
@@ -63,15 +69,18 @@ def _sha(p: Path) -> str:
 def add_documents(root: Path, label: str = "", seen: Callable[[int], None] = lambda n: None) -> dict:
     """Finds new and changed files. Unchanged files cost one stat call. `seen` reports how many were found so far."""
     known = {r["path"]: r for r in db.rows("SELECT path, file_size, mtime FROM documents")}
-    counts = {"added": 0, "unchanged": 0, "moved_or_duplicate": 0, "set_aside": 0, "unreadable": 0}
-    files_seen, aside = 0, duplicates.folder()
+    counts = {"added": 0, "unchanged": 0, "moved_or_duplicate": 0, "set_aside": 0, "unreadable": 0, "skipped": {}}
+    files_seen, aside, skipped = 0, duplicates.folder(), Counter()
     for folder, dirs, files in os.walk(root):
         books = [d for d in dirs if not d.startswith(".") and epub.is_unpacked(Path(folder, d))]
         dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIP_NAMES and Path(d).suffix not in SKIP_SUFFIXES and d not in books
                    and Path(folder, d) != aside]
         for name in files + books:
             p = Path(folder, name)
-            if p.suffix.lower() not in SUPPORTED or name.startswith("."):
+            if name.startswith("."):
+                continue
+            if (kind := p.suffix.lower()) not in SUPPORTED:
+                skipped[kind.lstrip(".") if kind in UNREAD else "other"] += 1
                 continue
             files_seen += 1
             if files_seen % 25 == 0:
@@ -108,7 +117,8 @@ def add_documents(root: Path, label: str = "", seen: Callable[[int], None] = lam
                     (sha, str(p), collection, p.suffix.lower(), size, mtime, p.stem))
             counts["added"] += 1
     seen(files_seen)
-    _log.info("library.scanned", n=files_seen, added=counts["added"], unchanged=counts["unchanged"], unreadable=counts["unreadable"], set_aside=counts["set_aside"])
+    counts["skipped"] = dict(skipped.most_common())
+    _log.info("library.scanned", n=files_seen, skipped=skipped.total(), added=counts["added"], unchanged=counts["unchanged"], unreadable=counts["unreadable"], set_aside=counts["set_aside"])
     return counts
 
 
@@ -122,6 +132,19 @@ def claim(stage: str) -> dict | None:
         RETURNING *, (SELECT ai_enabled FROM collections WHERE name = collection) AS ai_enabled""", (NEXT[stage][0],))
 
 
+def leave_out_stoppers() -> int:
+    """Fails each document that was tried often enough and never came back with a result: reading it ended the process.
+    Without this it would be taken again after every restart, because an error that nobody catches is never counted as the last."""
+    lost = db.rows("""UPDATE documents SET stage='failed', failed_stage = CASE stage WHEN 'added' THEN 'identify' WHEN 'identified' THEN 'extract' ELSE 'embed' END,
+                      error=%s, lease_until=NULL, updated_at=now()
+                      WHERE stage IN ('added','identified','extracted') AND attempts >= %s AND (lease_until IS NULL OR lease_until < now()) RETURNING id, failed_stage""",
+                   (str(errors.AppError("READER_STOPPED")), MAX_ATTEMPTS))
+    for d in lost:
+        _log.error("document.failed", document_id=d["id"], stage=d["failed_stage"], code="READER_STOPPED", attempt=MAX_ATTEMPTS)
+        _cover_anyway(d["id"])
+    return len(lost)
+
+
 def make_room() -> bool:
     """Whether background work should wait: the reader paused it, or a question is using the models."""
     return bool(db.one("""SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM app_state WHERE key='paused' AND value='true'::jsonb)
@@ -129,8 +152,9 @@ def make_room() -> bool:
 
 
 def _between(doc: dict) -> None:
-    """Called between batches of long work. Keeps the lease, so that a long scan is not taken for a crash, or stops to make room."""
+    """Called between batches of long work. Shows that the work goes on. Keeps the lease, so that a long scan is not taken for a crash, or stops to make room."""
     db.rows("UPDATE documents SET lease_until = now() + interval '30 minutes' WHERE id=%s", (doc["id"],))
+    lifecycle.alive()
     if lifecycle.stopping() or (doc.get("background") and make_room()):
         raise Yielded
 
@@ -148,7 +172,9 @@ def run_stage(stage: str, doc: dict) -> None:
     global _in_hand
     _in_hand = doc["id"]
     try:
-        _run_stage(stage, doc)
+        # Only the worker is started again by itself, so only the worker may be ended
+        with lifecycle.guarded(SILENT) if doc.get("background") else nullcontext():
+            _run_stage(stage, doc)
     finally:
         _in_hand = None
 
@@ -185,12 +211,15 @@ def _failed(doc: dict, stage: str, e: Exception) -> None:
         _log.warning("document.attempt_failed", exc=cause, code=err.code, attempt=doc["attempts"])
     db.rows("""UPDATE documents SET error=%s, failed_stage=%s, lease_until = CASE WHEN %s THEN NULL ELSE now() + interval '20 seconds' END,
                stage = CASE WHEN %s THEN 'failed' ELSE stage END WHERE id=%s""", (str(err)[:1000], stage, final, final, doc["id"]))
+    if final:
+        _cover_anyway(doc["id"])
 
 
 def process_documents(limit: int | None = None, background: bool = False) -> int:
     """Works in the order of NEXT: everything is identified before any book is read in full. In the background, all of it gives way to questions,
     because cataloguing can use the same model as the answer."""
     done = 0
+    leave_out_stoppers()
     while limit is None or done < limit:
         for stage in NEXT:
             if lifecycle.stopping() or (background and make_room()):
@@ -216,6 +245,13 @@ def retry_failed() -> int:
                           attempts=0, error=NULL, failed_stage=NULL WHERE stage='failed' RETURNING id"""))
 
 
+def read_outdated_again() -> int:
+    """Queues the books that an older READ_VERSION read. Their identity, their scanned pages and, until the new ones are ready, their passages stay.
+    A book in work is left alone: it would be marked as done by the step that is running."""
+    return len(db.rows("""UPDATE documents SET stage='identified', attempts=0, error=NULL, lease_until=NULL
+                          WHERE stage IN ('extracted','ready') AND read_version IS DISTINCT FROM %s AND (lease_until IS NULL OR lease_until < now()) RETURNING id""", (passages.READ_VERSION,)))
+
+
 def cover_path(doc_id: int) -> Path:
     return settings().data_dir.expanduser() / "covers" / f"{doc_id}.jpg"
 
@@ -231,8 +267,17 @@ def write_cover(doc_id: int) -> None:
     part.replace(cover)  # a reader never sees half a picture
 
 
+def _cover_anyway(doc_id: int) -> None:
+    """A document that failed is still on the shelf, so it gets a drawn cover. Without one it stays as it is."""
+    try:
+        if not cover_path(doc_id).exists():
+            write_cover(doc_id)
+    except Exception as e:
+        _log.warning("cover.failed", exc=e, document_id=doc_id)
+
+
 def redraw_covers() -> int:
-    ids = [r["id"] for r in db.rows("SELECT id FROM documents WHERE stage NOT IN ('added','failed') ORDER BY id")]
+    ids = [r["id"] for r in db.rows("SELECT id FROM documents WHERE stage <> 'added' ORDER BY id")]
     for i in ids:
         write_cover(i)
     return len(ids)
@@ -308,7 +353,7 @@ def set_aside_copy(s: Work) -> dict:
 
 def read_all_pages(s: Work) -> dict:
     doc = s["doc"]
-    kept = {r["page_no"] - 1: r["text"] for r in db.rows("SELECT page_no, text FROM pages WHERE document_id=%s", (doc["id"],))}
+    kept = {r["page_no"] - 1: r["text"] for r in db.rows("SELECT page_no, text FROM pages WHERE document_id=%s AND btrim(text) <> ''", (doc["id"],))}  # a blank one may be a page that nothing could read
     def save(i, text, by):
         db.rows(SAVE_PAGE, (doc["id"], i + 1, text))
         db.rows("UPDATE documents SET extractor=%s WHERE id=%s", (by, doc["id"]))
@@ -327,7 +372,7 @@ def split_passages(s: Work) -> dict:
         cur.executemany("INSERT INTO pages (document_id, page_no, text) VALUES (%s,%s,%s)", [(doc["id"], n, t) for n, t in enumerate(pages, 1)])
         cur.executemany("INSERT INTO chunks (document_id,page_no,seq,section,text,tokens) VALUES (%s,%s,%s,%s,%s,%s)",
                         [(doc["id"], n, i, title, t, int(len(t.split()) * 1.35)) for i, (n, title, t) in enumerate(chunks)])
-        cur.execute("UPDATE documents SET extractor=%s WHERE id=%s", (s["extractor"], doc["id"]))
+        cur.execute("UPDATE documents SET extractor=%s, read_version=%s WHERE id=%s", (s["extractor"], passages.READ_VERSION, doc["id"]))
     return {}
 
 
@@ -348,8 +393,10 @@ def embed_passages(s: Work) -> dict:
 
 
 def check_book(s: Work) -> dict:
-    """Did the whole book arrive? The shares are scores on this trace, so the books to look at can be found in Langfuse."""
+    """Did the whole book arrive? What is missing is kept with the book, and shown on the Add page and in `make progress`. The book can be
+    searched all the same, because most of it is better than none of it. The shares are scores on this trace."""
     found = check(s["doc"]["id"], s["ai"])
+    db.rows("UPDATE documents SET faults=%s WHERE id=%s", (found["faults"], s["doc"]["id"]))
     for name, share in found["shares"].items():
         tracing.score(f"book: {name}", share)
     tracing.score("book: complete", not found["faults"])
@@ -361,10 +408,18 @@ def first_step(s: Work) -> str:
     return {"identify": "read_first_pages", "extract": "read_all_pages", "embed": "embed_passages" if s["ai"] else "check_book"}[s["stage"]]
 
 
+def _alive(node: Callable) -> Callable:
+    @wraps(node)
+    def run(s: Work) -> dict:
+        lifecycle.alive()
+        return node(s)
+    return run
+
+
 def build():
     g = StateGraph(Work)
     for node in (read_first_pages, identify_document, embed_summary, save_catalogue, set_aside_copy, read_all_pages, split_passages, embed_passages, check_book):
-        g.add_node(node.__name__, tracing.step(node))
+        g.add_node(node.__name__, tracing.step(_alive(node)))
     g.add_conditional_edges(START, first_step, ["read_first_pages", "read_all_pages", "embed_passages", "check_book"])
     g.add_edge("read_first_pages", "identify_document")
     g.add_conditional_edges("identify_document", lambda s: "embed_summary" if s["ai"] else "save_catalogue", ["embed_summary", "save_catalogue"])

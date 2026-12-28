@@ -71,11 +71,19 @@ export default function Add() {
         </section>
       )}
 
+      {!!p?.incomplete.length && (
+        <section>
+          <h2>Ready, but not complete</h2>
+          <p className="quiet">You can search these. Something was missing when their pages were checked.</p>
+          <ul className="issues">{p.incomplete.map((d) => <li key={d.id}><p><Link href={`/doc/${d.id}`}>{d.title}</Link></p><p className="quiet">{d.faults.map((f) => FAULT[f] ?? f).join(", ")}</p></li>)}</ul>
+        </section>
+      )}
+
       {!!p?.folders.length && (
         <section>
           <h2>Folders</h2>
           <ul className="folders">{p.folders.map((f) => (
-            <li key={f.path}><div><p>{f.label === "Added files" ? "Files you dropped or chose" : f.path}</p><p className="quiet">{FOLDER[f.status]}{f.files > 0 && `, ${count(f.files, "file")}`}</p></div>
+            <li key={f.path}><div><p>{f.label === "Added files" ? "Files you dropped or chose" : f.path}</p><p className="quiet">{FOLDER[f.status]}{f.files > 0 && `, ${count(f.files, "file")}`}</p>{notRead(f.skipped) && <p className="quiet">{notRead(f.skipped)}</p>}</div>
               <button onClick={() => confirm(`Remove ${f.label === "Added files" ? "these files" : f.path} from your library?\n\nIts documents, highlights and notes leave Bookhound. The files on disk stay where they are.`) && act("/folders/remove", { path: f.path })}>Remove</button></li>))}</ul>
         </section>
       )}
@@ -83,6 +91,16 @@ export default function Add() {
   );
 }
 
+// The names come from LEAST in ai/bookhound/ingestion/check.py
+const FAULT: Record<string, string> = {
+  "pages with text": "many pages have no text", "words kept": "some words are missing", "layout kept": "code or tables lost lines", readable: "some letters could not be read",
+  "with a vector": "part of it can not be found by meaning", "no passage": "no text to search", "a passage is too long": "a passage is too long",
+};
+/** Files of a kind that Bookhound can not read, so that nobody waits for them. Pictures and the like are left out. */
+const notRead = (skipped: Record<string, number>) => {
+  const kinds = Object.entries(skipped).filter(([k]) => k !== "other" && k !== "unreadable").map(([k, n]) => `${n.toLocaleString()} ${k}`);
+  return [kinds.length ? `Not read, because Bookhound can not read this kind of file: ${kinds.join(", ")}.` : "", skipped.unreadable ? `${count(skipped.unreadable, "file")} could not be opened.` : ""].filter(Boolean).join(" ");
+};
 const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 const wait = (s: number) => (s < 90 ? "a minute" : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`);
 

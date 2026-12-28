@@ -29,7 +29,7 @@ FIELDS = frozenset({
     "request_id", "route", "method", "status", "ms", "user", "document_id", "run_id", "trace_id", "stage", "attempt",
     "code", "outcome", "reason", "component", "model", "purpose", "tool", "n", "pages", "chunks", "passages", "batch",
     "bytes", "extractor", "file_type", "steps", "count", "seconds", "signal", "pid", "detail", "queued", "paused", "delay",
-    "page", "added", "unchanged", "unreadable", "set_aside", "source", "client",
+    "page", "added", "unchanged", "unreadable", "set_aside", "skipped", "source", "client",
 })
 QUIET_ROUTES = frozenset({"/health", "/ingestion", "/models", "/ready"})  # polled every few seconds, logged only when they fail
 

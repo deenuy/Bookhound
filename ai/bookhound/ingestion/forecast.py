@@ -9,9 +9,11 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from .. import db
+from ..errors import AppError
 from .extract import _page_text, _scans
 from .folders import get_state
 from .ingest import EMBED_BATCH
+from .passages import READ_VERSION
 
 SAMPLE = 12              # pages looked at in each file, spread over the whole book
 STUCK = 20 * 60          # seconds without a sign of work
@@ -71,8 +73,8 @@ def forecast() -> dict:
     hours = {"scanned pages": scan_pages * speed["scan"] / 3600, "other pages": (picture_pages * speed["picture"] + len(waiting) * speed["read"]) / 3600, "vectors": todo / EMBED_BATCH * speed["batch"] / 3600}
     worker, paused = get_state("worker", {"at": 0, "doing": "stopped"}), bool(get_state("paused", False))
     left = books("added", "identified", "extracted")
-    # Trying again helps after a crash or a time-out. A file without any text fails the same way every time
-    again = db.one("SELECT count(*)::int AS n FROM documents WHERE stage='failed' AND error NOT LIKE 'No text found%%'")["n"]
+    # Trying again helps after a time-out. A file without any text, or one that ends the reader, fails the same way every time
+    again = db.one("SELECT count(*)::int AS n FROM documents WHERE stage='failed' AND error <> ALL(%s)", ([str(AppError(c)) for c in ("NO_TEXT", "READER_STOPPED")],))["n"]
     verdict, then = _verdict(left, failed, again, paused, worker, quiet, now is not None)
     return {
         "verdict": verdict, "next": then,
@@ -85,7 +87,16 @@ def forecast() -> dict:
         "hours left, about": {k: round(v, 1) for k, v in hours.items()} | {"in all": round(sum(hours.values()), 1)},
         "stored passages": _quality(),
         "failed": db.rows("SELECT id AS book, failed_stage AS step, left(error, 120) AS reason FROM documents WHERE stage='failed' ORDER BY id LIMIT 20"),
+        "ready but incomplete": db.rows("SELECT id AS book, faults FROM documents WHERE stage='ready' AND faults <> '{}' ORDER BY id LIMIT 20"),
+        "read by an older version": db.one("SELECT count(*)::int AS n FROM documents WHERE stage IN ('extracted','ready') AND read_version IS DISTINCT FROM %s", (READ_VERSION,))["n"],
+        "files not read": _skipped(),
     }
+
+
+def _skipped() -> dict:
+    """How many files of each kind were passed over in the watched folders. Only the kind is known here, never a name."""
+    return {r["kind"]: r["n"] for r in db.rows("""SELECT s.key AS kind, sum(s.value::int)::int AS n FROM app_state a CROSS JOIN LATERAL jsonb_each_text(a.value) s
+        WHERE a.key IN (SELECT 'skipped:' || path FROM folders) GROUP BY 1 ORDER BY s.key = 'other', 2 DESC""")}
 
 
 def _quality() -> dict:
@@ -138,4 +149,9 @@ def as_text(r: dict) -> str:
     lines.append(f"Passages     {q['passages']:,} stored, {q['with a vector']:,} with a vector, typically {q['tokens in a typical one, about']} tokens. Vector index: {'yes' if q['vector index'] else 'not yet'}")
     lines += [f"  look at    {q[k]:,} {k}" for k in ("with unreadable characters", "ready books with a missing vector") if q[k]]
     lines += [f"  book {f['book']} failed to {f['step']}: {f['reason']}" for f in r["failed"]]
+    lines += [f"  book {f['book']} is ready but not complete: {', '.join(f['faults'])}" for f in r["ready but incomplete"]]
+    if n := r["read by an older version"]:
+        lines.append(f"  {n:,} {'book was' if n == 1 else 'books were'} read by an older version. To read them again: cd ai && uv run bookhound read-outdated-again")
+    if r["files not read"]:
+        lines.append("Not read     " + ", ".join(f"{n:,} {kind}" for kind, n in r["files not read"].items()) + ". Bookhound does not read these kinds of file")
     return "\n".join(lines + ([""] + [f"Next: {n}" for n in r["next"]] if r["next"] else []))

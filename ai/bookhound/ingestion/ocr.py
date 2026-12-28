@@ -20,7 +20,7 @@ from pathlib import Path
 import openai
 import pypdfium2 as pdfium
 
-from .. import errors, log
+from .. import errors, lifecycle, log
 from ..config import settings
 from ..llm import models
 
@@ -113,6 +113,7 @@ def read(path: Path, pages: Iterable[int], vision: bool = False) -> Iterator[tup
     name, classical = engine()
     vision = vision and can_look()
     for i in pages:
+        lifecycle.alive()
         text = classical(path, [i])[0]
         seen = _look(path, i) if vision else None
         if seen and agree(seen, text):
