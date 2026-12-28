@@ -7,7 +7,7 @@ const PERIODS = new Set([7, 30, 90, 365]);
 const FEATURES = new Set(["ask", "search", "reading", "recommend", "online", "eval", "other"]);
 const SUMS = `count(*)::int AS calls, coalesce(sum(m.input_tokens), 0)::float8 AS input, coalesce(sum(m.cached_tokens), 0)::float8 AS cached,
   coalesce(sum(m.output_tokens), 0)::float8 AS output, coalesce(sum(m.thinking_tokens), 0)::float8 AS thinking, coalesce(sum(m.cost_usd), 0)::float8 AS cost,
-  count(*) FILTER (WHERE m.cost_usd IS NULL AND m.own = false)::int AS unpriced, count(*) FILTER (WHERE NOT m.ok)::int AS failed`;
+  count(*) FILTER (WHERE m.cost_usd IS NULL AND m.own = false)::int AS unpriced, count(*) FILTER (WHERE m.own IS NULL AND m.cost_usd IS NULL)::int AS older, count(*) FILTER (WHERE NOT m.ok)::int AS failed`;
 const EMBEDDING = `m.purpose IN ('embed', 'embed_query')`;
 
 const amount = (v: unknown, most: number) => { const n = typeof v === "number" ? v : NaN; return Number.isFinite(n) && n >= 0 && n <= most ? n : null; };

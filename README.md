@@ -195,6 +195,7 @@ These need a chat model, so use your own library.
 | Write a second version of a prompt | Copy `prompts/write/v1.md` to `v2.md` | `uv run bookhound eval answers --prompt write=v2` |
 | Give the agent another read-only tool | `tools/` | Ask a question that needs it |
 | Compare two chat models | `CHAT_MODEL` in `.env` | `uv run bookhound eval answers` |
+| See tokens and cost, and set a budget | **AI usage** | [Usage guide](docs/USAGE-GUIDE.md) |
 | Watch each step, its input and its time | `tracing.py` | [Tracing guide](docs/TRACING-GUIDE.md), with Langfuse |
 | Learn error analysis on real answers | **Quality**, then **Review answers** | [Eval runbook](docs/AI-EVAL-RUNBOOK.md) |
 | Check the checker against your own labels | `evals.py` | `uv run bookhound eval checker` |

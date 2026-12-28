@@ -61,7 +61,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | --- | --- |
 | `server.py`, `cli.py` | The HTTP service and the command line |
 | `config.py`, `db.py` | Settings from `.env`, the connection pool and the migration |
-| `tracing.py` | Usage rows in Postgres and optional Langfuse. Wrap every graph node in `step` and every run in `trace` |
+| `tracing.py` | The ledger of model calls in Postgres, the budget check, and optional Langfuse. A new feature gets its name in `FEATURES`. Wrap every graph node in `step` and every run in `trace` |
 | `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
 | **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps |
 | **`prompts/`** | What the model is told, one folder for each step and one file for each version. `__init__.py` says which version is in use |
@@ -97,6 +97,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 | `shelves.ts` | Want to read, reading now, finished, and a reader's own collections, stored as tags |
 | `notebooks.ts` | Notebooks, recent questions and searches, conversations |
 | `feedback.ts` | Thumbs up or down on an answer, with reasons and a comment |
+| `usage.ts` | Tokens, cost, prices and the budget, all from `model_calls` |
 | `add.ts`, `ai.ts` | Uploads, folders and models, then requests forwarded to Python and the quality page |
 
 **`web/`** has pages in `app/`, shared parts in `components/`, and `lib.ts` for types and API calls. `Shell.tsx` is the sidebar, account menu and sign-in page. `Shelf.tsx` has covers in rows, cards and the timeline, and collections. `Ask.tsx` is the conversation. `Reader.tsx` uses `PdfPage.tsx` and `EpubPage.tsx`. All colours are in `app/globals.css`. `prefs.ts` keeps theme and sidebar state in cookies. `clicks.ts` notes what is pressed, in ids and codes.

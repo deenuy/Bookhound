@@ -5,7 +5,7 @@ import { useMe } from "@/components/Shell";
 import { Problem, useApi } from "@/components/ui";
 import { api } from "@/lib";
 
-type Sums = { calls: number; input: number; cached: number; output: number; thinking: number; cost: number; unpriced: number; failed: number };
+type Sums = { calls: number; input: number; cached: number; output: number; thinking: number; cost: number; unpriced: number; older: number; failed: number };
 type Line = Sums & { name: string };
 type Price = { model: string; kind: "text" | "embedding"; input_usd: number; cached_usd: number; output_usd: number; source: string; since: string; would_cost: number };
 type Usage = {
@@ -32,7 +32,7 @@ const cost = (s: Sums) => (s.unpriced === s.calls ? "no price" : s.unpriced ? `$
 function Table({ head, lines, label }: { head: string; lines: Line[]; label: (l: Line) => React.ReactNode }) {
   const all = Math.max(1, lines.reduce((a, l) => a + l.input + l.output, 0));
   return (
-    <div className="wide"><table><thead><tr><th>{head}</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Share of tokens</th><th>Cost</th><th>No use</th></tr></thead>
+    <div className="sideways"><table><thead><tr><th>{head}</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Share of tokens</th><th>Cost</th><th>Unusable</th></tr></thead>
       <tbody>{lines.map((l) => { const share = (l.input + l.output) / all; return <tr key={l.name}><th>{label(l)}</th><td>{l.calls.toLocaleString()}</td><td>{tokens(l.input)}</td><td>{tokens(l.output)}</td>
         <td><span className="share"><i style={{ width: `${share * 100}%` }} /></span> {share > 0 && share < 0.01 ? "under 1" : Math.round(share * 100)}%</td><td>{cost(l)}</td><td>{l.failed || ""}</td></tr>; })}</tbody></table></div>
   );
@@ -47,7 +47,7 @@ export default function Page() {
   const Said = ({ at }: { at: string }) => said.where !== at ? null : said.bad ? <Problem text={said.text} /> : <p className="quiet" role="status">{said.text}</p>;
   if (!data) return <Problem text={error} />;
   const t = data.total, sum = t.input + t.output, top = Math.max(1, ...data.buckets.map((b) => b.input + b.output));
-  const allOwn = data.models.every((m) => m.own !== false), named = new Set(data.prices.map((p) => p.model));
+  const named = new Set(data.prices.map((p) => p.model));
   const missing = data.models.filter((m) => m.own === false && m.unpriced > 0).map((m) => m.name);
   return (
     <div className="quality usage">
@@ -59,7 +59,7 @@ export default function Page() {
       </div>
       <Problem text={error} />
       <dl className="tiles">
-        <div><dt>Cost</dt><dd>{cost(t)}</dd><dd className="quiet">{!t.calls ? "nothing was used" : allOwn && !t.cost ? "all on your own computers" : t.unpriced ? `${count(t.unpriced, "call")} without a price` : "at the prices below"}</dd></div>
+        <div><dt>Cost</dt><dd>{cost(t)}</dd><dd className="quiet">{!t.calls ? "nothing was used" : t.unpriced ? `${count(t.unpriced, "call")} without a price` : t.older ? `without ${count(t.older, "call")} from before costs were kept` : t.cost ? "at the prices below" : "all on your own computers"}</dd></div>
         <div><dt>Tokens</dt><dd>{tokens(sum)}</dd><dd className="quiet">{tokens(t.input)} in, {tokens(t.output)} out</dd></div>
         <div><dt>Calls</dt><dd>{t.calls.toLocaleString()}</dd><dd className="quiet">{t.cached ? `${Math.round((t.cached / t.input) * 100)}% of input was cached` : t.thinking ? `${tokens(t.thinking)} tokens of thinking` : `${tokens(t.calls ? sum / t.calls : 0)} tokens each`}</dd></div>
         <div><dt>A typical question</dt><dd>{data.questions.typical == null ? "none yet" : tokens(data.questions.typical)}</dd><dd className="quiet">{data.questions.n ? `tokens. The largest of ${data.questions.n.toLocaleString()} took ${tokens(data.questions.most!)}` : "asked in this period"}</dd></div>
@@ -78,8 +78,8 @@ export default function Page() {
       {t.calls > 0 && <>
         <section><h2>What it was for</h2><Table head="Feature" lines={data.features} label={(l) => FEATURES[l.name] ?? l.name} /></section>
         <section><h2>Models</h2>
-          <div className="wide"><table><thead><tr><th>Model</th><th>Runs on</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Typical time</th><th>Cost</th></tr></thead>
-            <tbody>{data.models.map((m) => <tr key={m.name}><th>{m.name}</th><td>{m.own === false ? "a service" : "your computers"}</td><td>{m.calls.toLocaleString()}</td><td>{tokens(m.input)}</td><td>{tokens(m.output)}</td><td>{m.p50 < 1000 ? `${Math.round(m.p50)} ms` : `${(m.p50 / 1000).toFixed(1)} s`}</td><td>{cost(m)}</td></tr>)}</tbody></table></div>
+          <div className="sideways"><table><thead><tr><th>Model</th><th>Runs on</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Typical time</th><th>Cost</th></tr></thead>
+            <tbody>{data.models.map((m) => <tr key={m.name}><th>{m.name}</th><td>{m.own === false ? "a service" : m.own ? "your computers" : "not recorded"}</td><td>{m.calls.toLocaleString()}</td><td>{tokens(m.input)}</td><td>{tokens(m.output)}</td><td>{m.p50 < 1000 ? `${Math.round(m.p50)} ms` : `${(m.p50 / 1000).toFixed(1)} s`}</td><td>{cost(m)}</td></tr>)}</tbody></table></div>
         </section>
         <section><h2>Steps</h2><Table head="Step" lines={data.steps} label={(l) => STEPS[l.name] ?? l.name.replaceAll("_", " ")} /></section>
         {data.readers.length > 1 && <section><h2>Readers</h2><Table head="For" lines={data.readers} label={(l) => (!l.name ? "The library itself" : l.name === me.user ? "You" : l.name)} /></section>}
@@ -99,9 +99,9 @@ export default function Page() {
       <section>
         <h2>Prices</h2>
         {missing.length > 0 && <Problem text={`No price for ${missing.join(", ")}, so its cost is not in the numbers above.`} />}
-        {data.prices.length > 0 ? <div className="wide"><table><thead><tr><th>Model</th><th>In</th><th>Cached in</th><th>Out</th><th>Since</th><th>This work would cost</th></tr></thead>
+        {data.prices.length > 0 ? <div className="sideways"><table><thead><tr><th>Model</th><th>In</th><th>Cached in</th><th>Out</th><th>Since</th><th>This work would cost</th></tr></thead>
           <tbody>{data.prices.map((p) => <tr key={p.model}><th>{p.model}{/^https:\/\//.test(p.source) && <> <a href={p.source} target="_blank" rel="noreferrer">source</a></>}</th><td>{rate(p.input_usd)}</td><td>{rate(p.cached_usd)}</td><td>{p.kind === "embedding" ? "" : rate(p.output_usd)}</td><td>{date(p.since)}</td><td>{usd(p.would_cost)} <span className="quiet">{p.kind === "embedding" ? "for vectors" : "for reading and writing"}</span></td></tr>)}</tbody></table></div>
-          : <p className="empty">No prices yet, and none are needed while every model runs on your own computers. Add the price of a service you think of using, and see what this work would have cost there.</p>}
+          : <p>No prices yet, and none are needed while every model runs on your own computers. Add the price of a service you think of using, and see what this work would have cost there.</p>}
         <p className="quiet">US dollars for a million tokens. Services count tokens a little differently, so take &quot;would cost&quot; as a guide.</p>
         {data.owner && <details><summary>Add a price</summary>
           <form className="fields" onSubmit={async (e) => { e.preventDefault(); const form = e.currentTarget, f = new FormData(form), n = (k: string) => (f.get(k) ? Number(f.get(k)) : null);

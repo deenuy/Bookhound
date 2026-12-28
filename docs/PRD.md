@@ -10,6 +10,7 @@ Older features are described in their own guides and are added here when they ch
 - [Feedback on answers](#feedback-on-answers)
 - [Books that are ready](#books-that-are-ready)
 - [Your profile](#your-profile)
+- [AI usage](#ai-usage)
 
 ## Recently opened
 
@@ -241,3 +242,50 @@ The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` and `/api/
 ### How to tell that it works
 
 The automated tests are in `api/test/account.test.ts`. By hand: change your name and location, and see them in the menu at the lower left.
+
+## AI usage
+
+**State:** built, not yet released.
+
+### The need
+
+Today every model runs on the owner's computer and costs nothing. Tomorrow one may be a paid service. The owner wants to know what each part of the work takes before that day, what it would cost, and wants a limit that holds.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| U1 | Every call to a model is written down once, with its tokens, model, step, feature, reader and whether it was usable. Tries that failed count too |
+| U2 | Cached input and thinking are counted apart, because services bill them differently |
+| U3 | The cost of a call is set when it is made, with the price of that day. A later price does not change it |
+| U4 | A cost that is not known is said to be unknown, and never shown as zero |
+| U5 | A page shows cost, tokens and calls by day, feature, model, step and reader, for a week to a year |
+| U6 | The owner enters prices. None are built in, because they go out of date |
+| U7 | For each price the page shows what the work of the period would have cost |
+| U8 | A budget for a month can stop paid calls. Models on the owner's own computers go on, and a book waits rather than fails |
+| U9 | The owner sees all use, and another reader only their own |
+| U10 | Deleting a book, a question or an account does not delete what it cost |
+
+### Data
+
+| Table | Holds |
+|---|---|
+| `model_calls` | One row for each call. It existed before and has seven new columns |
+| `model_prices` | Dollars for a million tokens, with the day from which they hold |
+| `app_state`, key `ai_budget` | The budget and whether to stop |
+
+The page uses `GET /api/usage`, `POST /api/usage/prices` and `PUT /api/usage/budget`.
+
+### Privacy
+
+- No question and no book text is kept in these tables.
+- Prices are typed in. Nothing is looked up on the internet.
+
+### Left out
+
+- Limits for each reader, and a notification when most of the budget is spent.
+- Comparing with the invoice of a service.
+
+### How to tell that it works
+
+The automated tests are in `ai/tests/test_usage.py` and `api/test/usage.test.ts`. By hand: ask a question, open AI usage, choose Ask, and see its calls. [USAGE-GUIDE.md](USAGE-GUIDE.md) explains the page.
