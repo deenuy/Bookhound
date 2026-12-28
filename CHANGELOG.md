@@ -17,14 +17,25 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 - Fixed the Quality page showing titles and answer text from documents a reader may not open, so each reader sees only what they are allowed to see.
 - Fixed the counts of documents and of reports on the Quality page including other readers, so each reader sees only their own.
+- Prevented a result from looking reviewed when it used questions that nobody has reviewed, because each run now records which questions it used.
 
 ### Changed
 
 - Changed the Quality page so it shows the commands for evaluations under "For developers" and does not run them, so a long evaluation never ties up the model that search and answers share.
 
-### Prevented
+## What's New in Bookhound 0.5.2 - 2026-12-28
 
-- Prevented a result from looking reviewed when it used questions that nobody has reviewed, because each run now records which questions it used.
+The first release on GitHub, with a starter setup for macOS, Linux and Windows.
+
+### New Features
+
+- Added a starter setup for macOS, Linux and Windows that shows what is missing, asks before it installs, and opens a sample library, making the first look possible without any preparation.
+- Added a list of everything Bookhound needs, with versions, memory and disk, so you know before you begin whether your computer is enough.
+- Added a guard that stops books, logs, databases and secrets from entering the repository, preventing a private library from being published by accident.
+
+### UX Improvements
+
+- Added the version that is running beside the name. It follows a new release within a minute, also on a page that was open all along, and one press loads the new pages.
 
 ## What's New in Bookhound 0.5.1 - 2026-12-28
 

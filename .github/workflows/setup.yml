@@ -1,0 +1,44 @@
+# Does the starter setup work for somebody who has nothing installed? An empty Ubuntu with an ordinary user, as in WSL.
+name: starter setup
+on:
+  pull_request:
+    paths: [setup.sh, setup.ps1, Makefile, infra/dev.sh, .env.example, db/schema.sql, ai/pyproject.toml, package.json, .github/workflows/setup.yml]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ubuntu:24.04
+    steps:
+      - run: apt-get update -q && apt-get install -y -q git sudo curl ca-certificates
+      - uses: actions/checkout@v4
+      - name: An ordinary user with a fresh copy
+        run: |
+          useradd -m -s /bin/bash reader
+          echo 'reader ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/reader
+          cp -R "$GITHUB_WORKSPACE" /home/reader/Bookhound && chown -R reader:reader /home/reader/Bookhound
+      - run: su - reader -c 'cd ~/Bookhound && ./setup.sh --check'
+      - name: Set up, start the sample library and search it
+        run: |
+          su - reader -c 'cd ~/Bookhound && ./setup.sh --demo --yes' > /tmp/demo.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf -m 5 http://127.0.0.1:3000/api/ready > /dev/null && break; sleep 10; done
+          tail -40 /tmp/demo.log
+          for i in $(seq 1 30); do
+            curl -sf -m 20 -H 'content-type: application/json' -d '{"q":"rank fusion"}' http://127.0.0.1:3000/api/search > /tmp/found.json && grep -q 'Practical Retrieval Systems' /tmp/found.json && { echo 'Found the sample book.'; exit 0; }
+            sleep 5
+          done
+          tail -60 /tmp/demo.log; echo 'The sample library did not answer.'; exit 1
+      - name: A second run changes nothing
+        run: su - reader -c 'cd ~/Bookhound && OLLAMA=0 make tools db'
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The script can be read by the PowerShell that comes with Windows, and -Check changes nothing
+        shell: powershell
+        run: |
+          $bad = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\setup.ps1", [ref]$null, [ref]$bad)
+          if ($bad) { $bad | ForEach-Object { Write-Host $_ }; exit 1 }
+          powershell -ExecutionPolicy Bypass -File setup.ps1 -Check

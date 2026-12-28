@@ -1,7 +1,7 @@
 """Covers. A book keeps its own. Papers, and files whose first page is only text, get a drawn one, so that a shelf reads at a glance.
 
 Drawing uses no model, and the same document always gets the same cover. The label says what kind of document it is,
-the colour follows its topic, and nothing is shown that is not known. The design comes from the curriculum covers in KAbot.
+the colour follows its topic, and nothing is shown that is not known.
 """
 import io
 from functools import lru_cache
