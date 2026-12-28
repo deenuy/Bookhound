@@ -8,6 +8,7 @@ Older features are described in their own guides and are added here when they ch
 - [Ask your library](#ask-your-library)
 - [Export a conversation](#export-a-conversation)
 - [Feedback on answers](#feedback-on-answers)
+- [Books that are ready](#books-that-are-ready)
 
 ## Recently opened
 
@@ -159,3 +160,37 @@ A reader sees at once whether an answer helped. Without a quick way to say so, t
 ### How to tell that it works
 
 The automated tests are in `api/test/feedback.test.ts`. By hand: press the thumb down, choose two reasons, send, and reload. The thumb is still down, and `answer_feedback` has one row with both reasons.
+
+## Books that are ready
+
+**State:** built, not yet released.
+
+### The need
+
+A folder fills, and the library is read for hours. The reader wants to know when a book can be searched, without hundreds of messages and without hearing about books they may not open.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| B1 | A book that becomes ready for the first time gives its readers one notification, after the check at the end of ingestion |
+| B2 | A book that is ready but not complete says so |
+| B3 | A retry, a re-read or a restart gives no second notification |
+| B4 | Books that arrive close together share one entry that counts up and names the newest. A book on its own gets its own entry |
+| B5 | Pressing the entry opens the book, or the library with the newest first |
+| B6 | Books that were ready before this version give nothing |
+| B7 | The person who uploaded a file is not told twice, and the owner gets one summary at the end of a large import |
+| B8 | A failed book keeps its own message. A notification that can not be written never slows or fails a book |
+
+### Privacy
+
+- A reader hears only about books they may open. The entry holds ids, and titles are looked up when it is read.
+- A book that is withdrawn leaves no name and no count.
+
+### Left out
+
+- E-mail and messages outside the app.
+
+### How to tell that it works
+
+The automated tests are in `api/test/notify.test.ts` and `ai/tests/test_notify.py`. By hand: add three files at once and watch one entry count up. Add a single file later, and it has its own entry.
