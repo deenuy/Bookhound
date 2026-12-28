@@ -90,12 +90,15 @@ def by_rules(f: Front, ext: str = ".pdf") -> dict:
     return {"doc_type": best, "confidence": round(score[best] / total * min(score[best] / 4, 1), 2), "evidence": why[best]}
 
 
+PLACEHOLDER = re.compile(r"author(\s+names?)?(\s+here)?|unknown|admin|user|title|name", re.I)  # what a template says before anyone fills it in
+
+
 def split_authors(text: str) -> list[str]:
     """Names in reading order. Knows "Doe, Jane; Roe, Sam", "Doe, Jane" and "Jane Doe, Sam Roe & Kim Poe"."""
     def turn(name: str) -> str:
         last, _, first = (x.strip() for x in name.partition(","))
         return f"{first} {last}" if first and "," not in first and not re.match(r"(jr|sr|ph\.?d|md|inc|ltd|llc)\b", first, re.I) else name
-    text = text.strip(" ;,")
+    text = re.sub(r"\s*\|\s*", "; ", text).strip(" ;,")
     if ";" in text:
         names = [x for n in text.split(";") for x in (n.split(",") if n.count(",") > 1 else [turn(n.strip())])]
     elif re.fullmatch(r"[^\s,&]+,\s*[^\s,&]+(\s+[^\s,&]+)?", text) and " and " not in text:
@@ -103,7 +106,7 @@ def split_authors(text: str) -> list[str]:
     else:
         names = re.split(r"[,&]| and ", text)
     # Export tools leave their own file name in this field, such as "welcome.html".
-    return list(dict.fromkeys(n for x in names if (n := x.strip()) and not re.search(r"\.(x?html?|docx?|pdf|indd|tex)$|^(unknown|admin|user|author)$", n, re.I)))[:12]
+    return list(dict.fromkeys(n for x in names if (n := x.strip()) and not PLACEHOLDER.fullmatch(n) and not re.search(r"\.(x?html?|docx?|pdf|indd|tex)$", n, re.I)))[:12]
 
 
 PERSON = re.compile(r"[^\W\d_][\w.'\u2019-]*(\s+[^\W\d_][\w.'\u2019-]*){1,4}")
@@ -134,12 +137,14 @@ def _title(f: Front, path: Path, text: str) -> tuple[str, bool]:
     if (m := re.search(r"\s*\(for [^)]*\)?$", meta)) and m[0].strip().lower() not in path.stem.lower():
         meta = meta[:m.start()]
     number = not re.search(r"[^\W\d_]", meta) and meta not in path.stem  # an order number, but not a book called "1984"
-    bad = not meta or number or len(meta) < 5 or re.search(r"\.(docx?|pdf|tex|indd|dvi|x?html?)$|^microsoft word|^untitled|^\(?anonymous", meta, re.I)
+    bad = not meta or number or len(meta) < 5 or PLACEHOLDER.fullmatch(meta) or re.search(r"\.(docx?|pdf|tex|indd|dvi|x?html?)$|^microsoft word|^untitled|^\(?anonymous", meta, re.I)
     if not bad:
         return meta, True
-    if 6 <= len(f.headline) <= 150 and not COVER.search(f.headline):
-        return f.headline, True
     known = from_name(path.stem, text)[0]
+    # A cover can set one word of the title far larger than the rest. Then the file name knows more, when the first pages hold it as well.
+    part = " " not in f.headline.strip() and f.headline.lower() in known.lower() and len(known) > len(f.headline)
+    if 6 <= len(f.headline) <= 150 and not COVER.search(f.headline) and not part:
+        return f.headline, True
     return (known, True) if known else (re.sub(r"[_\-.]+", " ", path.stem).strip(), False)
 
 

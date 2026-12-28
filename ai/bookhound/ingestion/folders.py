@@ -92,6 +92,17 @@ def scan_due_folder() -> bool:
     return True
 
 
+ESTIMATE_EVERY = 600  # seconds
+
+
+def estimate() -> None:
+    """Keeps the hours that are left for the Add page. It looks into the files that wait, which is too slow for a page that asks every few seconds."""
+    from . import forecast
+    if time.time() - get_state("hours_left", {"at": 0})["at"] < ESTIMATE_EVERY:
+        return
+    set_state("hours_left", {"at": time.time(), "hours": forecast.forecast()["hours left, about"]["in all"]})
+
+
 def watch(stop=lambda: False) -> None:
     """The background worker. It looks for new files between documents, so a folder added during a long run shows up at once.
     A database that is restarting is waited for, with a pause that grows to a minute, rather than ending the process."""
@@ -115,6 +126,7 @@ def watch(stop=lambda: False) -> None:
                     lifecycle.pause(4)
                     continue
                 report("processing")
+                estimate()
                 if not ingest.process_documents(limit=1, background=True):
                     lifecycle.pause(3)
             else:
@@ -136,17 +148,15 @@ def progress(user: str) -> dict:
     """Everything the Add page shows. Counts cover the whole library, names only what this person may see."""
     counts = {r["stage"]: r["n"] for r in db.rows("SELECT stage, count(*)::int AS n FROM documents GROUP BY 1")}
     seen = "(SELECT name FROM collections WHERE members='{}' OR %(u)s = ANY(members))"
-    rate = db.one("""SELECT count(*)::int AS docs, coalesce(sum(page_count),0)::int AS pages, extract(epoch FROM now() - min(updated_at))::float AS seconds
-                     FROM documents WHERE stage='ready' AND updated_at > now() - interval '10 minutes'""")
-    left = db.one("SELECT coalesce(sum(page_count),0)::int AS pages FROM documents WHERE stage IN ('identified','extracted')")["pages"]
-    # An estimate is shown only when every length is known and there is enough recent work to measure.
-    eta = left / (rate["pages"] / rate["seconds"]) if not counts.get("added") and rate["docs"] >= 5 and rate["pages"] and rate["seconds"] > 20 else None
+    # Shown only when every length is known. Scanned pages come last and take far longer, so the speed of the last few books says little.
+    known = get_state("hours_left", {"at": 0, "hours": 0})
+    eta = known["hours"] * 3600 if not counts.get("added") and time.time() - known["at"] < 6 * ESTIMATE_EVERY else None
     worker = get_state("worker", {"at": 0, "doing": "stopped"})
     active = db.rows(f"SELECT id, title, stage, page_count FROM documents WHERE lease_until > now() AND error IS NULL AND collection IN {seen} LIMIT 3", {"u": user})
     scanning = db.one("SELECT 1 AS x FROM folders WHERE status='scanning'")
     return {
         "counts": counts, "total": sum(counts.values()), "waiting": sum(counts.get(s, 0) for s in ("added", "identified", "extracted")),
-        "eta_seconds": round(eta) if eta else None, "active": active, "paused": get_state("paused", False),
+        "eta_seconds": round(eta) if eta else None, "active": active, "paused": get_state("paused", False), "making_room": ingest.make_room(),
         "worker": worker["doing"] if active or scanning or time.time() - worker["at"] < 30 else "stopped",
         "folders": db.rows("""SELECT path, label, status, files, scanned_at, coalesce((SELECT value FROM app_state WHERE key = 'skipped:' || path), '{}') AS skipped
                               FROM folders ORDER BY created_at"""),

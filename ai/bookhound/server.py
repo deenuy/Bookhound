@@ -144,7 +144,7 @@ def do_search(body: SearchIn, x_user: str = Header()):
     with tracing.trace("search page", id=sid, user=x_user, input=body.q):
         passages = search.search_passages(body.q, scope, body.k, body.mode, per_document=body.k if body.document_id else 3)
         documents = [] if body.document_id else search.search_library(body.q, scope, 6)
-        about = {} if body.document_id else search.describe_matches(body.q, list({p.document_id for p in passages}), scope)
+        about = {} if body.document_id else search.describe_matches(body.q, list({p.document_id for p in passages} | {d["id"] for d in documents}), scope)
     ms = int((time.perf_counter() - start) * 1000)
     if not body.document_id:
         db.rows("""INSERT INTO searches (id,user_id,query,mode,results,latency_ms,notebook_id)

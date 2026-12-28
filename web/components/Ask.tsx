@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { api, askStream, changed, readHref, type Checks, type Run, type Source, type Step } from "@/lib";
+import { api, askStream, changed, readHref, shorten, type Checks, type Run, type Source, type Step } from "@/lib";
 import { Problem, Type } from "./ui";
 
 type Turn = { question: string; answer: string; draft: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number };
@@ -102,7 +102,7 @@ function Answer({ t, onCite, compact }: { t: Turn; onCite?: (s: Source) => void;
       {!!c?.unsupported.length && <ul className="unsupported">{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
       {!compact && cited.length > 0 && (
         <ol className="sources">{cited.map((s) => (
-          <li key={s.n}><span className="cite">{s.n}</span><div><Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link> <Type of={s.doc_type} /><p>{s.text.slice(0, 220)}</p></div></li>
+          <li key={s.n}><span className="cite">{s.n}</span><div><Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link> <Type of={s.doc_type} /><p>{shorten(s.text, 220)}</p></div></li>
         ))}</ol>
       )}
       {t.id && <div className="vote"><span>Was this right?</span>{([[1, "Yes"], [-1, "No"]] as const).map(([v, l]) => (

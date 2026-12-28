@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { Ask } from "@/components/Ask";
 import { Composer } from "@/components/Composer";
 import { Icon } from "@/components/Icon";
+import type { Progress } from "@/components/Drop";
 import { Cover } from "@/components/Shelf";
 import { Problem, Type, useApi } from "@/components/ui";
 import { api, changed, readHref, searchHref, TYPE_NAMES, type Doc, type Notebook, type Passage } from "@/lib";
@@ -36,15 +37,17 @@ function Search() {
   const rank = (p?: Passage) => (result && p ? result.passages.indexOf(p) + 1 : 0) || 1; // the place of a passage, which the click on it carries
   const asking = !!(question || run);
   // One entry for each document, in the order of its best passage. A document found by its name comes first, even when no passage in it matched.
+  // One that only mentions the words in its summary comes last.
   const groups: { d: About; hits: Passage[] }[] = [];
   if (result) {
     const inside = (id: number) => result.passages.filter((p) => p.document_id === id);
     for (const d of result.documents.filter((x) => x.match === "name").slice(0, 3)) groups.push({ d: result.about[d.id] ?? d, hits: inside(d.id) });
     for (const p of result.passages) if (result.about[p.document_id] && !groups.some((g) => g.d.id === p.document_id)) groups.push({ d: result.about[p.document_id], hits: inside(p.document_id) });
+    for (const d of result.documents.filter((x) => x.match === "summary" && !groups.some((g) => g.d.id === x.id)).slice(0, 3)) groups.push({ d: result.about[d.id] ?? d, hits: [] });
   }
   return (
     <div className="results">
-      {!asking && <Composer value={q} notebook={nb} />}
+      {!asking && <Composer value={q} notebook={nb} mode={params.get("mode") ?? ""} type={type} />}
       {nb && <p className="within">{notebook.data ? <>Only in <Link href={`/notebooks/${nb}`}>{notebook.data.name}</Link>. </> : notebook.error ? "That notebook no longer exists. " : ""}<Link href={searchHref({ q, ask: question, mode: params.get("mode") ?? "" })} hidden={!!run}>Use the whole library</Link></p>}
       <Problem text={error} />
       {asking && talk.n > 0 && <Ask key={talk.n} initial={talk.question} run={talk.run} notebook={nb} onSaved={(id) => { saved.current = id; history.replaceState(null, "", searchHref({ run: id, nb })); }} />}
@@ -56,13 +59,19 @@ function Search() {
             {result && <span>{result.latency_ms} ms</span>}
           </div>
           {result && (groups.length ? <div data-surface="search" data-search={result.id}>{groups.map((g) => <Group key={g.d.id} q={q} mode={mode} d={g.d} hits={g.hits} rank={rank} />)}</div>
-            : <p className="empty">{type ? `Nothing matched in this kind of document. Choose All kinds to search everything.` : "No passage matched. Try fewer words, or switch to Meaning."}</p>)}
+            : <p className="empty">{type ? `Nothing matched in this kind of document. Choose All kinds to search everything.` : "No passage matched. Try fewer words, or switch to Meaning."}<Unread /></p>)}
           {result && <Lost key={q} q={q} />}
         </>
       )}
       {!asking && !q && <p className="empty">Search finds passages and titles together. Ask reads the passages and writes an answer with citations.</p>}
     </div>
   );
+}
+
+/** Nothing found can also mean not read yet, so an empty result says how much of the library can be searched in full. */
+function Unread() {
+  const { data } = useApi<Progress>("/ingestion");
+  return data && data.waiting > 0 ? <> Only {(data.counts.ready ?? 0).toLocaleString()} of {data.total.toLocaleString()} documents are read so far. More can be found as the rest are read.</> : null;
 }
 
 type Diagnosis = { cause: string; verdict: string; fix: string; steps: { name: string; ok: boolean | null; detail: string }[]; document_id: number | null; trace: Trace | null };
@@ -131,6 +140,7 @@ function Group({ q, mode, d, hits, rank }: { q: string; mode: string; d: About; 
         <h2><Link href={`/doc/${d.id}`}>{d.title}</Link></h2>
         <p className="meta"><Type of={d.doc_type} />{d.year && <span>{d.year}</span>}{d.authors.length > 0 && <span>{d.authors.slice(0, 3).join(", ")}</span>}</p>
         {!hits.length && <p className="summary">{d.summary}</p>}
+        {d.stage && d.stage !== "ready" && <p className="why">{d.stage === "failed" ? "This file could not be read, so only its title and summary can be found." : hits.length ? "Waiting to be read again. Until then it is found by its words, not by meaning." : "Waiting to be read. Until then it is found by its title and summary."}</p>}
         {!all && hits.map((p) => <Found key={p.id} p={p} rank={rank(p)} />)}
         {all && chapters.map((c) => <section key={c}>{c && <h3>{c}</h3>}{all.filter((p) => chapter(p) === c).map((p) => <Found key={p.id} p={p} short rank={1} />)}</section>)}
         {all && n > all.length && <p className="quiet">The best {all.length} of {n.toLocaleString()} are shown.</p>}

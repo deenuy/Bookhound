@@ -69,15 +69,77 @@ def is_exact(q: str) -> bool:
     return bool(re.search(r'"[^"]+"|\bOR\b|(?:^|\s)-\w', q))
 
 
+# C++, C#, F#, Notepad++. The index drops the signs, which leaves the letter C, so these names are also compared with the text itself.
+SIGNED = re.compile(r"(?<![\w+#])[A-Za-z][A-Za-z0-9]*(?:\+\+\d*|#)(?![\w+#])")
+
+
+def signed(q: str) -> list[str]:
+    """The names in a query that end in a sign, each once and in small letters."""
+    return list(dict.fromkeys(m.lower() for m in SIGNED.findall(q)))
+
+
+@dataclass
+class Words:
+    """What a query asks of the words in a text, as SQL. `test` decides, and `tsquery` ranks."""
+    test: str
+    tsquery: str
+    params: dict
+    names: str = "0"  # how many of the names that end in a sign are in the text
+
+
+def matching(q: str, fts: str = "c.fts", text: str = "c.section || ' ' || c.text", any_word: bool = False) -> Words:
+    """The one place that turns typed words into a condition. A query without a name such as C++ is left to Postgres."""
+    names = signed(q)
+    if not names:
+        tq = "websearch_to_tsquery('english', %(q)s)"
+        return Words(f"{fts} @@ {tq}", tq, {"q": _or_query(q) if any_word else normalise(q)})
+    params, tests, queries = {}, [], []
+
+    def value(v: str) -> str:
+        params[f"w{len(params)}"] = v
+        return f"%(w{len(params) - 1})s"
+
+    def spelled(name: str) -> str:
+        return f"({text}) ~* {value('(^|[^[:alnum:]])' + re.escape(name) + ('' if name.endswith('++') else '($|[^[:alnum:]+#])'))}"
+
+    def one(rest: str, wanted: list[str], unwanted: list[str]) -> None:
+        # Postgres reads C/C++ as one word, c/c, so that form is looked for as well.
+        parts = [f"websearch_to_tsquery('english', {value(rest)})"] if re.search(r"\w", rest) else []
+        for base in (re.match(r"\w+", n)[0] for n in wanted):
+            parts.append(f"(plainto_tsquery('english', {value(base)}) || plainto_tsquery('english', {value('c/' + base)}))")
+        if parts:
+            queries.append(f"({' && '.join(parts)})")
+            tests.append(" AND ".join([f"{fts} @@ {queries[-1]}", *(spelled(n) for n in wanted), *(f"NOT {spelled(n)}" for n in unwanted)]))
+
+    if any_word:
+        one(_or_query(SIGNED.sub(" ", q)), [], [])
+        for name in names:
+            one("", [name], [])
+    else:
+        for part in [q] if '"' in q else re.split(r"\s+OR\s+", q):
+            unwanted = signed(" ".join(re.findall(r"(?:^|\s)-(\S+)", part)))
+            part = re.sub(r"(^|\s)-(\S+)", lambda m: m[1] if SIGNED.search(m[2]) else m[0], part)
+            wanted = signed(part)
+            # Inside quotation marks the letter stays, because it holds its place in the phrase.
+            rest = "".join(x if i % 2 else SIGNED.sub(" ", x) for i, x in enumerate(re.split(r'("[^"]*")', part)))
+            one(normalise(rest), wanted, unwanted)
+    if not queries:
+        return Words("false", "''::tsquery", {})
+    return Words("(" + " OR ".join(f"({t})" for t in tests) + ")", "(" + " || ".join(queries) + ")", params, " + ".join(f"({spelled(n)})::int" for n in names) if any_word else "0")
+
+
 def _keyword(q: str, scope: Scope, k: int) -> list[dict]:
     """All words first. If that finds too little, any word, ranked by how many match."""
     where, params = scope.where()
-    sql = f"""SELECT {PASSAGE_COLUMNS} FROM chunks c JOIN documents d ON d.id=c.document_id, websearch_to_tsquery('english', %(q)s) tq
-              WHERE c.fts @@ tq AND {where} ORDER BY ts_rank_cd(c.fts, tq, 1) DESC, c.id LIMIT %(k)s"""
-    hits = db.rows(sql, params | {"q": normalise(q), "k": k})
+
+    def find(w: Words) -> list[dict]:
+        first = "" if w.names == "0" else f"{w.names} DESC, "
+        return db.rows(f"""SELECT {PASSAGE_COLUMNS} FROM chunks c JOIN documents d ON d.id=c.document_id
+              WHERE {w.test} AND {where} ORDER BY {first}ts_rank_cd(c.fts, {w.tsquery}, 1) DESC, c.id LIMIT %(k)s""", params | w.params | {"k": k})
+    hits = find(matching(q))
     if len(hits) < 10 and not is_exact(q):
         seen = {h["id"] for h in hits}
-        hits += [h for h in db.rows(sql, params | {"q": _or_query(q), "k": k}) if h["id"] not in seen]
+        hits += [h for h in find(matching(q, any_word=True)) if h["id"] not in seen]
     return hits[:k]
 
 
@@ -196,40 +258,58 @@ def _explain(q: str, passages: list[Passage]) -> None:
     """Which query words appear in the passage, using the same stemming as the index."""
     if not passages:
         return
-    words = list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", q) if len(w) > 1))
+    words = list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", SIGNED.sub(" ", q)) if len(w) > 1))
     hits = db.rows("""SELECT c.id, array_agg(w) AS words FROM chunks c, unnest(%s::text[]) w
                       WHERE c.id = ANY(%s) AND numnode(plainto_tsquery('english', w)) > 0 AND c.fts @@ plainto_tsquery('english', w) GROUP BY c.id""",
                    (words, [p.id for p in passages]))
     found = {h["id"]: h["words"] for h in hits}
+    names = signed(q)
     for p in passages:
-        p.why["words"] = found.get(p.id, [])
+        here = signed(f"{p.section} {p.text}") if names else []
+        p.why["words"] = [n for n in names if n in here] + found.get(p.id, [])
 
 
 DOCUMENT_COLUMNS = "d.id, d.title, d.doc_type, d.authors, d.year, d.topics, d.summary, d.page_count, d.collection"
 
 
+def _plain(x: str) -> str:
+    """SQL for a title without capitals and punctuation, so Self-Made Knots and self made knots are the same."""
+    return f"trim(regexp_replace(lower({x}), '[^[:alnum:]+#]+', ' ', 'g'))"
+
+
 def search_library(q: str, scope: Scope, k: int = 8) -> list[dict]:
-    """Finds documents by name, author or subject. This is what someone wants when they type half a title."""
+    """Finds documents by name, author or subject. This is what someone wants when they type half a title.
+    `match` says how: by "name", which is the title or an author, by its "summary", or by "subject", which is likeness alone."""
     where, params = scope.where()
-    lists = {"name": db.rows(f"""SELECT {DOCUMENT_COLUMNS} FROM documents d, websearch_to_tsquery('english', %(q)s) tq
-        WHERE {where} AND (d.fts @@ tq OR d.title ILIKE %(like)s OR array_to_string(d.authors, ' ') ILIKE %(like)s)
-        ORDER BY (d.title ILIKE %(like)s) DESC, ts_rank_cd(d.fts, tq) DESC, d.id LIMIT 30""", params | {"q": q, "like": "%" + re.sub(r"([%_\\])", r"\\\1", q) + "%"})}
+    params |= {"typed": q, "like": "%" + re.sub(r"([%_\\])", r"\\\1", q) + "%"}
+    title, about = matching(q, "to_tsvector('english', d.title)", "d.title"), matching(q, "d.fts", "d.title || ' ' || coalesce(d.summary, '')")
+    # 0 is the whole title, 1 is the title before its colon.
+    place = f"""CASE WHEN {_plain('%(typed)s')} = '' THEN 2 WHEN {_plain('d.title')} = {_plain('%(typed)s')} THEN 0
+                     WHEN {_plain("split_part(d.title, ':', 1)")} = {_plain('%(typed)s')} THEN 1 ELSE 2 END"""
+    named = f"({place} < 2 OR d.title ILIKE %(like)s OR array_to_string(d.authors, ' ') ILIKE %(like)s OR {title.test})"
+    lists = {"name": db.rows(f"""SELECT {DOCUMENT_COLUMNS}, {place} AS place FROM documents d WHERE {where} AND {named}
+                 ORDER BY place, (d.title ILIKE %(like)s) DESC, ts_rank_cd(d.fts, {title.tsquery}) DESC, d.id LIMIT 30""", params | title.params),
+             "summary": db.rows(f"""SELECT {DOCUMENT_COLUMNS}, 2 AS place FROM documents d WHERE {where} AND {about.test} AND NOT {named}
+                 ORDER BY ts_rank_cd(d.fts, {about.tsquery}) DESC, d.id LIMIT 30""", params | about.params)}
     vec = models.embed([q], query=True)[0]
-    lists["subject"] = db.rows(f"""SELECT {DOCUMENT_COLUMNS} FROM documents d WHERE {where} AND d.front_embedding IS NOT NULL
+    lists["subject"] = db.rows(f"""SELECT {DOCUMENT_COLUMNS}, 2 AS place FROM documents d WHERE {where} AND d.front_embedding IS NOT NULL
         ORDER BY d.front_embedding <=> %(v)s::halfvec LIMIT 30""", params | {"v": vec})
-    # A name match is a stronger intent signal than subject similarity, so it comes first.
-    fused = fuse(lists)
-    return [h | {"match": "name" if "name" in r else "subject"} for _, h, r in sorted(fused, key=lambda x: "name" not in x[2])][:k]
+    # A name match is a stronger intent signal than a summary or likeness, so it comes first, and the exact title before the others.
+    place_of = {h["id"]: h["place"] for h in lists["name"]}
+    fused = sorted(fuse(lists), key=lambda x: ("name" not in x[2], place_of.get(x[1]["id"], 2)))
+    how = lambda r: next(m for m in ("name", "summary", "subject") if m in r)
+    return [{c: v for c, v in h.items() if c != "place"} | {"match": how(r)} for _, h, r in fused][:k]
 
 
 def describe_matches(q: str, document_ids: list[int], scope: Scope) -> dict[int, dict]:
     """The documents behind a list of passages, and how much more each one holds: passages with every word, and the chapters they are in.
     Only words can be counted. Every passage is somewhat close in meaning to every question, so a count of those would say nothing."""
     where, params = scope.where()
+    words = matching(q)
     found = db.rows(f"""SELECT {DOCUMENT_COLUMNS}, d.stage, m.passages, m.chapters FROM documents d LEFT JOIN LATERAL (
           SELECT count(*)::int AS passages, count(DISTINCT nullif(split_part(c.section, ' > ', 1), ''))::int AS chapters
-          FROM chunks c, websearch_to_tsquery('english', %(q)s) tq WHERE c.document_id=d.id AND c.fts @@ tq) m ON true
-        WHERE d.id = ANY(%(ids)s) AND {where}""", params | {"q": normalise(q), "ids": document_ids})
+          FROM chunks c WHERE c.document_id=d.id AND {words.test}) m ON true
+        WHERE d.id = ANY(%(ids)s) AND {where}""", params | words.params | {"ids": document_ids})
     return {d["id"]: d for d in found}
 
 

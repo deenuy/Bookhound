@@ -104,7 +104,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `EMBED_BASE_URL`, `EMBED_MODEL` | Ollama, `qwen3-embedding:0.6b` | Search by meaning. It has to give 1024 numbers. After a change, run `bookhound regenerate-embeddings` |
 | `VISION_MODE` | `uncertain` | When the vision model looks at the first pages: `always`, `uncertain` or `off` |
 | `OCR_MODEL` | empty | A second reader for scanned pages, such as `glm-ocr` |
-| `MIN_SIMILARITY` | `0.15` | A match by meaning below this is dropped |
+| `MIN_SIMILARITY` | `0.5` | A match by meaning below this is dropped. The value fits the default embedding model, so measure again with `bookhound eval retrieval` after a change of model |
 | `RERANK_MODEL` | empty | Reorders the best results, such as `BAAI/bge-reranker-v2-m3` |
 | `DECISION_MODEL`, `DECISION_BASE_URL`, `DECIDE_YES_AT`, `DECIDE_NO_AT` | off | A small model for yes or no steps. Measure it first with `bookhound eval decisions` |
 

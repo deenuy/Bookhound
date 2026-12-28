@@ -1,6 +1,6 @@
 export type Doc = {
   id: number; title: string; doc_type: string; authors: string[]; year: number | null; topics: string[]; summary: string | null;
-  page_count: number; collection: string; stage: string; reason?: string; match?: "name" | "subject"; last_page?: number | null; mark?: "want" | "finished" | null;
+  page_count: number; collection: string; stage: string; reason?: string; match?: "name" | "summary" | "subject"; last_page?: number | null; mark?: "want" | "finished" | null;
 };
 export type Passage = {
   id: number; document_id: number; title: string; doc_type: string; page: number; section: string; text: string;
@@ -81,3 +81,6 @@ export function readHref(p: { document_id: number; page: number; text?: string }
   const find = words.length ? `&find=${encodeURIComponent(words.slice(0, 8).join(" "))}~${encodeURIComponent(words.slice(-8).join(" "))}` : "";
   return `/read/${p.document_id}?page=${p.page}&from=${source}${find}`;
 }
+
+/** The start of a text, never ending in the middle of a word. */
+export const shorten = (text: string, size: number) => (text.length <= size ? text : `${text.slice(0, text.lastIndexOf(" ", size) > 0 ? text.lastIndexOf(" ", size) : size)} \u2026`);
