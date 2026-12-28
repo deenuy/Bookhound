@@ -150,7 +150,7 @@ def _load(path: str, _mtime: float) -> Epub:
             tag.name = tag.name.split(":", 1)[1]
         def meta(tag): return clean(t.get_text(" ", strip=True)) if (t := opf.find("dc:" + tag)) else ""
         book = Epub(title=meta("title"), author="; ".join(clean(a.get_text(" ", strip=True)) for a in opf.find_all("dc:creator")), publisher=meta("publisher"))
-        if m := re.search(r"\b(1[5-9]\d\d|20\d\d)\b", meta("date")):
+        if m := re.match(r"\D{0,3}(1[5-9]\d\d|20\d\d)\b", meta("date")):  # a template explains the form with a year of its own
             book.year = int(m.group(1))
         for i in opf.find_all("dc:identifier"):
             if m := re.search(r"97[89][\d-]{10,14}", i.get_text()):

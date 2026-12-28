@@ -6,7 +6,7 @@ import { addDropped, useUpload } from "@/adding";
 import { api } from "@/lib";
 
 export type Progress = {
-  counts: Record<string, number>; total: number; waiting: number; eta_seconds: number | null; paused: boolean;
+  counts: Record<string, number>; total: number; waiting: number; eta_seconds: number | null; paused: boolean; making_room?: boolean;
   worker: "processing" | "paused" | "idle" | "waiting for models" | "stopped";
   active: { id: number; title: string; stage: string; page_count: number }[];
   recent: { id: number; title: string; doc_type: string; page_count: number }[];

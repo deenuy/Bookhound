@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Doc, type Note, type Passage, type Source } from "@/lib";
+import { api, shorten, type Doc, type Note, type Passage, type Source } from "@/lib";
 import { Ask } from "./Ask";
 import { EpubPage } from "./EpubPage";
 import { PdfPage } from "./PdfPage";
@@ -125,7 +125,7 @@ function Find({ id, onOpen }: { id: number; onOpen: (p: Passage) => void }) {
         <input name="q" required placeholder="Find in this document" aria-label="Find in this document" /><button>Find</button>
       </form>
       <Problem text={error} />
-      {hits?.map((p) => <button key={p.id} className="findhit" onClick={() => onOpen(p)}><b>Page {p.page}</b> {p.text.slice(0, 160)}</button>)}
+      {hits?.map((p) => <button key={p.id} className="findhit" onClick={() => onOpen(p)}><b>Page {p.page}</b> {shorten(p.text, 160)}</button>)}
       {hits?.length === 0 && <p className="quiet">Nothing found in this document.</p>}
     </div>
   );

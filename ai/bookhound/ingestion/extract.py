@@ -56,6 +56,16 @@ def clean(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
+def unscramble(text: str) -> str:
+    """Some PDF files hold a name as UTF-8 and say it is something else, so that \u00ed arrives as two wrong characters. A soft hyphen is lost on the way as a zero."""
+    if not re.search(r"[\u00c2\u00c3][\x00\u0080-\u00bf]", text):
+        return text
+    try:
+        return text.replace("\x00", "\u00ad").encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
 def _page_text(pdf: pdfium.PdfDocument, i: int) -> str:
     page = pdf[i]
     tp = page.get_textpage()
@@ -170,7 +180,7 @@ def read_front(path: Path, pages: int = FRONT_PAGES, ai: bool = False) -> Front:
                 outline.append({"level": b.level, "title": clean(b.get_title())[:200], "page": dest.get_index() + 1})
         meta = pdf.get_metadata_dict(skip_empty=True)
         return Front(n, texts, images, outline,
-                     clean(meta.get("Title", "")), clean(meta.get("Author", "")), _headline(pdf), w > h,
+                     clean(unscramble(meta.get("Title", ""))), clean(unscramble(meta.get("Author", ""))), _headline(pdf), w > h,
                      _page_text(pdf, n - 1), unread=unread, reader=_best_reader(names))
     finally:
         pdf.close()

@@ -1,6 +1,6 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
 import { Card, CollectAll, isShelf, ShelfPage } from "@/components/Shelf";
 import { Problem, Row, useApi } from "@/components/ui";
@@ -33,6 +33,9 @@ function Library() {
     if (!v || p.get(k) === v) p.delete(k); else p.set(k, v);
     router.replace("/library?" + p, { scroll: false });
   };
+  const typing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(typing.current), []);
+  const filter = (v: string) => { const p = new URLSearchParams(location.search); if (v.trim()) p.set("q", v.trim()); else p.delete("q"); router.replace("/library?" + p, { scroll: false }); };
   const group = (key: string, title: string, items: Facet[] = []) => items.length > 0 && (
     <Group title={title}>{items.map((f) => (
       <button key={f.name} aria-pressed={params.get(key) === f.name} onClick={() => set(key, f.name)}><span>{key === "type" ? TYPE_NAMES[f.name] : f.name}</span><span>{f.n.toLocaleString()}</span></button>))}
@@ -55,7 +58,7 @@ function Library() {
   return (
     <div className="browse">
       <aside>
-        <input type="search" defaultValue={params.get("q") ?? ""} placeholder="Filter by title" aria-label="Filter by title" onKeyDown={(e) => { if (e.key === "Enter") { const v = e.currentTarget.value; const p = new URLSearchParams(params); if (v) p.set("q", v); else p.delete("q"); router.replace("/library?" + p); } }} />
+        <input type="search" defaultValue={params.get("q") ?? ""} placeholder="Filter by title" aria-label="Filter by title" onChange={(e) => { const v = e.target.value; clearTimeout(typing.current); typing.current = setTimeout(() => filter(v), 300); }} />
         {group("type", "Kind", data?.facets.types)}{group("topic", "Topic", data?.facets.topics)}{group("collection", "Folder", data?.facets.collections)}
       </aside>
       <section>

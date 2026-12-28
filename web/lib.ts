@@ -81,3 +81,6 @@ export function readHref(p: { document_id: number; page: number; text?: string }
   const find = words.length ? `&find=${encodeURIComponent(words.slice(0, 8).join(" "))}~${encodeURIComponent(words.slice(-8).join(" "))}` : "";
   return `/read/${p.document_id}?page=${p.page}&from=${source}${find}`;
 }
+
+/** The start of a text, never ending in the middle of a word. */
+export const shorten = (text: string, size: number) => (text.length <= size ? text : `${text.slice(0, text.lastIndexOf(" ", size) > 0 ? text.lastIndexOf(" ", size) : size)} \u2026`);

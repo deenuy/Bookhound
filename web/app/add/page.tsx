@@ -56,8 +56,8 @@ export default function Add() {
             p.worker === "stopped" ? "The background worker is not running, so nothing is being processed."
               : p.worker === "waiting for models" ? "Waiting for the models above."
               : p.paused ? "Paused."
-              : p.active[0] ? <>{DOING[p.active[0].stage]} <Link href={`/doc/${p.active[0].id}`}>{p.active[0].title}</Link>{p.active[0].page_count > 0 && `, ${p.active[0].page_count} ${p.active[0].page_count === 1 ? "page" : "pages"}`}</> : "Working"}
-            {p.eta_seconds != null && !p.paused && <span className="quiet"> About {wait(p.eta_seconds)} left at the current speed.</span>}</p>}
+              : p.active[0] ? <>{DOING[p.active[0].stage]} <Link href={`/doc/${p.active[0].id}`}>{p.active[0].title}</Link>{p.active[0].page_count > 0 && `, ${p.active[0].page_count} ${p.active[0].page_count === 1 ? "page" : "pages"}`}</> : p.making_room ? "Waiting while you ask questions. It goes on three minutes after the last answer." : "Working"}
+            {p.eta_seconds != null && !p.paused && <span className="quiet"> About {wait(p.eta_seconds)} of work left.</span>}</p>}
           {(p.waiting > 0 || p.paused) && <button onClick={() => act("/ingestion/pause", { paused: !p.paused })}>{p.paused ? "Resume" : "Pause"}</button>}
           {p.recent.length > 0 && <ul className="recent">{p.recent.map((d) => <li key={d.id}><Link href={`/doc/${d.id}`}>{d.title}</Link> <Type of={d.doc_type} /></li>)}</ul>}
         </section>

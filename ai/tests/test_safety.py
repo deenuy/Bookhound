@@ -133,3 +133,28 @@ def test_files_of_another_kind_are_counted(library, tmp_path):
     assert list(r["files not read"].items())[0] == ("pptx", 2) and "Not read     2 pptx, 1 xlsx, 1 other" in forecast.as_text(r)
     folders.remove_folder(str(tmp_path.resolve()))
     assert not db.one("SELECT 1 AS x FROM app_state WHERE key LIKE 'skipped:%%' AND key LIKE %s", (f"%{tmp_path.name}",))
+
+
+def test_a_template_never_becomes_the_title_or_the_author(tmp_path):
+    from bookhound.ingestion.extract import Front, unscramble
+    from bookhound.ingestion.identify import rules, split_authors
+    assert split_authors("AUTHOR NAMES HERE") == split_authors("Author") == []
+    assert split_authors("Ada Poe | Sam Roe  |Kim Doe") == ["Ada Poe", "Sam Roe", "Kim Doe"]
+    assert split_authors("Hope Name, Ann Title") == ["Hope Name", "Ann Title"]  # a real person can be called that
+    assert unscramble("GarcÃ\x00a") == "García" and unscramble("García") == "García" and unscramble("Ãrea") == "Ãrea"
+    pages = ["Deep Learning Shelf Systems by Ada Poe", "Copyright 2024"]
+    def found(**f): return rules({"front": Front(300, pages, **f), "path": tmp_path / "Deep Learning Shelf Systems - Ada Poe.pdf"})["found"]
+    assert found(meta_title="Title", meta_author="Author")["title"] == "Deep Learning Shelf Systems"
+    d = found(headline="Learning")  # one word of the cover is far larger than the rest
+    assert (d["title"], d["authors"]) == ("Deep Learning Shelf Systems", ["Ada Poe"])
+    assert found(headline="Another Name")["title"] == "Another Name"
+
+
+def test_the_add_page_says_how_long_and_why_it_waits(shelf):
+    folders.set_state("hours_left", {"at": time.time(), "hours": 2.5})
+    db.rows("UPDATE documents SET stage='identified' WHERE stage='added'")
+    db.rows("DELETE FROM model_calls WHERE purpose IN ('plan','reflect','write','verify')")
+    seen = folders.progress("local")
+    assert (seen["eta_seconds"], seen["making_room"]) == (9000, False)
+    folders.set_state("hours_left", {"at": time.time() - 86400, "hours": 2.5})
+    assert folders.progress("local")["eta_seconds"] is None  # an old estimate is worse than none
