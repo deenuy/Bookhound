@@ -5,7 +5,7 @@ import { Appearance, Avatar, useMe } from "@/components/Shell";
 import { Problem, useApi } from "@/components/ui";
 import { api } from "@/lib";
 
-type Mine = { questions: number; searches: number; books: number; collections: number; since: string | null; computer: string; zone: string };
+type Mine = { questions: number; searches: number; books: number; collections: number; since: string | null; computer: string; zone: string | null };
 type Device = { device: string; started: string; current: boolean };
 
 /** Cuts the middle square out of a picture and shrinks it, so the original never leaves the page. */

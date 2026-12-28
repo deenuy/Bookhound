@@ -71,17 +71,13 @@ test("the profile counts only the reader's own history", async () => {
 });
 
 test("the collections counted are those the reader may see", async () => {
-  const open = `open-${tag}`, shut = `shut-${tag}`;
-  await q(`INSERT INTO collections (name, members) VALUES ($1, '{}'), ($2, $3) ON CONFLICT DO NOTHING`, [open, shut, [ben]]);
+  const open = `count-open-${process.pid}`, shut = `count-shut-${process.pid}`;
+  const count = async (who: string) => (await call(who, "/account")).data.collections as number;
+  const before = { ann: await count(ann), ben: await count(ben) };
+  await q(`INSERT INTO collections (name, members) VALUES ($1, '{}'), ($2, $3)`, [open, shut, [ben]]);
   made.collections.push(open, shut);
-  const doc = async (collection: string) => (await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title, stage) VALUES ($1, '/p', $2, '.txt', 1, 0, 'Profile book', 'ready') RETURNING id`, [randomUUID() + randomUUID(), collection]))[0].id;
-  const [visible, hidden] = [await doc(open), await doc(shut)];
-  made.documents.push(visible, hidden);
-  const before = (await call(ann, "/account")).data.collections;
-  await q(`INSERT INTO tags (user_id, tag, document_id) VALUES ($1, $2, $3)`, [ann, `Trips ${tag}`, visible]);
-  assert.equal((await call(ann, "/account")).data.collections, before + 1);
-  await q(`INSERT INTO tags (user_id, tag, document_id) VALUES ($1, $2, $3)`, [ann, `Secret ${tag}`, hidden]);
-  assert.equal((await call(ann, "/account")).data.collections, before + 1);
+  assert.equal(await count(ann), before.ann + 1);
+  assert.equal(await count(ben), before.ben + 2);
 });
 
 test("the time zone is one the system knows, and it is kept with the notification settings", async () => {
@@ -93,7 +89,7 @@ test("the time zone is one the system knows, and it is kept with the notificatio
   }
   assert.equal((await call(ann, "/me")).data.name, "Ann Obi", "a refused zone changes nothing else");
   assert.equal((await call(ann, "/account")).data.zone, "Europe/London");
-  assert.equal((await call(ben, "/account")).data.zone, "UTC", "another reader keeps their own zone");
+  assert.equal((await call(ben, "/account")).data.zone, null, "another reader has not chosen one");
 });
 
 test("a browser's zone is only a first guess for notifications, and a zone chosen on the account page is kept", async () => {

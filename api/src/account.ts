@@ -5,8 +5,7 @@ import { promisify } from "node:util";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { aiJson } from "./ai.ts";
 import { canonicalZone } from "./clock.ts";
-import { pool, rows, VISIBLE } from "./db.ts";
-import { prefsOf } from "./notify.ts";
+import { rows, VISIBLE } from "./db.ts";
 
 const COOKIE = "bh_session", DAYS = 30, TRIES = 5, PAUSE = 30_000;
 // The only things that answer before sign-in: what the sign-in page itself needs.
@@ -79,10 +78,11 @@ export async function account(app: FastifyInstance) {
         (SELECT count(*)::int FROM agent_runs WHERE user_id = $1) AS questions,
         (SELECT count(*)::int FROM searches WHERE user_id = $1) AS searches,
         (SELECT count(DISTINCT e.document_id)::int FROM events e JOIN documents d ON d.id = e.document_id WHERE e.user_id = $1 AND e.kind = 'read' AND ${VISIBLE}) AS books,
-        (SELECT count(DISTINCT t.tag)::int FROM tags t JOIN documents d ON d.id = t.document_id WHERE t.user_id = $1 AND ${VISIBLE}) AS collections,
+        (SELECT count(*)::int FROM collections WHERE members = '{}' OR $1 = ANY(members)) AS collections,
+        (SELECT prefs->>'zone' FROM notification_prefs WHERE user_id = $1) AS zone, -- null until one is chosen, so that nobody is told they chose UTC
         least((SELECT min(created_at) FROM accounts WHERE user_id = $1), (SELECT min(created_at) FROM agent_runs WHERE user_id = $1),
               (SELECT min(created_at) FROM searches WHERE user_id = $1), (SELECT min(created_at) FROM events WHERE user_id = $1)) AS since`, [req.user]);
-    return { ...p, computer: host, zone: (await prefsOf(pool, req.user)).zone };
+    return { ...p, computer: host };
   });
 
   // The devices that are signed in. The token never leaves the server, and only this device is marked.

@@ -215,7 +215,7 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | P5 | Until the reader enters a name, the name from Tailscale or the computer is used |
 | P6 | One key, the login, joins a reader to everything they made. It never changes |
 | P11 | The reader chooses a time zone from the list. This computer's zone is offered. The server keeps only a zone name the system knows |
-| P12 | The zone is kept once, with the notification settings, which use it for quiet hours and the digest. Until a zone is chosen, notifications use this computer's zone |
+| P12 | The zone is kept once, with the notification settings, which use it for quiet hours and the digest. Until one is saved, the page offers this computer's zone and does not claim that one was chosen |
 | P13 | The Library part shows the role, the computer that keeps the library, the collections the reader may see, and when the history began |
 | P14 | The Security part shows how the reader signs in, the password, and the devices that are signed in. The reader can sign out every other device. A session token never leaves the server |
 | P15 | Each reader sees and changes only their own profile, zone and devices. Another reader's are never shown |
