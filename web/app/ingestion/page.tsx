@@ -105,7 +105,7 @@ export default function Page() {
   useEffect(() => { const t = setTimeout(() => { setQ(typed.trim()); setOffset(0); }, 300); return () => clearTimeout(t); }, [typed]);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) reload(); }, 5000); return () => clearInterval(t); }, [reload]);
   const called = (id: string) => (id === flow?.inner.id ? flow.inner.words : flow?.nodes.find((n) => n.id === id)?.words ?? id.replaceAll("_", " "));
-  const step = data?.step, busy = data?.books.find((b) => b.id === step?.document);
+  const step = data?.step;
   const total = data ? (data.counts[filter || "all"] ?? 0) : 0;
   return (
     <div className={`ingestion ${css.page}`}>
@@ -116,7 +116,6 @@ export default function Page() {
         <h2>Workflow</h2>
         <Problem text={flowError} />
         {flow && <div className={css.box}>
-          <p className={css.now} aria-live="polite">{step && busy ? <>Now: {called(step.name)}, for <Link href={`/doc/${busy.id}`}>{busy.title}</Link>{step.name === "embed_passages" && busy.passages > 0 && `, ${busy.vectors.toLocaleString()} of ${busy.passages.toLocaleString()} passages`}</> : data ? data.counts.waiting ? `${data.counts.waiting.toLocaleString()} waiting. No step is running at this moment.` : "Nothing is waiting." : ""}</p>
           <FlowPicture flow={flow} now={step?.name} counts={data && !q ? { ready: data.counts.ready - data.counts.incomplete, gaps: data.counts.incomplete, failed: data.counts.failed } : undefined} />
           <p className={css.foot}>Two LangGraph graphs, <code>{flow.files[0]}</code> and <code>{flow.files[1]}</code>. A test compares this picture with the graphs that run.</p>
           <details><summary>Show the flow in words</summary><FlowList flow={flow} /></details>

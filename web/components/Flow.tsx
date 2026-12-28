@@ -53,7 +53,8 @@ export function FlowPicture({ flow, now, counts }: { flow: Flow; now?: string; c
   return (
     <>
       <ul className={css.legend} aria-hidden="true">{LEGEND.map(([k, name]) => <li key={k}><svg viewBox="-1 -1 30 20" width="30" height="20" className={css[k]}>
-        {k === "choice" ? <path d="M14 0L28 9L14 18L0 9Z" /> : k === "queue" ? <><path d="M3 3v12a11 3 0 0 0 22 0V3" /><ellipse cx="14" cy="3" rx="11" ry="3" /></> : <rect width="28" height="18" rx={k === "model" ? 9 : 4} />}</svg>{name}</li>)}</ul>
+        {k === "choice" ? <path d="M14 0L28 9L14 18L0 9Z" /> : k === "queue" ? <><path d="M3 3v12a11 3 0 0 0 22 0V3" /><ellipse cx="14" cy="3" rx="11" ry="3" /></> : <rect width="28" height="18" rx={k === "model" ? 9 : 4} />}</svg>{name}</li>)}
+        {now && <li><svg viewBox="-2 -2 32 22" width="30" height="20" className={css.now}><rect width="28" height="18" rx="4" /></svg>Running now</li>}</ul>
       <div className={css.scroll}>
         <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="The pipeline as one flow with its decisions. The list below says the same in words." className={css.flow}>
           <defs><marker id="flow-tip" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0.6L7.4 4L0 7.4z" className={css.tip} /></marker></defs>
