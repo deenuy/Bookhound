@@ -275,7 +275,7 @@ def build():
     g.add_conditional_edges("rules", after_rules, ["decide_type", "look", END])
     g.add_conditional_edges("decide_type", after_decide, ["look", END])
     g.add_edge("look", END)
-    return g.compile()
+    return g.compile(name="identification")
 
 
 GRAPH = build()

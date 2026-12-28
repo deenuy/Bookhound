@@ -95,3 +95,9 @@ export function readHref(p: { document_id: number; page: number; text?: string }
 
 /** The start of a text, never ending in the middle of a word. */
 export const shorten = (text: string, size: number) => (text.length <= size ? text : `${text.slice(0, text.lastIndexOf(" ", size) > 0 ? text.lastIndexOf(" ", size) : size)} \u2026`);
+
+// The names come from LEAST in ai/bookhound/ingestion/check.py
+export const FAULTS: Record<string, string> = {
+  "pages with text": "many pages have no text", "words kept": "some words are missing", "layout kept": "code or tables lost lines", readable: "some letters could not be read",
+  "with a vector": "part of it can not be found by meaning", "no passage": "no text to search", "a passage is too long": "a passage is too long",
+};

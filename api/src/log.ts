@@ -9,7 +9,7 @@ export const VERSION = (() => {
 })();
 
 // Polled every few seconds, or written on every click: logged only when they fail or are slow.
-export const QUIET = new Set(["/api/ready", "/api/me", "/api/ingestion", "/api/clicks", "/api/services"]);
+export const QUIET = new Set(["/api/ready", "/api/me", "/api/ingestion", "/api/ingestion/books", "/api/clicks", "/api/services"]);
 
 // A file name can hold spaces, so a path runs to the end of its segment: to a quote, a bracket or a line end. Too much is removed, on purpose.
 const PATH = /(?:\/Users|\/Volumes|\/private|\/home|\/tmp|\/var|\/opt|\/mnt|\/media)\/[^\n'"()[\]]*|~\/[^\n'"()[\]]*/g;

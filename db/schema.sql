@@ -497,14 +497,17 @@ ALTER TABLE notices ADD CONSTRAINT notices_kind_check CHECK (kind IN ('upload','
 -- rule existed: it is marked true below, so it gives no notice, and so does a re-read of it later.
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS announced boolean;
 CREATE INDEX IF NOT EXISTS documents_announce ON documents (updated_at) WHERE announced = false;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS ready_at timestamptz;      -- when it could first be searched and asked. Reading it again does not change this
 CREATE OR REPLACE FUNCTION documents_mark_ready() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.announced IS NULL THEN NEW.announced := false; END IF;
+  NEW.ready_at := coalesce(NEW.ready_at, now());
   RETURN NEW;
 END $$;
 CREATE OR REPLACE TRIGGER documents_ready_mark BEFORE INSERT OR UPDATE OF stage ON documents
   FOR EACH ROW WHEN (NEW.stage = 'ready') EXECUTE FUNCTION documents_mark_ready();
 UPDATE documents SET announced = true WHERE stage = 'ready' AND announced IS NULL;
+UPDATE documents SET ready_at = updated_at WHERE stage = 'ready' AND ready_at IS NULL;   -- the best that is known about earlier books
 
 -- A reader's profile. user_id is the key of everything a reader makes: questions, searches, clicks, notes and notices. It is
 -- the login that Tailscale sends, an e-mail address, and it never changes, so another way to sign in must lead to the same user_id.

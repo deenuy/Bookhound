@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { KINDS, upload, useUpload } from "@/adding";
 import { useProgress } from "@/components/Drop";
 import { Problem, Type, useApi, useHost } from "@/components/ui";
-import { api, remote } from "@/lib";
+import { api, remote, FAULTS } from "@/lib";
 
 const DOING: Record<string, string> = { added: "Reading the first pages of", identified: "Reading", extracted: "Indexing" };
 const FOLDER: Record<string, string> = { waiting: "Waiting to be scanned", scanning: "Scanning", watching: "Watching for new files", missing: "Not found. The drive may be disconnected" };
@@ -75,7 +75,7 @@ export default function Add() {
         <section>
           <h2>Ready, but not complete</h2>
           <p className="quiet">You can search these. Something was missing when their pages were checked.</p>
-          <ul className="issues">{p.incomplete.map((d) => <li key={d.id}><p><Link href={`/doc/${d.id}`}>{d.title}</Link></p><p className="quiet">{d.faults.map((f) => FAULT[f] ?? f).join(", ")}</p></li>)}</ul>
+          <ul className="issues">{p.incomplete.map((d) => <li key={d.id}><p><Link href={`/doc/${d.id}`}>{d.title}</Link></p><p className="quiet">{d.faults.map((f) => FAULTS[f] ?? f).join(", ")}</p></li>)}</ul>
         </section>
       )}
 
@@ -91,11 +91,6 @@ export default function Add() {
   );
 }
 
-// The names come from LEAST in ai/bookhound/ingestion/check.py
-const FAULT: Record<string, string> = {
-  "pages with text": "many pages have no text", "words kept": "some words are missing", "layout kept": "code or tables lost lines", readable: "some letters could not be read",
-  "with a vector": "part of it can not be found by meaning", "no passage": "no text to search", "a passage is too long": "a passage is too long",
-};
 /** Files of a kind that Bookhound can not read, so that nobody waits for them. Pictures and the like are left out. */
 const notRead = (skipped: Record<string, number>) => {
   const kinds = Object.entries(skipped).filter(([k]) => k !== "other" && k !== "unreadable").map(([k, n]) => `${n.toLocaleString()} ${k}`);
