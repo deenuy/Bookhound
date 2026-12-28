@@ -9,10 +9,16 @@
 
 .code { margin: 18px 0 0; border: 1px solid var(--bh-border-subtle); border-radius: 16px; background: var(--bh-bg-response); overflow: hidden; }
 .code figcaption { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0 16px; font-size: 14px; font-weight: 550; color: var(--bh-ink-secondary); } .code figcaption > :global(.icon) { width: 17px; height: 17px; } .code .copy { margin-left: auto; }
-.code pre { margin: 0; padding: 8px 18px 16px; overflow-x: auto; font-size: 14px; line-height: 1.6; } .code pre code { white-space: pre; overflow-wrap: normal; }
+.code pre { margin: 0; padding: 8px 18px 16px; overflow-x: auto; font-size: 14px; line-height: 1.6; } .code pre code { padding: 0; background: none; white-space: pre; overflow-wrap: normal; }
+.comment { color: var(--bh-ink-muted); } .string { color: light-dark(#0b6b3a, #8fd6a8); } .number { color: light-dark(#9a3a08, #f2b48a); } .word { color: light-dark(#7a27a3, #d7a6f5); }
+
+.formula { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; } .formula > div { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; } .formula :global(.katex-display) { margin: 6px 0; } .formula .copy { flex: none; opacity: 0; } .formula:is(:hover, :focus-within) .copy { opacity: 1; } @media (hover: none) { .formula .copy { opacity: 1; } }
+.prose :global(.katex) { font-size: 1.08em; }
 
 .table { position: relative; margin: 18px 0 0; } .table > div { overflow-x: auto; }
 .table table { width: 100%; margin: 0; font-size: .92em; line-height: 1.5; } .table :is(th, td) { min-width: 110px; padding: 11px 20px 11px 0; vertical-align: top; border-bottom: 1px solid var(--bh-border-subtle); overflow-wrap: normal; } .table th { font-weight: 600; color: var(--bh-ink-primary); border-color: var(--bh-border-card); } .table tr:last-child td { border-bottom: 0; }
 .table > .copy { position: absolute; top: 2px; right: 0; background: var(--bh-bg-canvas); }
 
 .copy { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 10px; color: var(--bh-ink-muted); } .copy:hover { color: var(--bh-ink-primary); background: var(--bh-bg-hover); } .copy :global(.icon) { width: 18px; height: 18px; }
+
+@media print { .prose { font-size: 11pt; } .copy { display: none !important; } .prose :is(h3, h4) { break-after: avoid; } .code, .formula, .table tr, .prose li { break-inside: avoid; } .code pre { font-size: 9pt; } .code pre code { white-space: pre-wrap; overflow-wrap: anywhere; } .table > div, .formula > div { overflow: visible; } .table table { font-size: 9.5pt; } .table thead { display: table-header-group; } }

@@ -1,6 +1,7 @@
 "use client";
 import { type ReactNode, useEffect, useState } from "react";
-import { blocks, type Inline, inline, LANGUAGES } from "@/markdown";
+import "katex/dist/katex.min.css";
+import { blocks, type Inline, inline, LANGUAGES, tokens } from "@/markdown";
 import { Icon } from "./Icon";
 import look from "./Prose.module.css";
 
@@ -16,12 +17,26 @@ export function Copy({ text, label = "Copy" }: { text: () => string; label?: str
   );
 }
 
-const plain = (text: string) => inline(text).map((x) => (x.kind === "cite" ? "" : x.text)).join("").replace(/\s+([.,;:])/g, "$1").trim();
+let katex: typeof import("katex").default | undefined;
+
+/** A formula, drawn by KaTeX on this page. It is loaded with the first formula. Until then, and when the formula is wrong, its LaTeX is shown.
+ *  KaTeX makes the HTML from the parsed formula and is not trusted with links, so text from a book can not put anything else on the page. */
+function Formula({ tex, block, whole = true }: { tex: string; block?: boolean; whole?: boolean }) {
+  const [, setReady] = useState(!!katex);
+  useEffect(() => { if (!katex) import("katex").then((m) => { katex = m.default; setReady(true); }, () => {}); }, []);
+  let html = "";
+  try { if (katex && whole) html = katex.renderToString(tex, { displayMode: block, trust: false, strict: "ignore", maxSize: 20, maxExpand: 500 }); } catch { /* not LaTeX after all */ }
+  if (!html) return <code>{tex}</code>;
+  return <span role="math" aria-label={tex} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+const plain = (text: string) => inline(text).map((x) => (x.kind === "cite" ? "" : x.kind === "math" ? `$${x.text}$` : x.text)).join("").replace(/\s+([.,;:])/g, "$1").trim();
 
 /** An answer with its headings, lists, tables and code. `cite` draws the number of a passage. */
 export function Prose({ text, cite, small }: { text: string; cite: (n: number, key: string) => ReactNode; small?: boolean }) {
   const show = (x: Inline, i: number): ReactNode => {
     if (x.kind === "cite") return x.refs.map((n, k) => cite(n, `${i}-${k}`));
+    if (x.kind === "math") return <Formula key={i} tex={x.text} />;
     if (x.kind === "code") return <code key={i}>{x.text}</code>;
     if (x.kind === "bold") return <strong key={i}>{inline(x.text).map(show)}</strong>;
     return x.kind === "italic" ? <em key={i}>{x.text}</em> : x.text;
@@ -34,8 +49,9 @@ export function Prose({ text, cite, small }: { text: string; cite: (n: number, k
         if (b.kind === "code") return (
           <figure key={i} className={look.code}>
             <figcaption><Icon name="braces" />{LANGUAGES[b.lang.toLowerCase()] ?? (b.lang || "Code")}<Copy text={() => b.text} label="Copy code" /></figcaption>
-            <pre tabIndex={0}><code>{b.text}</code></pre>
+            <pre tabIndex={0}><code>{tokens(b.text, b.lang).map((t, n) => (t.kind ? <span key={n} className={look[t.kind]}>{t.text}</span> : t.text))}</code></pre>
           </figure>);
+        if (b.kind === "math") return <figure key={i} className={look.formula}><div tabIndex={0}><Formula tex={b.text} block whole={b.whole} /></div>{b.whole && <Copy text={() => b.text} label="Copy as LaTeX" />}</figure>;
         if (b.kind === "table") return (
           <figure key={i} className={look.table}>
             <Copy text={() => [b.head, ...b.rows].map((r) => r.map(plain).join("\t")).join("\n")} label="Copy table" />

@@ -6,4 +6,5 @@ The desktop app includes these programs, each under its own licence, which is ke
 PostgreSQL (PostgreSQL License), pgvector (PostgreSQL License), CPython (PSF License), Electron (MIT) and Chromium (BSD and others).
 Drawn covers use the font Inter, copyright The Inter Project Authors, under the SIL Open Font License 1.1. Its text is in ai/bookhound/ingestion/fonts/OFL.txt.
 The interface uses the fonts Google Sans Flex and Literata, both under the SIL Open Font License 1.1 (https://openfontlicense.org).
+Formulas are drawn by KaTeX, copyright Khan Academy and other contributors, under the MIT License, with its own fonts.
 Python and Node packages keep their licence files in their package folders.

@@ -9,6 +9,9 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 ### Added
 
 - **Answers that are easy to read.** An answer can have headings, lists, tables and code, and code and tables have a copy button. While it works you see what it looks for and which books it found. Afterwards that is one line, and the sources are behind a button. Code that is not in your books is pointed out, like any other statement without a source.
+- **An answer is no longer lost.** A question is kept when it is asked and shows in Recent at once. Reload or leave the page, and the answer is made to the end and is there when you come back. Only the stop button stops it. No database change.
+- **Formulas and coloured code.** LaTeX in an answer is drawn as mathematics by KaTeX, on your own computer. Code has colours.
+- **Export a conversation** as PDF or Markdown, with its tables, code, formulas and sources.
 - **What to ask next.** Up to three questions follow an answer, and a press asks one in the same conversation. It costs one more call to your model after the answer is shown. `FOLLOW_UPS=false` turns it off.
 - **Say whether an answer was good.** Each answer has a thumb up and a thumb down. A thumb down asks what was wrong, with five reasons and a comment, all optional. Verdicts are kept in the new table `answer_feedback`, which the database gets by itself. The comment never leaves it. Reload tabs that were open during the update. See `docs/CLICKSTREAM-GUIDE.md`.
 - **One box to search and ask.** A switch says which, and Enter does it.

@@ -321,3 +321,12 @@ def test_a_page_whose_letters_are_shapes_is_read_like_a_scan():
         page.close()
     assert _scans(pdf, ["", "", "", ""]) == [0, 1, 2]
     assert _scans(pdf, ["Text enough to say that this file has letters."] * 3 + [""]) == []
+
+
+def test_a_formula_is_checked_with_the_sentence_before_it():
+    claims = split_claims("The loss of one example is defined like this [2]:\n\n$$\nL = -\\sum_i y_i \\log p[i]\n$$\n\nHere $p[i]$ is the predicted chance of a class [3].\n\nIt costs between $5 and $10 to run [1].")
+    assert [c["refs"] for c in claims] == [[2], [3], [1]]
+    assert "\\sum_i" in claims[0]["text"] and "p(i)" in claims[1]["text"] and "$5 and $10" in claims[2]["text"]
+    bare = split_claims("The loss of one example is:\n$$L = 1 + 2 + 3$$")
+    assert len(bare) == 1 and bare[0]["refs"] == []  # a formula without a source is not passed over in silence
+    assert [c["refs"] for c in split_claims("The loss of one example is:\n\\[ L = a + b \\] [4]")] == [[4]]

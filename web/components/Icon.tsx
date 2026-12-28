@@ -47,6 +47,7 @@ const PATHS = {
   services: "M4.5 5h15v5h-15zM4.5 14h15v5h-15zM8 7.5h.01M8 16.5h.01",
   alert: "M12 4l9 16H3zM12 10v4.5M12 17.5h.01",
   pause: "M8.5 5.5v13M15.5 5.5v13",
+  export: "M12 4v11M8 11l4 4 4-4M4.5 15.5v2a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2",
   copy: "M9 9h10.5v10.5H9zM15 9V4.5H4.5V15H9",
   send: "M12 19V5.5M6 11.5l6-6 6 6",
   stop: "M7.5 7.5h9v9h-9z",

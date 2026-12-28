@@ -6,6 +6,7 @@ Older features are described in their own guides and are added here when they ch
 
 - [Recently opened](#recently-opened)
 - [Ask your library](#ask-your-library)
+- [Export a conversation](#export-a-conversation)
 - [Feedback on answers](#feedback-on-answers)
 
 ## Recently opened
@@ -77,6 +78,11 @@ An answer from a local model takes a minute or more. Without a sign of what is h
 | A8 | Up to three questions to ask next follow the last answer. A press asks one in the same conversation |
 | A9 | The box stays in reach while a long answer is read, and an answer can be stopped |
 | A10 | Beside an open book the same answers fit the narrow panel, and a citation turns to its page |
+| A11 | A question is kept when it is asked, and appears in **Recent** at once |
+| A12 | Leaving or reloading the page does not stop an answer. Coming back shows it where it is now. Only the stop button stops it |
+| A13 | A question that was stopped, or cut off by a restart, says so and can be asked again with one press |
+| A14 | Formulas in LaTeX are drawn as mathematics, inside a sentence, in a table or on their own line, and can be copied as LaTeX |
+| A15 | Code shows its language and has colours for comments, text, numbers and common words. Copying gives the plain code |
 
 ### How the workflow supports it
 
@@ -90,11 +96,39 @@ The LangGraph workflow is plan, search, reflect, write, verify and then suggest.
 ### Left out
 
 - Pictures and pages from the web in an answer.
-- Sharing an answer with somebody else.
+- A message when an answer is ready after the reader left the page.
 
 ### How to tell that it works
 
 The automated tests are in `api/test/markdown.test.ts` and `ai/tests/`. Whether the writing got better or worse is measured with `bookhound eval answers`, as the [evals guide](EVALS-GUIDE.md) explains. By hand: ask for a comparison with an example in code. Watch the books appear, copy the code, open the sources, and press one of the questions below.
+
+## Export a conversation
+
+**State:** built, not yet released.
+
+### The need
+
+An answer is often wanted somewhere else: in notes, in a document, or in a message to a colleague. Copying from the page loses tables, code and formulas.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| E1 | **Export** below the last answer saves the whole conversation as PDF or Markdown |
+| E2 | Markdown keeps tables, code blocks with their language, and formulas in LaTeX exactly as they were written |
+| E3 | A PDF shows headings, tables, code and formulas as on the page, always in light colours, with text that can be searched and copied |
+| E4 | Both hold the question, the answer, the sources with their page, and the statements that the sources do not back |
+| E5 | The file is named after the first question |
+| E6 | Beside an open book, Markdown is offered. The page there also shows the book, which does not belong in the file |
+
+### Privacy
+
+- The file is made in the browser. Nothing is sent anywhere.
+- It has the title and page of each source and no address of the server.
+
+### How to tell that it works
+
+The automated test is "a conversation as a Markdown file" in `api/test/markdown.test.ts`. By hand: ask something whose answer has a table, code and a formula, and export both files. Open the Markdown in an editor that shows LaTeX, and search the PDF for a word from the code.
 
 ## Feedback on answers
 

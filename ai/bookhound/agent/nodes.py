@@ -106,6 +106,7 @@ def write(s: State) -> State:
 
 
 FENCE = re.compile(r"^[ \t]*```[^\n]*\n(.*?)(?:^[ \t]*```[ \t]*$|\Z)", re.M | re.S)
+MATH = re.compile(r"\s*(?:\$\$(.+?)\$\$|\\\[(.+?)\\\])", re.S)  # a formula on lines of its own
 RULE = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*")
 
 
@@ -113,8 +114,15 @@ def split_claims(answer: str) -> list[dict]:
     """Sentences with the passage numbers they cite. A citation after the full stop belongs to the sentence before it.
 
     Layout is not a claim: headings, the head of a table and a line that only introduces a list are left out, and a table row counts as one.
+    A formula belongs to the sentence before it, so it is checked with the passages which that sentence cites.
     Code is left out here, because `verify` compares it with the passages itself."""
-    text = re.sub(r"`([^`\n]+)`", lambda m: m[1].replace("[", "(").replace("]", ")"), FENCE.sub("\n", answer))  # `a[0]` is not a citation
+    def plain(tex: str) -> str:
+        return " ".join(tex.translate(str.maketrans("[]|", "() ")).split())  # `a[0]` is not a citation, and a bar in a formula is not a table
+
+    answer = FENCE.sub("\n", answer)
+    answer = re.sub(r":(\s*(?:\[[\d,\s]+\]\s*)*)(?=\$\$|\\\[)", r"\1", answer)  # "The loss is:" before a formula does not introduce a list
+    answer = MATH.sub(lambda m: f" {plain(m[1] or m[2])}.", answer)
+    text = re.sub(r"`([^`\n]+)`|(?<!\$)\$(?=\S)([^$\n]+?)(?<=\S)\$(?!\d)", lambda m: plain(m[1] or m[2]), answer)
     lines, out = text.split("\n"), []
     for i, line in enumerate(lines):
         table = "|" in line

@@ -31,7 +31,7 @@ export const Problem = ({ text }: { text: string }) => (text ? <p className="pro
 export const Type = ({ of }: { of: string }) => <span className={`type ${of}`}>{TYPE_NAMES[of]}</span>;
 
 export function Row({ d, children }: { d: Doc; children?: React.ReactNode }) {
-  const [none, setNone] = useState(d.stage === "added");
+  const [none, setNone] = useState(false);
   return (
     <article className="row">
       <Link href={`/doc/${d.id}`} className="thumb" tabIndex={-1} aria-hidden>

@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, askStream, changed, readAlong, readHref, shorten, type Checks, type Run, type Source, type Step } from "@/lib";
+import { Export } from "./Export";
 import { Feedback } from "./Feedback";
 import { Icon, type IconName } from "./Icon";
 import { Copy, Prose } from "./Prose";
@@ -83,10 +85,19 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run]);
 
+  // On paper the sources are shown, and nothing links to this server, whose address is nobody else's business.
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const on = () => flushSync(() => setPrinting(true)), off = () => setPrinting(false);
+    addEventListener("beforeprint", on); addEventListener("afterprint", off);
+    return () => { removeEventListener("beforeprint", on); removeEventListener("afterprint", off); };
+  }, []);
+
+  const done = turns.filter((t) => t.done);
   const next = busy ? [] : turns.at(-1)?.steps.find((s) => s.name === "suggest")?.questions ?? [];
   return (
     <div className={`ask ${look.ask}`} data-surface={scope ? "read.ask" : "ask"}>
-      {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} />)}
+      {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q}><button type="button" data-click="follow-up" onClick={() => ask(q)}><Icon name="follow" />{q}</button></li>)}</ul>}
       <Problem text={error} />
       <form className={look.box} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
@@ -100,12 +111,13 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   );
 }
 
-function Answer({ t, onCite, compact, again }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void }) {
+function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void; printing: boolean; extra: ReactNode }) {
   const [open, setOpen] = useState(false);
   const cite = (n: number, key: string) => {
     const s = t.sources.find((x) => x.n === n);
     if (!s) return <span key={key} className="cite bad">{n}</span>;
     const label = `${s.title}, page ${s.page}`;
+    if (printing) return <span key={key} className="cite">{n}</span>;
     return onCite ? <button key={key} className="cite" title={label} onClick={() => onCite(s)}>{n}</button>
       : <Link key={key} className="cite" title={label} href={readHref(s, "answer")}>{n}</Link>;
   };
@@ -123,10 +135,11 @@ function Answer({ t, onCite, compact, again }: { t: Turn; onCite?: (s: Source) =
         <Copy text={whole} label="Copy answer" />
         <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
         {cited.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />{cited.length} {cited.length === 1 ? "source" : "sources"}</button>}
+        {extra}
         {fine && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
       </div>}
-      {open && <ol className={look.sources}>{cited.map((s) => (
-        <li key={s.n}><span className="cite">{s.n}</span><div><Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link> <Type of={s.doc_type} /><p>{shorten(s.text, 220)}</p></div></li>
+      {(open || printing) && <ol className={look.sources}>{cited.map((s) => (
+        <li key={s.n}><span className="cite">{s.n}</span><div>{printing ? <b>{s.title}, page {s.page}</b> : <Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link>} <Type of={s.doc_type} /><p>{shorten(s.text, 220)}</p></div></li>
       ))}</ol>}
     </section>
   );
