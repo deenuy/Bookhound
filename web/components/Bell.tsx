@@ -3,13 +3,22 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { markRead, start, useNotices, when, type Notice } from "@/notices";
+import { KIND_ICONS, PROBLEMS, ago, markRead, setOnlyUnread, start, useNotices, useOnlyUnread, when, type Notice } from "@/notices";
 
 const RECENT = 8;
 
+/** A round picture of what the notice is about. The words beside it say the same, so it is hidden from a screen reader. */
+export const NoticeIcon = ({ kind }: { kind: string }) => <span className={PROBLEMS.includes(kind) ? "notice-icon problem-kind" : "notice-icon"} aria-hidden="true"><Icon name={KIND_ICONS[kind] ?? "bell"} /></span>;
+
+/** The switch above the list, in the panel and on the page. */
+export function OnlyUnread() {
+  const on = useOnlyUnread();
+  return <label className="toggle"><input type="checkbox" role="switch" checked={on} onChange={(e) => setOnlyUnread(e.target.checked)} />Show only unread</label>;
+}
+
 /** The bell, at the top right of every page: in the corner on a computer, in the top bar on a phone. It opens the recent notices in place. */
 export function Bell() {
-  const { listing, error } = useNotices(), path = usePathname();
+  const { listing, error } = useNotices(), path = usePathname(), only = useOnlyUnread();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
   useEffect(() => start(), []);
@@ -21,7 +30,7 @@ export function Bell() {
     addEventListener("pointerdown", away); addEventListener("keydown", esc);
     return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", esc); };
   }, [open]);
-  const n = listing?.unread ?? 0, items = listing?.items.slice(0, RECENT) ?? [];
+  const n = listing?.unread ?? 0, items = (listing?.items ?? []).filter((x) => !only || x.unread).slice(0, RECENT);
   const quietly = (job: Promise<unknown>) => { job.catch(() => {}); }; // the list is read again anyway
   return (
     <div className="bell-box" ref={box}>
@@ -31,16 +40,21 @@ export function Bell() {
       </button>
       {open && (
         <section className="notice-panel" aria-label="Recent notifications">
-          <header><h2>Notifications</h2>{n > 0 && <button className="link" onClick={() => quietly(markRead(null))}>Mark all as read</button>}</header>
-          {!items.length && <p className="quiet">{error && !listing ? error : listing ? "You are all caught up." : "Loading."}</p>}
+          <header><h2>Notifications</h2><button className="link" disabled={!n} onClick={() => quietly(markRead(null))}><Icon name="checks" />Mark all as read</button></header>
+          <OnlyUnread />
+          {!items.length && <p className="quiet">{error && !listing ? error : listing ? (only && listing.items.length ? "Nothing unread." : "You are all caught up.") : "Loading."}</p>}
           <ul>
             {items.map((x) => (
               <li key={x.id} className={x.unread ? "unread" : undefined}>
                 <Link href={x.href ?? "/notices"} onClick={() => { setOpen(false); if (x.unread) quietly(markRead([x.id])); }}>
-                  <b>{x.title}</b>{x.unread && <span className="sr-only"> New.</span>}
-                  {x.body && <span>{x.body}</span>}
-                  <time dateTime={x.at}>{when(x.at)}</time>
+                  <NoticeIcon kind={x.kind} />
+                  <span className="words">
+                    <b>{x.title}</b>{x.unread && <span className="sr-only"> New.</span>}
+                    {x.body && <span>{x.body}</span>}
+                    <time dateTime={x.at} title={when(x.at)}>{ago(x.at)}</time>
+                  </span>
                 </Link>
+                {x.unread && <button className="dot" title="Mark as read" aria-label={`Mark as read: ${x.title}`} onClick={() => quietly(markRead([x.id]))} />}
               </li>
             ))}
           </ul>
