@@ -11,6 +11,7 @@
 .books { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; } .books > * { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 12px; border-radius: 999px; background: var(--bh-bg-hover); color: var(--bh-ink-secondary); font-size: 13px; text-decoration: none; } .books a:hover { color: var(--bh-ink-primary); text-decoration: underline; } .books b { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .books :global(.icon) { flex: none; width: 14px; height: 14px; }
 
 /* Under the answer */
+.cut { color: var(--bh-ink-muted); font-size: 15px; }
 .part { width: fit-content; margin-top: 16px; padding: 6px 14px; border-radius: 14px; background: var(--bh-partial-bg); color: var(--bh-partial-ink); font-size: 14px; font-weight: 500; }
 .unsupported { margin: 8px 0 0; padding-left: 20px; font-size: 14px; } .unsupported em { color: var(--bh-partial-ink); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 14px 0 0 -9px; }

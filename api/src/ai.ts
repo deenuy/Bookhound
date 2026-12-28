@@ -40,7 +40,7 @@ function unreachable(req: FastifyRequest, path: string, e: unknown, started: num
 export const forward = (path: (req: any) => string, opts: { timeout?: number } = {}) => async (req: FastifyRequest, reply: FastifyReply) => {
   const left = new AbortController(), timeout = opts.timeout ?? TIMEOUT, started = Date.now();
   let gone = false, timedOut = false;
-  // Closing the tab stops the agent. The time limit is for the start of the reply only: an answer or a download is a stream that may run for minutes.
+  // Closing the tab ends this request. An answer is made to the end all the same, and a reloaded page reads along at /runs/:id/live. The time limit is for the start of the reply only: an answer or a download is a stream that may run for minutes.
   reply.raw.on("close", () => { gone = true; left.abort(); clearTimeout(timer); });
   const timer = setTimeout(() => { timedOut = true; left.abort(); }, timeout);
   let res: Response;
@@ -71,6 +71,8 @@ export async function ai(app: FastifyInstance) {
   app.get<{ Params: { id: string; page: string } }>("/epub/:id/:page", forward((r) => `/epub/${Number(r.params.id) || 0}/${Number(r.params.page) || 0}`));
   app.get<{ Params: { id: string }; Querystring: { name?: string } }>("/epub/:id/image", forward((r) => `/epub/${Number(r.params.id) || 0}/image?name=${encodeURIComponent(r.query.name ?? "")}`));
   app.post("/ask", forward(() => "/ask"));
+  app.get<{ Params: { id: string } }>("/runs/:id/live", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/live`));
+  app.post<{ Params: { id: string } }>("/runs/:id/stop", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/stop`));
   app.get("/health", forward(() => "/health"));
   app.get("/recommend", forward(() => "/recommend"));
   app.get<{ Params: { id: string } }>("/similar/:id", forward((r) => `/similar/${Number(r.params.id) || 0}`));

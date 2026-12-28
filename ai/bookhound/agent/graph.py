@@ -80,13 +80,15 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     tracing.run_id.set(rid)
     scope.for_ai = True  # the agent never sees a collection that opted out
     start, steps, state, result = time.monotonic(), [], {}, None
+    _begin(rid, question, scope, thread_id)
+    emit({"type": "started", "id": rid})
     with tracing.trace("ask", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups},
                                        stream_mode=["custom", "values"], config={"recursion_limit": 20}):
             if kind == "values":
                 state = data
                 if result is None and state.get("checks") and after_verify(state) != "write":
-                    result = _save(rid, question, scope, state, steps, start, thread_id)
+                    result = _save(rid, question, scope, state, steps, start)
                     root.update(output=state["answer"], metadata={"checks": state["checks"]})
                     emit({"type": "done", **result})
                 continue
@@ -103,17 +105,22 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     return result
 
 
-def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float, thread_id: uuid.UUID | None) -> dict:
+def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None):
+    """The question is kept from the start, without an answer, so that leaving the page or a restart never loses it."""
+    db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,thread_id,notebook_id)
+               VALUES (%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
+            (rid, scope.user, question, scope.document_id, thread_id, scope.user, scope.notebook_id, scope.user))
+
+
+def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float) -> dict:
     """Stores the checked answer with everything that led to it."""
     ms = int((time.monotonic() - start) * 1000)
     # The Langfuse trace of this run has the same id, without dashes.
     _log.info("ask.finished", run_id=rid, trace_id=uuid.UUID(rid).hex, ms=ms, steps=len(steps), outcome="answered" if state["checks"]["answered"] else "declined")
     cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}
     sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
-    db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,answer,sources,steps,checks,latency_ms,thread_id,notebook_id)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
-            (rid, scope.user, question, scope.document_id, state["answer"], Jsonb(sources), Jsonb(steps), Jsonb(state["checks"]), ms,
-             thread_id, scope.user, scope.notebook_id, scope.user))
+    db.rows("UPDATE agent_runs SET answer=%s, sources=%s, steps=%s, checks=%s, latency_ms=%s WHERE id=%s",
+            (state["answer"], Jsonb(sources), Jsonb(steps), Jsonb(state["checks"]), ms, rid))
     for doc in {x["document_id"] for x in sources if x["cited"]}:
         db.rows("INSERT INTO events (user_id, document_id, kind, source) VALUES (%s,%s,'cited','answer')", (scope.user, doc))
     return {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"], "latency_ms": ms}

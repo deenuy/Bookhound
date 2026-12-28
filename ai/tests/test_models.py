@@ -150,8 +150,10 @@ def test_queries_carry_the_instruction_and_documents_do_not(live):
     assert SEEN[0]["input"][0].startswith("Instruct:") and SEEN[1]["input"] == ["a"]
 
 
-def test_reader_leaving_stops_the_run(live):
-    def gone(_): raise InterruptedError
+def test_a_stopped_run_asks_the_model_nothing_more(live):
+    def gone(e):
+        if e["type"] != "started":
+            raise InterruptedError
     REPLIES.update(Plan=[plan("x")])
     with pytest.raises(InterruptedError):
         ask("anything here", Scope("me"), emit=gone)
