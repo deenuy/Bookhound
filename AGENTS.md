@@ -91,7 +91,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 | --- | --- |
 | `server.ts` | Identity, the local key, the sign-in check, route registration |
 | `db.ts` | Queries and `VISIBLE`, the permission rule |
-| `account.ts` | Name, picture, password and sessions |
+| `account.ts` | Name, location, time zone, picture, password and signed-in devices |
 | `library.ts`, `reader.ts` | Catalogue, files and covers, then pages, notes and events |
 | `activity.ts`, `stream.ts` | Clicks: taking them in, storing them once, the Activity page and its live view, the switch and the deletion. Then the optional stream in between |
 | `shelves.ts` | Want to read, reading now, finished, and a reader's own collections, stored as tags |

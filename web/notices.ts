@@ -84,7 +84,7 @@ export async function loadPrefs() {
 }
 
 export async function savePrefs(next: Partial<Prefs>) {
-  const prefs = await api<Prefs>("/notices/settings", { method: "PUT", body: { ...next, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+  const prefs = await api<Prefs>("/notices/settings", { method: "PUT", body: { ...next, zone_guess: Intl.DateTimeFormat().resolvedOptions().timeZone } });
   set({ prefs });
   return prefs;
 }

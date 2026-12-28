@@ -140,7 +140,7 @@ function Settings({ prefs, owner }: { prefs: Prefs; owner: boolean }) {
         <label className="check"><input type="checkbox" checked={draft.kinds.digest === true} onChange={(e) => setDraft({ ...draft, kinds: { ...draft.kinds, digest: e.target.checked } })} /><span>Send a short note once a day, only when something waits</span></label>
         <label>Time<input type="time" value={draft.digest.at} onChange={(e) => setDraft({ ...draft, digest: { at: e.target.value } })} /></label>
       </fieldset>
-      <p className="quiet">Times use this computer's time zone, so daylight saving is handled for you.</p>
+      <p className="quiet">Times use {draft.zone}. <Link href="/account">Change the time zone</Link> on your Account page.</p>
       <Problem text={problem} />
       <p role="status" className="quiet">{message}</p>
       <button className="main" type="submit">Save settings</button>
