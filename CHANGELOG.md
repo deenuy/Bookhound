@@ -8,6 +8,9 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Added
 
+- **How far is my library?** `make progress` says how many books are ready, what is being read, what failed and about how long the rest takes. `make progress ASK="when will it finish?"` asks your local model. See `docs/INGESTION-RUNBOOK.md`.
+- **A database for experiments.** `docs/OPERATIONS-GUIDE.md` shows how to keep `bookhound_dev` next to the library, and how to rename the library's database. `make server` now uses the name in `.env` and no longer assumes `bookhound`.
+- **Every book is checked when it is done.** Its words, its code and tables and its vectors are counted against its pages. The results are scores in Langfuse, and `bookhound eval ingestion` checks the whole library.
 - **A Services page.** It shows what runs and whether each part answers, with a version and, for the owner, the counts of Critical, High, Medium, Low and unrated advisories. The owner can restart a part on the Mac mini and scan now. Non-owners see names and status only. See `docs/SERVICES-GUIDE.md`.
 - **A Node version of its own.** `.nvmrc` names it, and the background services use nvm's copy when there is one.
 - **Notifications.** A bell with an unread count shows when an upload finishes, a book you want to read is due, a large import finishes, processing stalls or pauses, several files fail together, or the disk is nearly full. Uploads get one message that updates as its files are read. Reminders can repeat, be snoozed or finished, and wait out quiet hours. Browser messages are opt-in on a button press and work only while Bookhound is open. The database gets four new tables and one function by itself. `docs/NOTIFICATIONS-GUIDE.md` explains it.
@@ -35,6 +38,11 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Changed
 
+- **Code and tables keep their lines in passages.** They were joined into one line before. Books that were already read keep the old passages until `bookhound reprocess-document ID`.
+- **Books are finished one at a time, and scans wait until last.** Before, no book could be asked about by meaning until every book had been read.
+- PDFs that draw every letter as a shape were marked ready without any text. They are read like scans now.
+- Some EPUBs failed with "No text found" although they have text, because their package file writes its tags with a prefix. They are read now. Run `bookhound retry-failed` once.
+- A file without a chapter list gets one from its numbered headings, for the chapter shown with each passage.
 - Indexing gives way while you ask questions, and continues where it stopped.
 - The Mac mini services wait for Postgres when they start, instead of crashing until it answers. Reinstalling them no longer races launchd, and the Serve step leaves other entries alone.
 

@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from . import db, prompts, tracing
 from .agent import ask, nodes
 from .config import settings
+from .ingestion.check import check
 from .ingestion.identify import BOILERPLATE, COVER, PEOPLE, from_name
 from .llm import decide, models, offline
 from .retrieval import diagnose, recommend
@@ -308,6 +309,27 @@ def identification() -> dict:
                     "rules alone": round(sum(r["actual"] == r["rules"] for r in rows) / len(rows), 3)}
     # Numbers only for the faults: the Quality page is open to every reader, and a title may not be.
     return _save("identification", metrics, [r for r in rows if r["actual"] != r["predicted"]], documents={name: [i for i, faults in found if name in faults][:20] for name in counts})
+
+
+def ingestion(per_book: int = 5) -> dict:
+    """Did every finished book arrive whole, and does a passage lead back to its own page by meaning? The second is an easy question. A low
+    score means broken vectors or passages. A high one says nothing about real questions: see `retrieval`. The whole passage is asked for,
+    because a few words out of the middle have no meaning of their own: finding those is the work of the word search."""
+    books = db.rows("""SELECT d.id, d.title, k.ai_enabled AS ai FROM documents d JOIN collections k ON k.name=d.collection WHERE d.stage='ready' ORDER BY d.id""")
+    found = {b["id"]: check(b["id"], b["ai"]) for b in books}
+    ranks, failures = [], [{"document": i, "faults": f["faults"]} for i, f in found.items() if f["faults"]]
+    for b in (b for b in books if b["ai"]):
+        # Spread over the book and always the same ones, so that two runs can be compared
+        for p in db.rows("""SELECT page_no, text FROM (SELECT page_no, text, row_number() OVER (ORDER BY seq) AS r, count(*) OVER () AS n FROM chunks WHERE document_id=%s AND tokens > 120) x
+                            WHERE (r - 1) %% greatest(n / %s, 1) = 0 ORDER BY r LIMIT %s""", (b["id"], per_book, per_book)):
+            hits = search_passages(" ".join(p["text"].split())[:1500], Scope(USER), k=5, mode="meaning")
+            ranks.append(next((r for r, h in enumerate(hits, 1) if h.title == b["title"] and h.page == p["page_no"]), None))
+    shares = {name: [f["shares"][name] for f in found.values() if f["shares"][name] is not None] for name in next(iter(found.values()))["shares"]} if found else {}
+    n = max(len(ranks), 1)
+    metrics = {"books": len(books), "complete": sum(not f["faults"] for f in found.values()) / max(len(books), 1), "passages": sum(f["passages"] for f in found.values()),
+               "average": {k: round(sum(v) / len(v), 4) for k, v in shares.items() if v}, "lowest": {k: min(v) for k, v in shares.items() if v},
+               "own page": {"first": round(sum(r == 1 for r in ranks) / n, 3), "in five": round(sum(r is not None for r in ranks) / n, 3)}}
+    return _save("ingestion", metrics, failures, asked=len(ranks), documents={str(i): f for i, f in found.items()})
 
 
 def recommendations(user: str, k: int = 10) -> dict:

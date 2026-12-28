@@ -12,8 +12,10 @@ PG="$(brew --prefix postgresql@17)/bin"
 until "$PG/pg_isready" -q; do sleep 1; done
 # Superuser is only needed once, to create the vector extension.
 "$PG/psql" -d postgres -tc "SELECT 1 FROM pg_roles WHERE rolname='bookhound'" | grep -q 1 || "$PG/psql" -d postgres -c "CREATE ROLE bookhound LOGIN PASSWORD 'bookhound'"
-"$PG/psql" -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bookhound'" | grep -q 1 || "$PG/createdb" -O bookhound bookhound
-"$PG/psql" -d bookhound -c "CREATE EXTENSION IF NOT EXISTS vector"
+# The name in .env, so that a library that was renamed does not get an empty twin
+DB="$(sed -nE 's#^DATABASE_URL=.*/([A-Za-z0-9_]+)(\?.*)?$#\1#p' .env | tail -1)"; DB="${DB:-bookhound}"
+"$PG/psql" -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='$DB'" | grep -q 1 || "$PG/createdb" -O bookhound "$DB"
+"$PG/psql" -d "$DB" -c "CREATE EXTENSION IF NOT EXISTS vector"
 
 (cd ai && uv sync --extra dev)
 npm install

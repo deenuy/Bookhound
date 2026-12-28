@@ -170,7 +170,7 @@ def setup(service: str, stream=None) -> None:
         lg.handlers[:] = []
         lg.propagate = True
     logging.getLogger("uvicorn.access").disabled = True  # replaced by one line per request in server.py
-    for name in ("psycopg.pool", "httpx", "httpx2", "httpcore", "openai"):  # each model call would otherwise log its address
+    for name in ("psycopg.pool", "httpx", "httpx2", "httpcore", "openai", "docling"):  # an address for each model call, six lines for each scanned page
         logging.getLogger(name).setLevel(logging.WARNING)
     logging.getLogger("pypdfium2").setLevel(logging.ERROR)  # it warns about every nested drawing, many times a page
     logging.getLogger("langfuse").addFilter(_no_context_noise)

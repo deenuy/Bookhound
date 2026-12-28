@@ -180,7 +180,7 @@ The offline baseline needs no models and gives the same result every time, which
 | --- | --- | --- |
 | Compare words, meaning and both on the same questions | `retrieval/search.py` | `uv run bookhound eval retrieval` |
 | Change how the two lists are joined: `RRF_K`, `CANDIDATES` | `retrieval/search.py`, `fuse` | The same command, before and after |
-| Change how text is cut into passages | `ingestion/ingest.py`, `chunk_page` | `uv run bookhound reprocess-document ID`, then the eval |
+| Change how text is cut into passages | `ingestion/passages.py`, `split_page` | `uv run bookhound reprocess-document ID`, then the eval |
 | Add a reranker | `uv sync --extra rerank`, `RERANK_MODEL` in `.env` | The eval, and the time each search takes |
 | Try another embedding model | `EMBED_MODEL` in `.env` | `uv run bookhound regenerate-embeddings`, then the eval |
 | Find out why a book was missed | `retrieval/diagnose.py` | **Trace it** on the search page |
@@ -230,7 +230,7 @@ Bookhound has a read-only MCP connector. Claude Code, Claude Desktop, an agent f
 | Guide | What it covers |
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md) | How it is built, and why |
-| [Settings](docs/SETTINGS-GUIDE.md), [Operations](docs/OPERATIONS-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
+| [Settings](docs/SETTINGS-GUIDE.md), [Reading a library in](docs/INGESTION-RUNBOOK.md), [Operations](docs/OPERATIONS-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
 | [Tracing](docs/TRACING-GUIDE.md), [Evals](docs/EVALS-GUIDE.md), [Eval runbook](docs/AI-EVAL-RUNBOOK.md) | Following each AI step, and measuring the answers |
 | [Clicks and reviews](docs/CLICKSTREAM-GUIDE.md), [Notifications](docs/NOTIFICATIONS-GUIDE.md), [Online search](docs/ONLINE-SEARCH-GUIDE.md) | How these features work |
 

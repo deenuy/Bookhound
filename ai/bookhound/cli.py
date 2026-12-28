@@ -102,6 +102,23 @@ def status():
 
 
 @app.command()
+def progress(as_json: bool = typer.Option(False, "--json", help="For scripts and agents"),
+             ask: str = typer.Option("", help="A question about the progress, answered by the chat model named in .env")):
+    """How far the library has got, what is being worked on, what failed and about how long the rest takes. Changes nothing."""
+    from .ingestion import forecast
+    from .llm import models
+    report = forecast.forecast()
+    if not ask:
+        typer.echo(json.dumps(report, indent=2) if as_json else forecast.as_text(report))
+        return
+    if models.is_offline():
+        raise typer.BadParameter("The offline baseline has no chat model. Leave --ask out to see the report.")
+    for part in models.stream_text("progress", prompts.get("progress"), f"Report:\n{json.dumps(report)}\n\nQuestion: {ask}"):
+        typer.echo(part, nl=False)
+    typer.echo()
+
+
+@app.command()
 def reprocess_document(document_id: int):
     ingest.reprocess_document(document_id)
 
@@ -250,6 +267,17 @@ def identification():
         typer.echo(f"{a}: {b}")
     for name, ids in r["config"]["documents"].items():
         typer.echo(f"{name}: documents {', '.join(map(str, ids))}")
+
+
+@eval_app.command()
+def ingestion(per_book: int = 5):
+    """Did every finished book arrive whole: its words, its code and tables, its vectors. Books with a fault are listed."""
+    ready()
+    r = evals.ingestion(per_book)
+    for a, b in r["metrics"].items():
+        typer.echo(f"{a}: {b if not isinstance(b, dict) else '  '.join(f'{k} {v}' for k, v in b.items())}")
+    for f in r["failures"]:
+        typer.echo(f"look at document {f['document']}: {', '.join(f['faults'])}")
 
 
 @eval_app.command()

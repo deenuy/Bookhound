@@ -146,6 +146,8 @@ def _load(path: str, _mtime: float) -> Epub:
             raise errors.AppError("EPUB_DAMAGED")
         opf_name = container.group(1)
         opf = BeautifulSoup(_read(z, opf_name), "html.parser")
+        for tag in opf.find_all(re.compile(r"^(?!dc:)\w+:")):  # some tools write `opf:item`, which is the same element
+            tag.name = tag.name.split(":", 1)[1]
         def meta(tag): return clean(t.get_text(" ", strip=True)) if (t := opf.find("dc:" + tag)) else ""
         book = Epub(title=meta("title"), author="; ".join(clean(a.get_text(" ", strip=True)) for a in opf.find_all("dc:creator")), publisher=meta("publisher"))
         if m := re.search(r"\b(1[5-9]\d\d|20\d\d)\b", meta("date")):

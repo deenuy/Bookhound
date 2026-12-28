@@ -249,8 +249,9 @@ db_load() { # sets DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME
   case "$place" in *:*) DB_HOST="${place%%:*}"; DB_PORT="${place##*:}" ;; *) DB_HOST="$place"; DB_PORT=5432 ;; esac
 }
 
-# One query for the queue. Sets Q_OK, Q_ERR and the counts. The last change is the newest updated_at.
-QUEUE_SQL="SELECT count(*) FILTER (WHERE stage IN ('added','identified','extracted')), count(*) FILTER (WHERE stage = 'ready'), count(*) FILTER (WHERE stage = 'failed'), COALESCE((SELECT value->>'doing' FROM app_state WHERE key = 'worker'), ''), COALESCE((SELECT (extract(epoch FROM now()) - (value->>'at')::float)::int FROM app_state WHERE key = 'worker'), -1), COALESCE((SELECT value::text FROM app_state WHERE key = 'paused'), 'false'), COALESCE((SELECT extract(epoch FROM now() - max(updated_at))::int FROM documents), -1) FROM documents"
+# One query for the queue. Sets Q_OK, Q_ERR and the counts. The last change is the newest updated_at, or the lease of the book in hand,
+# which is set 30 minutes ahead after every page. A long scan finishes nothing for hours and is still at work.
+QUEUE_SQL="SELECT count(*) FILTER (WHERE stage IN ('added','identified','extracted')), count(*) FILTER (WHERE stage = 'ready'), count(*) FILTER (WHERE stage = 'failed'), COALESCE((SELECT value->>'doing' FROM app_state WHERE key = 'worker'), ''), COALESCE((SELECT (extract(epoch FROM now()) - (value->>'at')::float)::int FROM app_state WHERE key = 'worker'), -1), COALESCE((SELECT value::text FROM app_state WHERE key = 'paused'), 'false'), COALESCE((SELECT extract(epoch FROM now() - greatest(max(updated_at), max(lease_until) FILTER (WHERE lease_until > now()) - interval '30 minutes'))::int FROM documents), -1) FROM documents"
 QUEUE_READ=0
 queue_read() {
   [ "$QUEUE_READ" = 0 ] || return 0

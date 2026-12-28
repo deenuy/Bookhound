@@ -14,6 +14,8 @@ Rules for the file: one setting on each line, no spaces around `=`, and a commen
 
 A setting that is not in your file has the default value from the tables below, so a short file is fine.
 
+The name at the end of `DATABASE_URL` is yours to choose. The [operations guide](OPERATIONS-GUIDE.md) shows how to keep one database for the library and one for experiments, and how to rename.
+
 ## Three samples
 
 ### 1. On your own Mac
