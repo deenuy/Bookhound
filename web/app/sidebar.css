@@ -1,0 +1,22 @@
+/* How the sidebar looks. Where things are and how it folds is in globals.css. All values come from tokens.css. */
+.sidebar nav .item { min-height: var(--row); padding: var(--space-1) var(--space-2); gap: var(--space-2); border-radius: var(--radius-sm); color: var(--label-primary); font: var(--type-caption); transition: background-color var(--move), color var(--move); }
+.sidebar nav .item:hover:not(:disabled) { background: var(--surface-hover); }
+.sidebar nav :is(.item[aria-current], .branch[data-on]:not([data-open]) > .item), [data-nav="rail"] .sidebar nav .branch[data-on] > .item { background: var(--accent-tint); color: var(--accent-on-tint); font: var(--type-label); }
+.sidebar nav .icon, .sidebar nav .twigs .icon { width: var(--icon); height: var(--icon); }
+.sidebar nav .twigs { margin-left: 0; padding-left: var(--space-4); border-left: 0; }
+.sidebar nav :is(.fold, .recent-item .plain, .heading .plain) { width: var(--row); height: var(--row); border-radius: var(--radius-sm); color: var(--label-secondary); }
+.sidebar nav .fold { top: 0; right: 0; }
+.sidebar nav .fold .icon { width: var(--glyph); height: var(--glyph); transition: rotate var(--move); }
+.sidebar nav .branch > .item { padding-right: var(--space-6); }
+.sidebar nav .recent-item .plain { top: 0; right: 0; }
+.sidebar nav .recent-item .item + .plain { right: var(--row); }
+.sidebar nav .recent-item.pinned:not(:hover, :focus-within) .item + .plain { right: 0; }
+.sidebar nav h2, .sidebar nav .hint { padding: 0 var(--space-2); color: var(--label-secondary); font: var(--type-label); }
+.sidebar nav .heading { align-items: center; margin: var(--space-4) 0 0; }
+.sidebar nav .heading h2 { margin: 0; }
+.sidebar .working { color: var(--accent); font: var(--type-caption); text-decoration: none; }
+.sidebar .working:is(:hover, :focus-visible) { text-decoration: underline; }
+@media (min-width: 901px) { [data-nav="rail"] .sidebar nav .item { padding: var(--space-1) 0; } [data-nav="rail"] .sidebar nav > * + * { margin-top: var(--space-1); } }
+
+/* Every "font" rule sets this back to normal, so it has to win from here. */
+.sidebar, .sidebar *, body:has(.ingestion) * { font-variant-numeric: tabular-nums !important; }

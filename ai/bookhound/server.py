@@ -33,6 +33,8 @@ async def lifespan(_):
     try:
         db.migrate()
         db.check_embedding_profile()
+        if n := ingest.fill_in_records():
+            _log.info("library.records_filled", n=n)
     except Exception as e:
         _log.error("service.start_failed", exc=e)
         raise

@@ -6,6 +6,8 @@ import "@fontsource-variable/google-sans-flex";
 import "@fontsource-variable/literata";
 import "./globals.css";
 import "./notices.css";
+import "./tokens.css";
+import "./sidebar.css";
 
 export const metadata: Metadata = { title: "Bookhound", description: "Finds the right data in your own books and documents." };
 

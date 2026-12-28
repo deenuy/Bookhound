@@ -202,7 +202,7 @@ def test_document_type_from_decision_model(live, monkeypatch, tmp_path):
     from bookhound.ingestion.identify import identify
     use_decisions(monkeypatch)
     d = identify(Front(20, ["Some prose with no signals at all"]), tmp_path / "x.pdf")
-    assert (d["doc_type"], d["type_source"]) == ("report", "decision")
+    assert (d["doc_type"], d["type_source"], d["models"]) == ("report", "decision", [settings().decision_model])
 
 
 def test_a_prompt_on_trial_reaches_the_model(live, tmp_path, monkeypatch):
@@ -236,6 +236,7 @@ def test_vision_fills_gaps_without_overruling_sure_rules(live, tmp_path):
     d = identify(_book(), tmp_path / "x.pdf")
     assert (d["doc_type"], d["type_source"], d["title"], d["year"]) == ("book", "rules", "A Handbook", 2021)  # known already
     assert (d["authors"], d["publisher"], d["topics"]) == (["Ada Seen"], "Seen House", ["Databases"])
+    assert d["models"] == [settings().vision_model]  # kept with the entry, so that the Ingestion page can name it
     SEEN.clear()
     assert identify(_book(meta_title="A Handbook", meta_author="Known Writer"), tmp_path / "x.pdf")["authors"] == ["Known Writer"]
     assert SEEN == []  # nothing was missing, so nothing was asked
@@ -245,7 +246,7 @@ def test_an_unusable_vision_answer_leaves_the_rules(live, tmp_path):
     from bookhound.ingestion.identify import identify
     REPLIES["Identity"] = ["not json", "still not json"]
     d = identify(_book(), tmp_path / "x.pdf")
-    assert (d["doc_type"], d["title"], d["authors"]) == ("book", "A Handbook", []) and "no usable answer" in d["evidence"][-1]
+    assert (d["doc_type"], d["title"], d["authors"]) == ("book", "A Handbook", []) and "no usable answer" in d["evidence"][-1] and d["models"] == []
 
 
 def test_a_collection_that_opted_out_reaches_no_model(live, tmp_path, monkeypatch):

@@ -137,10 +137,14 @@ def _create_json(model: str, messages: list, fmt: dict):
     return create(model=model, messages=messages, **_options())
 
 
+def json_model(images: list[bytes] = ()) -> str:
+    """The model that ask_json uses. The name is kept with what it made."""
+    return settings().vision_model if images else settings().chat_model
+
+
 def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str, images: list[bytes] = ()) -> T:
     """Structured output validated by Pydantic, with one repair attempt that shows the model its own error."""
-    s = settings()
-    model = s.vision_model if images else s.chat_model
+    model = json_model(images)
     content: list | str = user
     if images:
         content = [{"type": "text", "text": user}] + [

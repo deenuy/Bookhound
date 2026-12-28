@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { Appearance, Avatar, useMe } from "@/components/Shell";
+import { Age } from "@/components/Tip";
 import { Problem, useApi } from "@/components/ui";
 import { api } from "@/lib";
 import css from "./account.module.css";
@@ -140,7 +141,7 @@ export default function Page() {
         <Said at="password" />
         {me.password && devices && <>
           <h3>Signed-in devices</h3>
-          <dl className={css.facts}>{devices.sessions.map((s, i) => <Fact key={i} icon="device" name={s.device || "Another browser"}>{s.current ? "This device" : `Since ${date(s.started, { day: "numeric", month: "short", year: "numeric" })}`}</Fact>)}</dl>
+          <dl className={css.facts}>{devices.sessions.map((s, i) => <Fact key={i} icon="device" name={s.device || "Another browser"}>{s.current ? "This device" : <>Signed in <Age at={s.started} words /></>}</Fact>)}</dl>
           <div className={css.save}><button disabled={!others} onClick={() => void run("sessions", api("/account/sessions", { method: "DELETE" }), "Other devices are signed out.")}>Sign out other devices</button><Said at="sessions" /></div>
         </>}
         {me.password && devicesError && <Problem text="Could not load the devices. Try again." />}

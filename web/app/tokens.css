@@ -1,0 +1,47 @@
+/* The spaces, sizes and type of the Ingestion page, the sidebar and the notes. The styles that use them hold no numbers of their own.
+   Colours are names for the brand's colours in globals.css, which has a light and a dark value for each. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
+  --radius-xs: 4px; --radius-chip: 6px; --radius-sm: 8px; --radius-md: 10px; --radius-lg: 14px; --radius-pill: 16px;
+
+  --bg-page: var(--bh-bg-canvas);
+  --surface-raised: var(--bh-bg-card);
+  --surface-hover: var(--bh-bg-response);
+  --separator: var(--bh-border-subtle);
+  --label-primary: var(--bh-ink-primary);
+  --label-secondary: var(--bh-ink-secondary);
+  --label-tertiary: var(--bh-ink-muted);
+  --label-inverse: var(--bh-bg-card);
+  --accent: var(--bh-accent-link);
+  --accent-tint: var(--bh-bg-active);
+  --accent-on-tint: var(--bh-ink-on-tonal);
+  --row-hover: color-mix(in srgb, var(--accent-tint) 50%, var(--surface-raised));
+
+  /* A state is an icon, so it needs 3 to 1 on its row */
+  --status-ready: var(--bh-match-ink); --status-progress: var(--accent); --status-warn: var(--bh-partial-ink); --status-error: var(--bh-problem); --status-waiting: var(--bh-ink-muted);
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .06);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, .06), 0 8px 24px rgba(0, 0, 0, .1);
+
+  --font-ui: var(--bh-font-sans);
+  --font-code: ui-monospace, "SF Mono", Menlo, monospace;
+  --type-title: 700 34px/41px var(--font-ui);
+  --type-section: 600 22px/28px var(--font-ui);
+  --type-hero: 700 40px/48px var(--font-ui);
+  --type-stat: 600 28px/34px var(--font-ui);
+  --type-body: 400 15px/20px var(--font-ui);
+  --type-strong: 600 15px/20px var(--font-ui);
+  --type-label: 500 13px/18px var(--font-ui);
+  --type-caption: 400 13px/18px var(--font-ui);
+  --type-head: 600 12px/16px var(--font-ui);
+  --type-code: 400 13px/18px var(--font-code);
+  --type-node: 400 12px/16px var(--font-code);
+  --type-field: 400 15px/20px var(--font-ui);
+
+  --hair: 1px; --ring: 2px; --lift: -1px; --hit: 24px;
+  --row: 28px; --control: 32px; --icon: 17px; --glyph: 13px;
+  --page-width: 1240px; --card-width: 180px; --cover-width: 34px; --cover-height: 46px; --book-width: 220px; --tip-width: 264px; --panel: 80vh;
+  --move: 160ms ease-out; --turn: 1.6s linear infinite;
+}
+/* A finger needs more room than a pointer, and iOS enlarges the page for a field with smaller letters. */
+@media (pointer: coarse) { :root { --hit: 32px; --row: 44px; --control: 44px; --radius-pill: 22px; --type-field: 400 16px/20px var(--font-ui); } }

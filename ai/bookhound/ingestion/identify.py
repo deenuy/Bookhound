@@ -218,14 +218,15 @@ def rules(s: State) -> dict:
     authors = split_authors(f.meta_author) or from_name(path.stem, text)[1]
     return {"found": {**first, "type_source": "rules", "title": title, "year": _year(f, head), "authors": authors, "publisher": f.publisher or None,
                       "summary": _summary(f.texts), "topics": _topics(head), "identifiers": ids,
-                      "rules": {k: first[k] for k in ("doc_type", "confidence")}, "filled": [],
+                      "rules": {k: first[k] for k in ("doc_type", "confidence")}, "filled": [], "models": [],
                       "missing": [k for k, gone in (("title", not named), ("authors", not authors)) if gone]}}
 
 
 def decide_type(s: State) -> dict:
     f = s["front"]
     if d := decide.doc_type(s["path"].name, f.page_count, "\n".join(f.texts[:HEAD])):
-        return {"found": s["found"] | {"doc_type": d[0], "confidence": round(d[1], 2), "evidence": ["decision model on the first pages"], "type_source": "decision"}}
+        return {"found": s["found"] | {"doc_type": d[0], "confidence": round(d[1], 2), "evidence": ["decision model on the first pages"], "type_source": "decision",
+                                    "models": [settings().decision_model]}}
     return {}
 
 
@@ -248,7 +249,7 @@ def look(s: State) -> dict:
         new |= {k: v for k, v in (("title", seen.title.strip()), ("authors", seen.authors)) if k in found["missing"]}
         new |= {k: getattr(seen, k) for k in ("year", "publisher") if not found[k]}
     new = {k: v for k, v in new.items() if v}  # an empty answer never replaces something that was found
-    return {"found": found | new | {"filled": sorted(new)}}
+    return {"found": found | new | {"filled": sorted(new), "models": [*found["models"], models.json_model(f.images)]}}
 
 
 def _unsure(s: State) -> bool:
