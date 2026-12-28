@@ -4,6 +4,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -582,7 +583,17 @@ def test_model_output_that_mentions_a_load_is_not_a_model_event():
     assert docs == [] and drops == Counter({"routine": 2})
 
 
-def test_an_undated_line_takes_the_time_before_it_and_is_marked_approximate():
+@pytest.fixture
+def toronto(monkeypatch):
+    """A line without a zone is in the computer's own time, so the test says which time that is."""
+    monkeypatch.setenv("TZ", "America/Toronto")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_an_undated_line_takes_the_time_before_it_and_is_marked_approximate(toronto):
     docs, _ = parse("2026-12-28 15:17:12,345 WARNING worker slow", "plain line, no time")
     assert docs[0]["ts"] == "2026-12-28T20:17:12.345Z" and docs[0]["approx"] is False
     assert docs[1]["ts"] == "2026-12-28T20:17:12.345Z" and docs[1]["approx"] is True
