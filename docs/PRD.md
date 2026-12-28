@@ -61,7 +61,7 @@ The automated test is "recently opened shows each book once" in `api/test/activi
 
 ## Ask your library
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -74,7 +74,7 @@ An answer from a local model takes a minute or more. Without a sign of what is h
 | A1 | One box searches or asks. A switch shows which, and Enter does it |
 | A2 | While it works, the page shows what it looks for, each search, the books found and the time so far |
 | A3 | When the answer starts, this folds to one line, such as "Worked for 1m 7s", that opens again |
-| A4 | An answer can have headings, lists, tables and code. Code, tables and the whole answer can be copied |
+| A4 | The page shows headings, lists, tables and code when an answer has them. How often the model writes them depends on its instructions (decision 42). Code, tables and the whole answer can be copied |
 | A5 | Each statement links to the page it came from |
 | A6 | The sources are behind a button with their number |
 | A7 | Statements and code that the passages do not support are always shown, never behind a button |
@@ -107,7 +107,7 @@ The automated tests are in `api/test/markdown.test.ts` and `ai/tests/`. Whether 
 
 ## Export a conversation
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -135,7 +135,7 @@ The automated test is "a conversation as a Markdown file" in `api/test/markdown.
 
 ## Feedback on answers
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -165,7 +165,7 @@ The automated tests are in `api/test/feedback.test.ts`. By hand: press the thumb
 
 ## Books that are ready
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -199,7 +199,7 @@ The automated tests are in `api/test/notify.test.ts` and `ai/tests/test_notify.p
 
 ## Your profile
 
-**State:** built, not yet released. Sign in with Google is the next step and is not built.
+**State:** built and in `main`. Sign in with Google is the next step and is not built.
 
 ### The need
 
@@ -221,6 +221,7 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | P14 | The Security part shows how the reader signs in, the password, and the devices that are signed in. The reader can sign out every other device. A session token never leaves the server |
 | P15 | Each reader sees and changes only their own profile, zone and devices. Another reader's are never shown |
 | P16 | The page is made of cards with one row for each fact, and long forms stay closed until they are asked for. The menu at the lower left leads to the account, preferences, notifications and help, and signs out |
+| P17 | The profile can only be read until the reader presses **Edit**. Then **Save** keeps every change together, the picture too, and **Cancel** keeps none |
 
 ### Sign in with Google, when it is built
 
@@ -240,7 +241,7 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | `notification_prefs` | Holds the time zone, with the notification settings |
 | `identities` | Who that reader is at another sign-in service. Empty until Sign in with Google exists |
 
-The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` (name, location and zone), `/api/account/photo`, and `GET` and `DELETE /api/account/sessions` for the devices. The notification settings take the browser's zone only as a first guess (`zone_guess`).
+The page uses `GET /api/me`, `GET /api/account`, `GET` and `POST /api/account/profile` (name, location, zone and picture), `GET /api/account/photo`, and `GET` and `DELETE /api/account/sessions` for the devices. The notification settings take the browser's zone only as a first guess (`zone_guess`).
 
 ### Privacy
 
@@ -253,7 +254,7 @@ The automated tests are in `api/test/account.test.ts`. By hand: change your name
 
 ## AI usage
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 

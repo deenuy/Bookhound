@@ -12,7 +12,7 @@ const url = process.env.DATABASE_URL ?? "";
 assert.match(url, /\/bookhound_test$/, "Only the test database may be used here. Run: make test");
 const root = join(import.meta.dirname, "../.."), db = new pg.Pool({ connectionString: url, max: 3 });
 const q = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows;
-const tag = randomUUID().slice(0, 8), ann = `ann-${tag}@example.com`, ben = `ben-${tag}@example.com`, cal = `cal-${tag}@example.com`;
+const tag = randomUUID().slice(0, 8), ann = `ann-${tag}@example.com`, ben = `ben-${tag}@example.com`, cal = `cal-${tag}@example.com`, dot = `dot-${tag}@example.com`;
 const CHROME_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const SAFARI_PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 let api: ChildProcess, base = "";
@@ -34,11 +34,11 @@ before(async () => {
   const port = await new Promise<number>((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
   base = `http://127.0.0.1:${port}/api`;
   api = spawn(process.execPath, ["src/server.ts"], { cwd: join(root, "api"), stdio: "ignore",
-    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben},${cal}`, HOST_LABEL: "Test mini", API_PORT: String(port), NATS_URL: "", AI_URL: "http://127.0.0.1:9" } });
+    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben},${cal},${dot}`, HOST_LABEL: "Test mini", API_PORT: String(port), NATS_URL: "", AI_URL: "http://127.0.0.1:9" } });
   for (let i = 0; ; i++) { if ((await call(ann, "/me").catch(() => null))?.status === 200) return; assert.ok(i < 150, "The api took too long"); await new Promise((ok) => setTimeout(ok, 100)); }
 });
 after(async () => {
-  for (const t of ["agent_runs", "searches", "accounts", "notification_prefs"]) await q(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [[ann, ben, cal]]);
+  for (const t of ["agent_runs", "searches", "accounts", "notification_prefs"]) await q(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [[ann, ben, cal, dot]]);
   if (made.documents.length) await q(`DELETE FROM documents WHERE id = ANY($1)`, [made.documents]);
   if (made.collections.length) await q(`DELETE FROM collections WHERE name = ANY($1)`, [made.collections]);
   api.kill("SIGKILL"); await db.end();
@@ -51,13 +51,13 @@ test("a reader without a profile has the name of the sign-in, no location and th
 });
 
 test("name and location are kept apart, and one can change without the other", async () => {
-  await call(ann, "/account", "PATCH", { location: "  Lagos,\n Nigeria " });
+  await call(ann, "/account/profile", "POST", { location: "  Lagos,\n Nigeria " });
   assert.deepEqual([(await call(ann, "/me")).data.name, (await call(ann, "/me")).data.location], ["From Tailscale", "Lagos, Nigeria"]);
-  await call(ann, "/account", "PATCH", { name: "Ann Obi" });
+  await call(ann, "/account/profile", "POST", { name: "Ann Obi" });
   assert.deepEqual([(await call(ann, "/me")).data.name, (await call(ann, "/me")).data.location], ["Ann Obi", "Lagos, Nigeria"]);
-  await call(ann, "/account", "PATCH", { location: "" });
+  await call(ann, "/account/profile", "POST", { location: "" });
   assert.deepEqual([(await call(ann, "/me")).data.name, (await call(ann, "/me")).data.location], ["Ann Obi", ""]);
-  assert.equal((await call(ann, "/account", "PATCH", { name: "  " })).status, 400);
+  assert.equal((await call(ann, "/account/profile", "POST", { name: "  " })).status, 400);
   assert.equal((await call(ben, "/me")).data.name, "From Tailscale");
 });
 
@@ -81,15 +81,15 @@ test("the collections counted are those the reader may see", async () => {
 });
 
 test("the time zone is one the system knows, and it is kept with the notification settings", async () => {
-  assert.equal((await call(ann, "/account", "PATCH", { zone: "europe/london" })).status, 200);
-  assert.equal((await call(ann, "/account")).data.zone, "Europe/London");
+  assert.equal((await call(ann, "/account/profile", "POST", { zone: "europe/london" })).status, 200);
+  assert.equal((await call(ann, "/account/profile")).data.zone, "Europe/London");
   assert.equal((await call(ann, "/notices/settings")).data.zone, "Europe/London");
   for (const bad of ["+05:00", "Mars/Olympus", ""]) {
-    assert.equal((await call(ann, "/account", "PATCH", { name: "Ann Other", zone: bad })).status, 400, bad);
+    assert.equal((await call(ann, "/account/profile", "POST", { name: "Ann Other", zone: bad })).status, 400, bad);
   }
   assert.equal((await call(ann, "/me")).data.name, "Ann Obi", "a refused zone changes nothing else");
-  assert.equal((await call(ann, "/account")).data.zone, "Europe/London");
-  assert.equal((await call(ben, "/account")).data.zone, null, "another reader has not chosen one");
+  assert.equal((await call(ann, "/account/profile")).data.zone, "Europe/London");
+  assert.equal((await call(ben, "/account/profile")).data.zone, null, "another reader has not chosen one");
 });
 
 test("a browser's zone is only a first guess for notifications, and a zone chosen on the account page is kept", async () => {
@@ -123,9 +123,21 @@ test("the devices that are signed in are the reader's own, and signing out the o
 });
 
 test("another sign-in service leads to the same account, once", async () => {
-  await call(ann, "/account", "PATCH", { name: "Ann Obi" });
+  await call(ann, "/account/profile", "POST", { name: "Ann Obi" });
   const add = () => q(`INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', $1, $2, $2)`, [`g-${tag}`, ann]);
   await add();
   await assert.rejects(add(), /identities_pkey/);
   await assert.rejects(q(`INSERT INTO identities (provider, subject, user_id) VALUES ('google', $1, 'nobody')`, [`x-${tag}`]), /identities_user_id_fkey/);
+});
+
+test("the profile is read and saved in one place, and saving answers with what is stored", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+  assert.deepEqual((await call(dot, "/account/profile")).data, { login: dot, name: "From Tailscale", location: "", zone: null, photo: false });
+  const saved = await call(dot, "/account/profile", "POST", { name: "Cal Day", location: "Oslo", zone: "Europe/Oslo", jpeg });
+  assert.deepEqual(saved.data, { login: dot, name: "Cal Day", location: "Oslo", zone: "Europe/Oslo", photo: true });
+  assert.equal((await call(dot, "/account/profile", "POST", { location: "Bergen" })).data.photo, true, "a picture that is left out stays");
+  assert.equal((await call(dot, "/account/profile", "POST", { name: "Nobody", jpeg: "bm90IGEgcGljdHVyZQ==" })).status, 400);
+  assert.equal((await call(dot, "/account/profile", "POST", { name: "Nobody", zone: "Mars/Base" })).status, 400);
+  assert.equal((await call(dot, "/account/profile", "POST", { jpeg: null })).data.photo, false);
+  assert.deepEqual((await call(dot, "/account/profile")).data, { login: dot, name: "Cal Day", location: "Bergen", zone: "Europe/Oslo", photo: false });
 });

@@ -72,14 +72,13 @@ export async function account(app: FastifyInstance) {
   // HOST_LABEL names the computer that keeps the library ("the Mac mini"). It is empty on a computer that is not a server.
   const host = process.env.HOST_LABEL ?? "";
 
-  // The profile page. The counts are the reader's own, so they show whose history this is. The collections are those the reader may see.
+  // The Library part of the account page. The counts are the reader's own, so they show whose history this is. The collections are those the reader may see.
   app.get("/account", async (req) => {
     const [p] = await rows(`SELECT
         (SELECT count(*)::int FROM agent_runs WHERE user_id = $1) AS questions,
         (SELECT count(*)::int FROM searches WHERE user_id = $1) AS searches,
         (SELECT count(DISTINCT e.document_id)::int FROM events e JOIN documents d ON d.id = e.document_id WHERE e.user_id = $1 AND e.kind = 'read' AND ${VISIBLE}) AS books,
         (SELECT count(*)::int FROM collections WHERE members = '{}' OR $1 = ANY(members)) AS collections,
-        (SELECT prefs->>'zone' FROM notification_prefs WHERE user_id = $1) AS zone, -- null until one is chosen, so that nobody is told they chose UTC
         least((SELECT min(created_at) FROM accounts WHERE user_id = $1), (SELECT min(created_at) FROM agent_runs WHERE user_id = $1),
               (SELECT min(created_at) FROM searches WHERE user_id = $1), (SELECT min(created_at) FROM events WHERE user_id = $1)) AS since`, [req.user]);
     return { ...p, computer: host };
@@ -117,29 +116,32 @@ export async function account(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // A field that is left out keeps its value. An empty location removes it.
-  // The zone is kept with the notification settings, which use it for quiet hours and the digest. Only a name the system knows is kept.
-  app.patch<{ Body: { name?: string; location?: string; zone?: string } }>("/account", async (req, reply) => {
+  const profile = async (req: FastifyRequest) => {
+    const a = await state(req);
+    const [p] = await rows(`SELECT prefs->>'zone' AS zone FROM notification_prefs WHERE user_id = $1`, [req.user]);
+    // The zone is null until one is chosen, so that nobody is told they chose UTC
+    return { login: req.user, name: a?.name || req.fullName || req.user, location: a?.location ?? "", zone: (p?.zone ?? null) as string | null, photo: !!a?.photo };
+  };
+  app.get("/account/profile", profile);
+
+  // Saves the profile and answers with what is now stored. A field that is left out keeps its value. An empty location and a picture of null remove them.
+  // Everything is checked before anything is written. The zone is kept with the notification settings, which use it for quiet hours and the digest.
+  app.post<{ Body: { name?: string; location?: string; zone?: string; jpeg?: string | null } }>("/account/profile", { bodyLimit: 400_000 }, async (req, reply) => {
+    const { name: n, location: l, zone: z, jpeg } = req.body ?? {};
     const line = (v: unknown) => (v == null ? null : String(v).replace(/\s+/g, " ").trim().slice(0, 80));
-    const name = line(req.body?.name), location = line(req.body?.location);
+    const name = line(n), location = line(l), zone = z == null ? null : canonicalZone(String(z));
     if (name === "") return reply.code(400).send({ error: "Enter a name." });
-    const sent = req.body?.zone, zone = sent == null ? undefined : canonicalZone(String(sent));
-    if (sent != null && zone == null) return reply.code(400).send({ error: "Choose a time zone from the list." });
-    await rows(`INSERT INTO accounts (user_id, name, location) VALUES ($1, coalesce($2, ''), coalesce($3, ''))
-      ON CONFLICT (user_id) DO UPDATE SET name = coalesce($2, accounts.name), location = coalesce($3, accounts.location)`, [req.user, name, location]);
+    if (z != null && !zone) return reply.code(400).send({ error: "Choose a time zone from the list." });
+    const photo = jpeg == null ? null : Buffer.from(String(jpeg), "base64");
+    if (photo && (photo.length < 4 || photo.readUInt16BE(0) !== 0xffd8)) return reply.code(400).send({ error: "That picture could not be read." });
+    await rows(`INSERT INTO accounts (user_id, name, location, photo) VALUES ($1, coalesce($2, ''), coalesce($3, ''), $4)
+      ON CONFLICT (user_id) DO UPDATE SET name = coalesce($2, accounts.name), location = coalesce($3, accounts.location),
+        photo = CASE WHEN $5 THEN $4 ELSE accounts.photo END`, [req.user, name, location, photo, jpeg !== undefined]);
     if (zone) await rows(`INSERT INTO notification_prefs (user_id, prefs) VALUES ($1, jsonb_build_object('zone', $2::text))
       ON CONFLICT (user_id) DO UPDATE SET prefs = notification_prefs.prefs || jsonb_build_object('zone', $2::text), updated_at = now()`, [req.user, zone]);
-    return { ok: true };
+    return profile(req);
   });
 
-  // The page shrinks the picture to 256 pixels before it sends it.
-  app.put<{ Body: { jpeg?: string } }>("/account/photo", { bodyLimit: 400_000 }, async (req, reply) => {
-    const photo = Buffer.from(String(req.body?.jpeg ?? ""), "base64");
-    if (photo.length < 4 || photo.readUInt16BE(0) !== 0xffd8) return reply.code(400).send({ error: "That picture could not be read." });
-    await rows(`INSERT INTO accounts (user_id, photo) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET photo = $2`, [req.user, photo]);
-    return { ok: true };
-  });
-  app.delete("/account/photo", async (req) => { await rows(`UPDATE accounts SET photo = NULL WHERE user_id = $1`, [req.user]); return { ok: true }; });
   app.get("/account/photo", async (req, reply) => {
     const [a] = await rows(`SELECT photo FROM accounts WHERE user_id = $1 AND photo IS NOT NULL`, [req.user]);
     if (!a) return reply.code(404).send({ error: "No picture" });

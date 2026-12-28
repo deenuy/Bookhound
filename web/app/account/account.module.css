@@ -5,6 +5,10 @@
 .card h2 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 18px; font-weight: 600; }
 .card h2 :global(.icon) { width: 21px; height: 21px; color: var(--bh-ink-muted); }
 .card h3 { margin: 24px 0 0; font-size: 15px; font-weight: 600; }
+.card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.card header button { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; font-size: 14px; }
+.card header button :global(.icon) { width: 16px; height: 16px; }
+.preview { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
 .about { margin: 4px 0 0; color: var(--bh-ink-muted); }
 .person { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin: 20px 0; }
 .person p { flex: 1; min-width: 160px; margin: 0; }
