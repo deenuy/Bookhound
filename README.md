@@ -7,62 +7,126 @@
 
 *Exploro.* I search it out.
 
-Search, read and question your own library of PDFs, EPUBs, papers, articles, slides and saved email. Drop files in or point it at a folder. Bookhound works out what each file is, reads it, indexes it by words and by meaning, and answers questions with a citation to the exact page. Models run on your computer through Ollama.
+[![Tests](https://github.com/deenuy/Bookhound/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/deenuy/Bookhound/actions/workflows/test.yml)
+[![Security scan](https://github.com/deenuy/Bookhound/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/deenuy/Bookhound/actions/workflows/security.yml)
+[![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache_2.0-blue)](LICENSE)
 
-It is also meant as a readable example of agentic search. When a document can not be found, it shows which stage lost it and why.
+Bookhound is a private search engine and research assistant for your own books and papers. Drop in PDFs, EPUBs, articles or saved email. It works out what each file is, reads it, indexes it by words and by meaning, and answers questions with a citation to the exact page. The models run on your computer through Ollama, so your library stays with you.
+
+It is also built for learning. Search, an LLM agent, recommendations and evals work together here in code that is short enough to read, and you can change one part and measure what happened.
+
+**Status:** version 0.3.0, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
+
+[What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
+
+## What it does
+
+![Search results for a question about rank fusion. Each result shows its page, the matched words and why it was found](docs/images/search.jpg)
+
+*The sample library from `make demo`. Every result says which words matched and whether it is close in meaning.*
+
+- **Search** by exact words, by meaning, or both, with the reason for each result.
+- **Ask** a question. An agent plans, searches, reads, writes an answer with page citations, and checks each statement against the passage it cites.
+- **Read** in the browser, with highlights, notes and notebooks.
+- **Suggest** what to read next, and say why.
+- **Explain a miss.** Name a book that search did not find, and it shows which step lost it.
+- **Measure itself.** Evals, answer reviews and traces show what is good and what broke first.
+
+## The stack
+
+| Part | Built with | What it does |
+| --- | --- | --- |
+| Web | Next.js, React, TypeScript, PDF.js | The pages you see |
+| API | Node, Fastify, TypeScript | Identity, permissions, library, notes, clicks |
+| AI service | Python, FastAPI, LangGraph | Ingestion, search, the agent, recommendations, evals |
+| Database | PostgreSQL with pgvector | Documents, full-text index, vectors, the work queue and events, in one place |
+| Models | Ollama, or any OpenAI-compatible endpoint | Chat, vision and embeddings. Qwen models by default |
+| Reading files | pypdfium2, Beautiful Soup, macOS text recognition or Tesseract, Docling as an option | Text and covers from PDFs, EPUBs and scans |
+| Ranking | Reciprocal rank fusion, with an optional cross-encoder from sentence-transformers | Joins the two searches into one list |
+| Traces | Langfuse, optional | Every AI step, with timings and scores |
+| Event stream | NATS JetStream, optional | Clicks as a stream. Without it they go straight to Postgres |
+| For other AI tools | Model Context Protocol (MCP) | Read-only search for Claude Code, agents and scripts |
+| Mac app | Electron | All of the above in one window |
+| Tools | uv, npm, make, pytest, GitHub Actions | Packages, commands and tests |
+
+```mermaid
+flowchart LR
+  you[Browser or Mac app] --> web[Web: Next.js]
+  web --> api[API: Fastify]
+  api --> ai[AI service: FastAPI and LangGraph]
+  api --> db[(PostgreSQL and pgvector)]
+  ai --> db
+  ai --> models[Ollama models]
+  worker[Worker: reads and indexes files] --> db
+  worker --> models
+  tools[Other AI tools] -->|MCP, read only| db
+  ai -.-> traces[Langfuse, optional]
+```
+
+## Project structure
 
 ```
 bookhound/
   web/       Next.js. The pages you see. No business logic
+    app/         one folder for each page: search, library, read, add, quality, activity
+    components/  shared parts
   api/       Node and Fastify. Who you are, permissions, library, shelves
+    src/         one file for each area, with its routes
+    test/        the API tests
   ai/        Python. Everything intelligent
     bookhound/
-      agent/       the LangGraph agent: graph, steps, state
-      prompts/     what the model is told, one file for each version
-      tools/       what the agent may use, one file for each tool
-      retrieval/   search, diagnosis of a miss, recommendations
       ingestion/   from a file to passages that can be searched
+      retrieval/   search, diagnosis of a miss, recommendations, trends
+      agent/       the LangGraph agent: graph, steps, state
+      tools/       what the agent may use, one file for each tool
+      prompts/     what the model is told, one file for each version
       llm/         every call to a model, and the offline baseline
+      online/      finding books you do not have yet
+      connector/   the MCP connector for other AI tools
+      evals.py     how good is it?
     tests/       the Python tests
     evals/       reviewed questions and sample file generators
   db/        schema.sql, the whole data model in one file
   desktop/   Electron. Wraps all of the above into a Mac app
   infra/     dev.sh behind the Makefile, release script, Mac mini setup
-  docs/      ARCHITECTURE.md, DECISIONS.md, and guides to services, search, clicks, traces, evals, logs and the MCP connector
+  docs/      architecture, decisions, guides and runbooks
   .claude/   safety hook and the change cycle skill
 ```
 
-**Status:** version 0.3.0, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
+The repository holds code and made-up sample questions only. Your files, the database, `.env` and the logs stay on your computer, and `.gitignore` keeps them out of git.
 
-## Quick start on a Mac
+## Clone and start
+
+You need a Mac with [Homebrew](https://brew.sh), or Linux with the steps under "By hand" below.
 
 ```bash
-make tools    # once: installs what is missing through Homebrew
-make db       # once: adds a bookhound role and database to your Postgres
+git clone https://github.com/deenuy/Bookhound.git
+cd Bookhound
+make setup    # once: tools, .env, database and packages. It is safe to repeat
 make demo     # a sample library with no models, on http://localhost:3000
-make start    # your own library. The first run creates .env
-make models   # downloads the models, or use the Add page
 ```
 
-Run `make` to see every command. Bookhound shares the Postgres server that is already on the computer and only touches databases whose name starts with `bookhound`. Ctrl-C stops the services and leaves Postgres running. If a port is taken, choose another with `WEB_PORT`, `API_PORT` or `AI_PORT` in `.env`.
+`make setup` installs only what is missing: uv, Node, Postgres with pgvector, and Ollama. It never starts or changes a Postgres server, because other projects may share it. If it says that no Postgres answers, run `brew services start postgresql@17` and then `make setup` again.
 
-## Build the Mac app
-
-You need Xcode command line tools, Node 22.18 or later, and uv.
+The demo needs no download of models and has a database of its own, so it is the quickest look around. Ctrl-C stops it. When you want your own library and real models:
 
 ```bash
-cd desktop
-npm ci
-npm run runtime     # collects Postgres, pgvector, Python and the built services
-npm start           # runs it without packaging
-npm run pack        # makes dist/mac-arm64/Bookhound.app for this computer
+make models   # downloads the models, several GB. The Add page can do it too
+make start    # your own library, on http://localhost:3000
 ```
 
-Install [Ollama](https://ollama.com/download) as well. The Add page downloads the models. The app uses `qwen3.5:9b` with 16 GB of memory or more and `qwen3.5:4b` below that. To give the app to other people it has to be signed and notarised, which needs an Apple Developer account. `.github/workflows/release-mac.yml` does this when the secrets are set.
+| When | Command |
+| --- | --- |
+| Something is broken, or a big update came in | `make clean-start` removes the build output and every package, installs them again and starts. It keeps `.env`, the database and your library |
+| You want to know about known vulnerabilities | `make audit` checks the Node and Python packages and changes nothing |
+| Some have a fix | `make audit-fix`, then `make check`. `make audit-fix FORCE=1` updates every package to the newest version the project allows |
+| You forgot a command | `make` lists them all |
 
-## Try it without any models
+Bookhound shares the Postgres server that is already on the computer and only touches databases whose name starts with `bookhound`. If a port is taken, choose another with `WEB_PORT`, `API_PORT` or `AI_PORT` in `.env`.
 
-This uses a sample library and a deterministic baseline. You need Postgres with pgvector, Node 22.18 or later, and uv.
+### By hand, or on Linux
+
+The same sample library without `make`. You need Postgres with pgvector, Node 22.18 or later, and uv.
 
 ```bash
 cp .env.example .env
@@ -81,31 +145,76 @@ One sample file is a scan. It is read with OCR on a Mac or where Tesseract is in
 
 Then run `npm run dev:ai`, `npm run dev:api` and `npm run dev:web` in three terminals and open http://localhost:3000.
 
-## Run it as a server on a Mac mini
+## Add your files and use them
 
-```bash
-infra/setup.sh     # creates .env and stops so you can edit it
-infra/setup.sh     # installs Postgres, the models, the services and Tailscale Serve
-```
+1. **Open Add documents.** Drop files or whole folders anywhere in the window, or press **Choose files** or **Choose a folder**. PDF, EPUB, text, Markdown, web pages and saved email (`.eml`) work. In a terminal: `make add FOLDER="/path/to/books"`.
+2. **Watch the progress.** Each file goes through four stages: found, identified, text read, ready. You can find a book by title, author and topic once it is identified, and search inside it once it is ready. A large library takes hours or days, and you can use it meanwhile.
+3. **Search.** Type a few words, then switch between **Both**, **Exact words** and **Meaning** to see how each one finds different pages. Quotation marks, `OR` and a leading minus work too.
+4. **Ask.** Write a full question. The answer cites the page for each statement, and a click opens it.
+5. **Read.** Highlight, take notes, and collect books in notebooks. **Read next** on the home page fills in as you read.
+6. **Trace a miss.** Under the search results, name a book you expected. Bookhound shows which step lost it, with the numbers.
 
-Turn on HTTPS certificates in the Tailscale admin console first. The app is then at `https://<machine>.<tailnet>.ts.net`. Add your folders on the Add page.
+Dropped files are copied, and a folder you choose is only read. Your originals are never changed. Only add files that you may use, and keep a folder away from the models with `bookhound set-collection NAME --no-ai`.
 
-Memory guide for the default models: about 6.6 GB for chat and vision and 1 GB for embeddings, plus context. A decision model is optional and off by default. It adds about 4.5 GB and needs Ollama 0.35 or later.
+## Learn and practise
 
-## Load the real library
+The code is laid out so that one idea is in one place. Pick a track, read the file, change one thing, and measure it.
 
-Start small. Measure on your own files before committing the machine for days.
+### Prepare a practice library
+
+`make demo` makes a small library of made-up documents, with reviewed questions about them. Run it once and stop it with Ctrl-C when it says it is ready. Then point a terminal at that library:
 
 ```bash
 cd ai
-uv run bookhound add-documents                    # hashes everything and removes duplicates
-uv run bookhound process-documents --limit 600    # time this
-uv run bookhound status
+export DATABASE_URL=postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound_demo
+export DATA_DIR="$PWD/../.dev/demo" MODEL_PROVIDER=offline
+uv run bookhound process-documents    # finishes what the demo had not read yet
+uv run bookhound eval retrieval       # your starting numbers
 ```
 
-The worker started by `services.sh` identifies every file first, so the catalogue is useful long before embedding ends. When `status` shows most documents ready, run `uv run bookhound build-search-index` once.
+The offline baseline needs no models and gives the same result every time, which makes it good for a first change. Its vectors are simple, so search by meaning looks weaker than it is. For real results use your own library with `make start`, and write questions about it: `uv run bookhound eval draft` drafts them for you to review.
 
-Moving from the offline baseline to real models needs `uv run bookhound regenerate-embeddings`. The app refuses to mix the two.
+### AI search
+
+| Try this | Where | See the effect |
+| --- | --- | --- |
+| Compare words, meaning and both on the same questions | `retrieval/search.py` | `uv run bookhound eval retrieval` |
+| Change how the two lists are joined: `RRF_K`, `CANDIDATES` | `retrieval/search.py`, `fuse` | The same command, before and after |
+| Change how text is cut into passages | `ingestion/ingest.py`, `chunk_page` | `uv run bookhound reprocess-document ID`, then the eval |
+| Add a reranker | `uv sync --extra rerank`, `RERANK_MODEL` in `.env` | The eval, and the time each search takes |
+| Try another embedding model | `EMBED_MODEL` in `.env` | `uv run bookhound regenerate-embeddings`, then the eval |
+| Find out why a book was missed | `retrieval/diagnose.py` | **Trace it** on the search page |
+
+### LLMs and agents
+
+These need a chat model, so use your own library.
+
+| Try this | Where | See the effect |
+| --- | --- | --- |
+| Follow plan, act, reflect, write and verify | `agent/graph.py`, `agent/nodes.py` | `uv run bookhound draw-graphs` draws every graph |
+| Write a second version of a prompt | Copy `prompts/write/v1.md` to `v2.md` | `uv run bookhound eval answers --prompt write=v2` |
+| Give the agent another read-only tool | `tools/` | Ask a question that needs it |
+| Compare two chat models | `CHAT_MODEL` in `.env` | `uv run bookhound eval answers` |
+| Watch each step, its input and its time | `tracing.py` | [Tracing guide](docs/TRACING-GUIDE.md), with Langfuse |
+| Learn error analysis on real answers | **Quality**, then **Review answers** | [Eval runbook](docs/AI-EVAL-RUNBOOK.md) |
+| Check the checker against your own labels | `evals.py` | `uv run bookhound eval checker` |
+
+### Recommendations
+
+The recommender has the usual three stages: gather candidates, score them, diversify. With one reader there are no similar users to learn from, so it works from content, reading sessions, questions and clicks.
+
+| Try this | Where | See the effect |
+| --- | --- | --- |
+| Change the weight of each source | `retrieval/recommend.py`, `WEIGHTS` | **Read next** on the home page, with its reason |
+| Trade relevance for variety | `retrieval/recommend.py`, `RELEVANCE` | The mix of subjects in the list |
+| Add a source of candidates | A new function in `GENERATORS`, and its weight | The reasons shown |
+| Follow a click from the page to a suggestion | `web/clicks.ts`, `api/src/activity.ts`, `retrieval/trending.py` | **Activity**, and the [clicks guide](docs/CLICKSTREAM-GUIDE.md) |
+| Replay your past: would it have suggested what you opened? | `evals.py`, `recommendations` | `uv run bookhound eval recommendations LOGIN`, after at least 20 opened books |
+| Train a ranker on what was shown and what was opened | The `events` table | Compare it with the weights by the same replay |
+
+`LOGIN` is the reader's name: `local` when you use `make start`.
+
+**A first hour:** start the demo and search with each of the three modes. Read `retrieval/search.py`. Run the eval, change `RRF_K` from 60 to 5 and run it again: `recall@5` of the hybrid search falls, and the command names the question that is now missed. Then trace a book that a search did not find.
 
 ## Use your library from other AI tools
 
@@ -124,6 +233,46 @@ Bookhound has a read-only MCP connector. Claude Code, Claude Desktop, an agent f
 | [Operations](docs/OPERATIONS-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
 | [Tracing](docs/TRACING-GUIDE.md), [Evals](docs/EVALS-GUIDE.md), [Eval runbook](docs/AI-EVAL-RUNBOOK.md) | Following each AI step, and measuring the answers |
 | [Clicks and reviews](docs/CLICKSTREAM-GUIDE.md), [Notifications](docs/NOTIFICATIONS-GUIDE.md), [Online search](docs/ONLINE-SEARCH-GUIDE.md) | How these features work |
+
+## Load the real library
+
+Start small. Measure on your own files before committing the machine for days.
+
+```bash
+cd ai
+uv run bookhound add-documents                    # hashes everything and removes duplicates
+uv run bookhound process-documents --limit 600    # time this
+uv run bookhound status
+```
+
+The worker started by `services.sh` identifies every file first, so the catalogue is useful long before embedding ends. When `status` shows most documents ready, run `uv run bookhound build-search-index` once.
+
+Moving from the offline baseline to real models needs `uv run bookhound regenerate-embeddings`. The app refuses to mix the two.
+
+## Run it as a server on a Mac mini
+
+```bash
+infra/setup.sh     # creates .env and stops so you can edit it
+infra/setup.sh     # installs Postgres, the models, the services and Tailscale Serve
+```
+
+Turn on HTTPS certificates in the Tailscale admin console first. The app is then at `https://<machine>.<tailnet>.ts.net`. Add your folders on the Add page.
+
+Memory guide for the default models: about 6.6 GB for chat and vision and 1 GB for embeddings, plus context. A decision model is optional and off by default. It adds about 4.5 GB and needs Ollama 0.35 or later.
+
+## Build the Mac app
+
+You need Xcode command line tools, Node 22.18 or later, and uv.
+
+```bash
+cd desktop
+npm ci
+npm run runtime     # collects Postgres, pgvector, Python and the built services
+npm start           # runs it without packaging
+npm run pack        # makes dist/mac-arm64/Bookhound.app for this computer
+```
+
+Install [Ollama](https://ollama.com/download) as well. The Add page downloads the models. The app uses `qwen3.5:9b` with 16 GB of memory or more and `qwen3.5:4b` below that. To give the app to other people it has to be signed and notarised, which needs an Apple Developer account. `.github/workflows/release-mac.yml` does this when the secrets are set.
 
 ## Commands
 
@@ -156,6 +305,29 @@ If you forget it, quit the app and run this on the same computer. It removes the
 open -a Bookhound --env BOOKHOUND_RESET_PASSWORD=1        # Mac app
 cd ai && uv run bookhound reset-password you@example.com  # server
 ```
+
+## Security
+
+The **Security scan** badge at the top is live. GitHub checks every Node and Python package against the known advisories each day and on every change. Open the badge and then the newest run to see the table. `make audit` prints the same one on your computer.
+
+| Part | Fails the scan when |
+| --- | --- |
+| Web, API, AI service, and what ships in the Mac app | A package has any known vulnerability that has not been reviewed |
+| Tools that only build the Mac app | Never. They are shown in the table and are not part of what you run |
+
+An advisory with no fix, in code that Bookhound does not use, can be accepted with a written reason in [infra/audit.py](infra/audit.py), and the table keeps showing it. The scan covers packages only. It does not cover Postgres, Ollama or your operating system, which the [Services page](docs/SERVICES-GUIDE.md) reports on. To report a problem, see [SECURITY.md](SECURITY.md).
+
+## Credits
+
+Bookhound was created and is maintained by **Deenu Gengiti** ([@deenuy](https://github.com/deenuy)). [AUTHORS.md](AUTHORS.md) lists everyone who has contributed.
+
+You are welcome to use, change and share it under the Apache License 2.0. When you pass on the code or a changed version, the licence asks you to keep the copyright notices and the [NOTICE](NOTICE) file, and to say which files you changed.
+
+A request beyond the licence: if Bookhound helps your project, course, article, talk or video, please give clear credit where people will see it, for example:
+
+> Built with [Bookhound](https://github.com/deenuy/Bookhound) by Deenu Gengiti.
+
+For a paper or a report, use "Cite this repository" on the GitHub page, which reads [CITATION.cff](CITATION.cff).
 
 ## Contributing and licence
 

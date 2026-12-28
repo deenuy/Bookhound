@@ -1,5 +1,6 @@
 Bookhound
 Copyright 2026 Deenu Gengiti and contributors
+Created and maintained by Deenu Gengiti. https://github.com/deenuy/Bookhound
 
 The desktop app includes these programs, each under its own licence, which is kept beside the program:
 PostgreSQL (PostgreSQL License), pgvector (PostgreSQL License), CPython (PSF License), Electron (MIT) and Chromium (BSD and others).

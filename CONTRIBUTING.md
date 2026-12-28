@@ -11,13 +11,13 @@ Open an issue first. `docs/DECISIONS.md` records what was chosen and what would 
 ## Set up
 
 ```bash
-make tools    # on a Mac, installs what is missing
-make db       # adds a role and database to your local Postgres
+make setup    # on a Mac: tools, .env, database and packages
 make demo     # a sample library with no models
 make check    # tests, build and type checks
+make audit    # known vulnerabilities in the packages
 ```
 
-"Try it without any models" in the README has the same steps by hand.
+"By hand, or on Linux" in the README has the same steps by hand.
 
 ## What a change needs
 
@@ -27,4 +27,4 @@ make check    # tests, build and type checks
 - **Permissions:** every query that returns text or titles must go through `Scope.where()`, or `VISIBLE` in the API. Add a test for a reader who must not see the result.
 - **A new dependency:** say why the code can not be written in a few lines instead, and name its licence.
 
-Keep the code short and use plain words in the interface. Contributions are accepted under the Apache License 2.0, as section 5 of the licence describes.
+Keep the code short and use plain words in the interface. Add your name to [AUTHORS.md](AUTHORS.md) in the same pull request. Contributions are accepted under the Apache License 2.0, as section 5 of the licence describes.

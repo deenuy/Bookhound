@@ -2,6 +2,7 @@
   "name": "@bookhound/web",
   "private": true,
   "license": "Apache-2.0",
+  "author": "Deenu Gengiti",
   "type": "module",
   "scripts": {
     "predev": "node copy-pdfjs.mjs",

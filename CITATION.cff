@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: If you use Bookhound in your work, teaching or writing, please credit it as below.
+type: software
+title: Bookhound
+abstract: A private search engine and research assistant for your own books and papers, built as a readable example of AI search, LLM agents, recommendations and evals.
+authors:
+  - given-names: Deenu
+    family-names: Gengiti
+    alias: deenuy
+repository-code: https://github.com/deenuy/Bookhound
+license: Apache-2.0

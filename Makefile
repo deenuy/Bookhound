@@ -7,7 +7,7 @@ CLI := uv run --project ai bookhound
 
 # The ports are 3000, 4000 and 8000. Change them in .env, or for one run: make start WEB_PORT=3100 API_PORT=4100 AI_PORT=8100
 
-.PHONY: help tools doctor install start demo stop status db models add index test standards version check app pack dmg runtime server server-start server-stop server-restart server-status server-test logs clean
+.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test standards version check app pack dmg runtime server server-start server-stop server-restart server-status server-test logs clean
 
 # The Mac mini services are launchd agents, and the server-* commands control them with infra/ctl.sh.
 # From another computer, REMOTE=user@host runs the same command over ssh, in REMOTE_DIR on that computer.
@@ -22,7 +22,7 @@ SRV = bash infra/ctl.sh
 endif
 
 help: ## Show this list
-	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z-]+:.*## / {printf "  make %-9s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ## Run
 start: doctor install .env ## Start everything and open it in the browser. Ctrl-C stops it
@@ -31,6 +31,10 @@ start: doctor install .env ## Start everything and open it in the browser. Ctrl-
 demo: doctor install .env ## The same with a sample library and no models. Separate database
 	@$(DEV) demo
 
+clean-start: ## Start from nothing: removes the build output and every package, installs them again and starts. Keeps .env, the database and your library
+	@$(DEV) fresh
+	@$(MAKE) clean start
+
 stop: ## Stop what make start or demo left running in this terminal. Not the Mac mini services: see make server-stop
 	@$(DEV) stop
 
@@ -38,6 +42,11 @@ status: install .env ## What is running here, and how far the library has got. M
 	@$(DEV) status
 
 ## Set up
+setup: ## First time on this computer: tools, .env, database and packages. Safe to repeat
+	@$(DEV) tools
+	@$(MAKE) db install
+	@printf '\nReady. Try the sample library with make demo.\nFor your own library: make models once, then make start.\n'
+
 tools: ## Install missing tools with Homebrew. What is there already is kept
 	@$(DEV) tools
 
@@ -83,6 +92,13 @@ check: standards test ## Everything above, the production build and type checks,
 	bash infra/test_ctl.sh quick
 	npm run build
 	npm run typecheck
+
+## Security
+audit: ## Known vulnerabilities in the Node and Python packages. Changes nothing
+	@python3 infra/audit.py
+
+audit-fix: ## Update the packages that have one. FORCE=1 updates every package to the newest version that package.json and pyproject.toml allow
+	@$(DEV) audit_fix $(FORCE)
 
 ## Mac app
 app: runtime ## Build what changed, then run the desktop app

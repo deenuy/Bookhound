@@ -29,6 +29,8 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 - **Mac mini services from make.** `make server-start`, `make server-stop`, `make server-restart` and `make server-status` start, stop and check the launch agents in order, each one checked before the next. Status gives one line per part, exit codes 0 to 3, and `JSON=1`. A stop keeps them stopped after a restart of the Mac. After the update, run `bash infra/services.sh` once, so the agents get the wait for Postgres. `docs/OPERATIONS-GUIDE.md` has the cheat sheet and the restart test.
 - **A guide to clicks and reviews**, in `docs/CLICKSTREAM-GUIDE.md`: how it works, a runbook for developers and a walkthrough for an interview.
 - **A first-time guide to the traces**, in `docs/TRACING-GUIDE.md`, and `bookhound draw-graphs` to draw every graph from the code.
+- **One command for the first set-up, and one for a clean start.** `make setup` prepares a computer, and `make clean-start` installs every package again and starts, without touching your library.
+- **Checks for known vulnerabilities.** `make audit` lists them for the Node and Python packages, and `make audit-fix` updates those that have a fix. GitHub runs the same check every day, and the README shows the result.
 
 ### Changed
 

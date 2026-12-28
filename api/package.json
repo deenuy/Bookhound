@@ -2,6 +2,7 @@
   "name": "@bookhound/api",
   "private": true,
   "license": "Apache-2.0",
+  "author": "Deenu Gengiti",
   "type": "module",
   "scripts": {
     "dev": "node --watch --env-file=../.env src/server.ts",

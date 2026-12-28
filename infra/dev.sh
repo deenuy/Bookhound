@@ -81,7 +81,7 @@ parse_url() { # postgresql://user:password@host:port/name
 connect() {
   PSQL="$(find_psql)" || die "Postgres is missing. Run: make tools"
   DB_URL="$(setting DATABASE_URL postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound)"; parse_url
-  (exec 3<>"/dev/tcp/$DB_HOST/$DB_PORT") 2>/dev/null || die "No Postgres answers at $DB_HOST:$DB_PORT (DATABASE_URL in .env). If yours comes from Homebrew, brew services list shows it."
+  (exec 3<>"/dev/tcp/$DB_HOST/$DB_PORT") 2>/dev/null || die "No Postgres answers at $DB_HOST:$DB_PORT (DATABASE_URL in .env). If yours comes from Homebrew, start it with brew services start postgresql@17 (brew services list shows the name), then run this again."
 }
 
 db_up() {
@@ -259,6 +259,36 @@ runtime() { # what the desktop app contains. Built again only when something in 
   mkdir -p desktop/.cache; touch "$stamp" node_modules/.package-lock.json
 }
 
+fresh() { # the packages only. make clean removes the build output, and nothing here touches .env, the database or a library
+  local agent="$HOME/Library/LaunchAgents/com.bookhound.ai.plist"
+  if [ -f "$agent" ] && grep -qF "$ROOT/" "$agent" && launchctl print "gui/$(id -u)/com.bookhound.ai" >/dev/null 2>&1; then
+    die "The background services run from this folder. Run make server-stop first, and make server-start afterwards."
+  fi
+  stop
+  rm -rf node_modules api/node_modules web/node_modules desktop/node_modules ai/.venv
+}
+
+# ---- Known vulnerabilities. infra/audit.py finds them
+
+audit_fix() { # anything as the first argument means every package, not only those with a vulnerability
+  local force="${1:-}" name; local -a up=()
+  mkdir -p "$STATE"; cp ai/uv.lock "$STATE/uv.lock.before"
+  # Never npm audit fix --force: it may install an older major version to get rid of a warning.
+  if [ -n "$force" ]; then
+    npm update --package-lock-only --no-fund --no-audit; (cd desktop && npm update --package-lock-only --no-fund --no-audit); up=(--upgrade)
+  else
+    npm audit fix --package-lock-only --no-fund >/dev/null || true; (cd desktop && npm audit fix --package-lock-only --no-fund >/dev/null) || true
+    for name in $(python3 infra/audit.py --names); do up+=(--upgrade-package "$name"); done
+  fi
+  # A recent uv writes the lock file, because an old one would write it in an older format.
+  [ ${#up[@]} -eq 0 ] || (cd ai && uvx --quiet --from 'uv>=0.9' uv lock "${up[@]}")
+  # No version changed, so the file is put back and the change stays small.
+  if [ "$(grep -E '^(name|version) = ' ai/uv.lock)" = "$(grep -E '^(name|version) = ' "$STATE/uv.lock.before")" ]; then cp "$STATE/uv.lock.before" ai/uv.lock; fi
+  echo "Lock files that changed:"; git --no-pager diff --stat -- package-lock.json desktop/package-lock.json ai/uv.lock | sed '$d' | grep . || echo "  none. What is left below has no safe update yet"
+  echo; python3 infra/audit.py || true
+  printf '\nIf a lock file changed, run make check. It installs the new versions and tests them. Commit only when it passes.\n'
+}
+
 server() {
   # The local .env has no list of allowed people. Published as it is, everyone on the tailnet could open the library.
   if [ -f .env ]; then
@@ -268,7 +298,8 @@ server() {
 }
 
 case "${1:-}" in
-  doctor|tools|db|stop|status|models|runtime|server) "$1" ;;
+  doctor|tools|db|stop|status|models|runtime|server|fresh) "$1" ;;
+  audit_fix) audit_fix "${2:-}" ;;
   env) make_env ;;
   up) up ;;
   demo) up demo ;;

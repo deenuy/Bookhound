@@ -18,7 +18,7 @@ This repository holds code only. Your books, the database, the settings and the 
 
 ## Before you start
 
-- **Bookhound works on this computer.** Follow "Quick start on a Mac" in the [README](../README.md), or "Try it without any models" for a sample library. The second one also works on Linux.
+- **Bookhound works on this computer.** Follow "Clone and start" in the [README](../README.md). It has a way for Linux too, with a sample library.
 - **uv** is installed. Bookhound uses it for Python.
 - **Port 8600** is free. `MCP_PORT` in `.env` changes it.
 
