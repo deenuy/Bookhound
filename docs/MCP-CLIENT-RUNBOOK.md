@@ -245,7 +245,7 @@ Result:
 }
 ```
 
-`matched_by` is `name` when the title, an author or the summary has the words, and `subject` when only the meaning is close. `next_offset` is null when there are no more. When it is a number, pass it as `offset` to see the next documents.
+`matched_by` is `name` when the title or an author has the words, `summary` when only the summary has them, and `subject` when only the meaning is close. `next_offset` is null when there are no more. When it is a number, pass it as `offset` to see the next documents.
 
 ### bookhound_search_passages
 
@@ -344,7 +344,7 @@ On the wire, a call looks like this. An MCP client writes it for you:
 
 - **Author.** There is no author-only filter. The search puts matches on the name first, then fills the list with books on similar subjects. Keep only the results whose `authors` holds the name. A full name is more precise than a surname.
 - **Topic.** Write the topic out. "Evaluating language models" finds more than "AI evals", because books rarely use the short form in their titles. Run two or three wordings, and join the results by `document_id`.
-- **`matched_by`.** `name` means that the words are in the title, an author's name or the summary. `subject` means that only the meaning is close, so check that the book is really about it.
+- **`matched_by`.** `name` means that the words are in the title or an author's name, and `summary` that they are only in the summary. `subject` means that only the meaning is close, so check that the book is really about it.
 - **Exact phrase.** Quotation marks, `OR` and a leading minus switch off the search by meaning. An empty answer then means that the phrase was not found, so try again without the quotation marks.
 - **Description.** `summary` is the library's own short description. It is not the publisher's text.
 - **Chapters.** `chapters` lists each title with its first page, up to a limit. Some books have no list.

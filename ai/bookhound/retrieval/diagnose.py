@@ -75,17 +75,19 @@ def retrieval_trace(q: str, doc_id: int, user: str) -> dict:
     where, params = Scope(user).where()
     p = params | {"q": q, "doc": doc_id}
     total = db.one(f"SELECT count(*) AS n FROM chunks c JOIN documents d ON d.id=c.document_id WHERE {where}", params)["n"]
-    words = list(dict.fromkeys(w.lower() for w in re.findall(r"[\w]+", search.normalise(q))))
+    names = search.signed(q)
+    words = names + list(dict.fromkeys(w.lower() for w in re.findall(r"[\w]+", search.normalise(search.SIGNED.sub(" ", q)))))
     terms = []
     for w in words:
-        lexemes = db.one("SELECT tsvector_to_array(to_tsvector('english', %s)) AS l", (w,))["l"]
+        lexemes = [w] if w in names else db.one("SELECT tsvector_to_array(to_tsvector('english', %s)) AS l", (w,))["l"]
         if not lexemes:
             terms.append({"word": w, "lexemes": [], "passages": None, "idf": None, "in_document": None})  # a stop word, never searched
             continue
+        found = search.matching(w) if w in names else search.Words("c.fts @@ plainto_tsquery('english', %(w)s)", "", {"w": w})
         r = db.one(f"""SELECT count(*) AS n, coalesce(bool_or(c.document_id=%(doc)s), false) AS here FROM chunks c JOIN documents d ON d.id=c.document_id
-                       WHERE {where} AND c.fts @@ plainto_tsquery('english', %(w)s)""", p | {"w": w})
+                       WHERE {where} AND {found.test}""", params | {"doc": doc_id} | found.params)
         terms.append({"word": w, "lexemes": lexemes, "passages": r["n"], "idf": round(math.log(1 + (total - r["n"] + 0.5) / (r["n"] + 0.5)), 2), "in_document": r["here"]})
-    strict = db.one(f"SELECT count(*) AS n, coalesce(bool_or(c.document_id=%(doc)s), false) AS here FROM chunks c JOIN documents d ON d.id=c.document_id WHERE {where} AND c.fts @@ websearch_to_tsquery('english', %(q)s)", p | {"q": search.normalise(q)})
+    strict = db.one(f"SELECT count(*) AS n, coalesce(bool_or(c.document_id=%(doc)s), false) AS here FROM chunks c JOIN documents d ON d.id=c.document_id WHERE {where} AND {(every := search.matching(q)).test}", params | {"doc": doc_id} | every.params)
     keyword = search._keyword(q, Scope(user), search.CANDIDATES)
     k_rank = next((i for i, h in enumerate(keyword, 1) if h["document_id"] == doc_id), None)
     lexical = {"terms": terms, "all_words": strict["n"], "document_has_all": strict["here"], "any_word_used": strict["n"] < 10 and not search.is_exact(q), "rank": k_rank, "candidates": len(keyword)}
@@ -126,10 +128,15 @@ def _walk(q: str, user: str, doc: dict | None, step) -> str:
     if not step("Has readable text", n > 0, f"{n} passage{'s' if n > 1 else ''}" if n else "No passages"):
         return "no text"
     step("AI allowed", None if doc["ai_enabled"] else False, "Yes, matching by meaning is on" if doc["ai_enabled"] else "No, only exact words can match")
-    words = list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", q) if len(w) > 1))
+    names = search.signed(q)
+    words = list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", search.SIGNED.sub(" ", q)) if len(w) > 1))
     hits = {r["w"] for r in db.rows("""SELECT w FROM unnest(%s::text[]) w WHERE numnode(plainto_tsquery('english', w)) > 0
               AND EXISTS (SELECT 1 FROM chunks c WHERE c.document_id=%s AND c.fts @@ plainto_tsquery('english', w))""", (words, doc["id"]))}
-    content = [r["w"] for r in db.rows("SELECT w FROM unnest(%s::text[]) w WHERE numnode(plainto_tsquery('english', w)) > 0", (words,))]
+    for w in names:
+        found = search.matching(w)
+        if db.one(f"SELECT 1 AS x FROM chunks c WHERE c.document_id=%(doc)s AND {found.test} LIMIT 1", found.params | {"doc": doc["id"]}):
+            hits.add(w)
+    content = names + [r["w"] for r in db.rows("SELECT w FROM unnest(%s::text[]) w WHERE numnode(plainto_tsquery('english', w)) > 0", (words,))]
     missing = [w for w in content if w not in hits]
     step("Uses your words", not missing or None if hits else False, f"Has {', '.join(w for w in content if w in hits) or 'none of them'}" + (f". Does not have {', '.join(missing)}" if missing and hits else ""))
     at = {m: _position(q, user, doc["id"], m) for m in ("hybrid", "keyword", "meaning")}

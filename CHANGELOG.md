@@ -50,6 +50,9 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Fixed
 
+- **C++ and C# are names, not the letter C.** Search finds names that end in a sign as they are written, also with quotation marks, OR and a leading minus, and counts only those passages.
+- **The exact title comes first.** A document that only mentions your words in its summary is now listed after the passages, no longer as if it had that name. The MCP connector calls such a match `summary`.
+- **Fewer far-fetched matches by meaning.** `MIN_SIMILARITY` is now 0.5, measured with the default embedding model. An `.env` file that sets it keeps its own value, so change it there. A made-up word can still find a few passages.
 - **Search says what it can not see yet.** A book that waits to be read is marked, and an empty result says how much of the library is read. A new search keeps Exact words, Meaning and the kind of document.
 - **Time left counts scanned pages.** The Add page now uses the same estimate as `make progress`, and says when it waits because you asked a question.
 - **Better titles and authors for new books.** A publisher's template text, such as "AUTHOR NAMES HERE", is no longer taken for a name. Authors separated by a bar are split, a scrambled accent is repaired, and one large word on a cover is no longer the whole title.

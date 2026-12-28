@@ -195,7 +195,7 @@
                 "type": "integer"
               },
               "matched_by": {
-                "description": "name when the title, an author or the summary has the words, subject when only the meaning is close.",
+                "description": "name when the title or an author has the words, summary when only the summary has them, subject when only the meaning is close.",
                 "type": "string"
               },
               "page_count": {

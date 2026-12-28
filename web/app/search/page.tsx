@@ -37,11 +37,13 @@ function Search() {
   const rank = (p?: Passage) => (result && p ? result.passages.indexOf(p) + 1 : 0) || 1; // the place of a passage, which the click on it carries
   const asking = !!(question || run);
   // One entry for each document, in the order of its best passage. A document found by its name comes first, even when no passage in it matched.
+  // One that only mentions the words in its summary comes last.
   const groups: { d: About; hits: Passage[] }[] = [];
   if (result) {
     const inside = (id: number) => result.passages.filter((p) => p.document_id === id);
     for (const d of result.documents.filter((x) => x.match === "name").slice(0, 3)) groups.push({ d: result.about[d.id] ?? d, hits: inside(d.id) });
     for (const p of result.passages) if (result.about[p.document_id] && !groups.some((g) => g.d.id === p.document_id)) groups.push({ d: result.about[p.document_id], hits: inside(p.document_id) });
+    for (const d of result.documents.filter((x) => x.match === "summary" && !groups.some((g) => g.d.id === x.id)).slice(0, 3)) groups.push({ d: result.about[d.id] ?? d, hits: [] });
   }
   return (
     <div className="results">

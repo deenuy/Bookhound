@@ -76,7 +76,7 @@ class DocumentHit(_Result):
     doc_type: str = Field(description="book, paper, article, report, slides, email or other.")
     page_count: int
     topics: list[str] = Field(description="Up to five subjects.")
-    matched_by: str = Field(description="name when the title, an author or the summary has the words, subject when only the meaning is close.")
+    matched_by: str = Field(description="name when the title or an author has the words, summary when only the summary has them, subject when only the meaning is close.")
 
 
 class DocumentList(_Result):

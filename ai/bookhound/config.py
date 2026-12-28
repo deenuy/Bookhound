@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     vision_mode: str = "uncertain"
     ocr_model: str = ""     # reads scanned pages, always checked against the classical engine. Empty: the classical engine alone
     rerank_model: str = ""
-    min_similarity: float = 0.15  # vectors always have a nearest neighbour, relevant or not. Tune with evals
+    min_similarity: float = 0.5  # vectors always have a nearest neighbour, relevant or not. Fits EMBED_MODEL above, so tune it with evals after a change
     decision_base_url: str = "http://127.0.0.1:11434"
     decision_model: str = ""
     decide_yes_at: float = 1.01   # out of range on purpose: nothing is accepted until thresholds are measured

@@ -1,6 +1,6 @@
 export type Doc = {
   id: number; title: string; doc_type: string; authors: string[]; year: number | null; topics: string[]; summary: string | null;
-  page_count: number; collection: string; stage: string; reason?: string; match?: "name" | "subject"; last_page?: number | null; mark?: "want" | "finished" | null;
+  page_count: number; collection: string; stage: string; reason?: string; match?: "name" | "summary" | "subject"; last_page?: number | null; mark?: "want" | "finished" | null;
 };
 export type Passage = {
   id: number; document_id: number; title: string; doc_type: string; page: number; section: string; text: string;

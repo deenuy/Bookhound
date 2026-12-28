@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import pg from "pg";
 import { instantOf, wallAt, nextOccurrence, inQuiet, quietEnd, knownZone } from "../src/clock.ts";
 import { addNotice, batchOf, fileArrived, fileFailed, listNotices, NoticeError, remindable, sealBatch, setReminder } from "../src/notify.ts";
-import { fireReminders, pipelinePass, sweepUploads, IMPORT_MIN, UPLOAD_STOP_AFTER } from "../src/notify-jobs.ts";
+import { fireReminders, pipelinePass, sweepUploads, IMPORT_MIN, STALL_AFTER, UPLOAD_STOP_AFTER } from "../src/notify-jobs.ts";
 import { describe } from "../src/notify-text.ts";
 
 const url = process.env.DATABASE_URL ?? "";
@@ -233,6 +233,25 @@ test("500 books in the background make one import message, not hundreds", async 
   assert.ok(imp.facts.total >= IMPORT_MIN);
   assert.equal(imp.facts.incomplete, 0);
   await q(`DELETE FROM documents WHERE title LIKE 'Bulk %'`);
+});
+
+test("the message that processing has stopped is read once work goes on again, and only that message", async () => {
+  const owner = `stall-${tag}`, fakeDisk = async () => ({ bavail: 500_000_000, bsize: 4096, blocks: 1_000_000_000 });
+  await q(`UPDATE documents SET stage = 'ready' WHERE stage IN ('added','identified','extracted')`);
+  await q(`DELETE FROM app_state WHERE key LIKE 'notify.%'`);
+  const d = await doc("Waiting", open, "added"), t0 = Date.now();
+  const state = async () => (await q(`SELECT read_at IS NOT NULL AS read FROM notices WHERE user_id = $1 AND kind = 'stalled' ORDER BY id`, [owner])).map((n) => n.read);
+  const later = t0 + STALL_AFTER + 60_000;
+  await pipelinePass(owner, log, "/nowhere", later, fakeDisk as any);
+  assert.deepEqual(await state(), [false]);
+  await addNotice(db, { user: owner, kind: "disk", key: `disk:${tag}`, facts: { free_gb: 5 } });
+  await pipelinePass(owner, log, "/nowhere", later + 30_000, fakeDisk as any);
+  assert.deepEqual(await state(), [false], "still stopped, so it stays unread and is sent once");
+  await q(`UPDATE documents SET updated_at = $2 WHERE id = $1`, [d.id, new Date(later + 60_000)]);
+  await pipelinePass(owner, log, "/nowhere", later + 90_000, fakeDisk as any);
+  assert.deepEqual(await state(), [true]);
+  assert.equal((await q(`SELECT 1 FROM notices WHERE user_id = $1 AND kind = 'disk' AND read_at IS NULL`, [owner])).length, 1);
+  await q(`DELETE FROM documents WHERE id = $1`, [d.id]);
 });
 
 test("an import says how many books are ready with something missing", () => {
