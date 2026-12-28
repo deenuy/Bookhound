@@ -8,6 +8,7 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Added
 
+- **Recently opened.** The home page shows the last ten books you opened on a line of dates, newest first, with the search that led to each. It is made from the clicks that are already recorded, so it follows the switch on the Activity page. No database change.
 - **How far is my library?** `make progress` says how many books are ready, what is being read, what failed and about how long the rest takes. `make progress ASK="when will it finish?"` asks your local model. See `docs/INGESTION-RUNBOOK.md`.
 - **What is missing, said out loud.** The Add page, `make progress` and the message at the end of an import now name the books that are ready but not complete. They also say how many files of a kind Bookhound can not read, such as PowerPoint, are in your folders. The database gets two new columns by itself.
 - **Read old books again after an update.** Each book remembers which version read it. `bookhound read-outdated-again` queues the older ones. Nothing is stored twice.

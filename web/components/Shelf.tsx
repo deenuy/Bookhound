@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { api, changed, CHANGED, type Doc } from "@/lib";
 import { Icon } from "./Icon";
 import { Problem, Type, useApi } from "./ui";
@@ -40,22 +40,31 @@ export function Card({ d }: { d: Doc }) {
   );
 }
 
-/** One row of covers that scrolls sideways, by touch, trackpad, keyboard or the arrows. */
-export function Shelf({ title, note, href, docs, surface }: { title: string; note: string; href: string; docs: Doc[]; surface: string }) {
-  const row = useRef<HTMLDivElement>(null);
+/** A row that scrolls sideways, by touch, trackpad, keyboard or the arrows. When `first` changes it goes back to the start,
+ *  because a browser keeps the old items in place and a new first one would be out of sight. */
+export function Slide({ title, className = "covers", list, first, children }: { title: string; className?: string; list?: boolean; first?: number; children: ReactNode }) {
+  const row = useRef<HTMLElement>(null), Row = (list ? "ol" : "div") as "div";
   const [edge, setEdge] = useState({ start: true, end: true });
   const look = () => { const r = row.current; if (r) setEdge({ start: r.scrollLeft < 4, end: r.scrollLeft + r.clientWidth > r.scrollWidth - 4 }); };
-  useEffect(() => { look(); const o = new ResizeObserver(look); if (row.current) o.observe(row.current); return () => o.disconnect(); }, [docs]);
+  useEffect(() => { look(); const o = new ResizeObserver(look); if (row.current) o.observe(row.current); return () => o.disconnect(); }, [children]);
+  useEffect(() => { if (row.current) row.current.scrollLeft = 0; }, [first]);
   const move = (by: number) => row.current?.scrollBy({ left: by * row.current.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  return (
+    <div className="slide">
+      <Row className={className} ref={row as RefObject<HTMLDivElement>} onScroll={look}>{children}</Row>
+      {!edge.start && <button className="arrow back" onClick={() => move(-1)} aria-label={`Earlier in ${title}`}><Icon name="back" /></button>}
+      {!edge.end && <button className="arrow" onClick={() => move(1)} aria-label={`More in ${title}`}><Icon name="next" /></button>}
+    </div>
+  );
+}
+
+/** One row of covers. */
+export function Shelf({ title, note, href, docs, surface }: { title: string; note: string; href: string; docs: Doc[]; surface: string }) {
   return (
     <section className="shelf" data-surface={surface}>
       <h2><Link href={href}>{title}<Icon name="next" /></Link></h2>
       <p className="quiet">{note}</p>
-      <div className="slide">
-        <div className="covers" ref={row} onScroll={look}>{docs.map((d) => <Tile key={d.id} d={d} />)}</div>
-        {!edge.start && <button className="arrow back" onClick={() => move(-1)} aria-label={`Earlier in ${title}`}><Icon name="back" /></button>}
-        {!edge.end && <button className="arrow" onClick={() => move(1)} aria-label={`More in ${title}`}><Icon name="next" /></button>}
-      </div>
+      <Slide title={title}>{docs.map((d) => <Tile key={d.id} d={d} />)}</Slide>
     </section>
   );
 }

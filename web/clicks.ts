@@ -4,6 +4,8 @@
 type Click = { id: string; session_id: string; seq: number; at: number; name: string; surface: string; target?: string; position?: number; document_id?: number; page_no?: number; search_id?: string };
 
 const AFTER = 1500, BATCH = 20, HOLD = 200, AGAIN = 10_000, QUIET = 30 * 60_000, DAY = 86_400_000;
+/** Sent when the server has taken a batch, so a list made from clicks can load again. */
+export const TAKEN = "bh:clicks-taken";
 let queue: Click[] = [], timer = 0, off = false;
 
 /** For the switch on the Activity page. The server refuses clicks as well, so this only saves the traffic. */
@@ -47,7 +49,7 @@ function flush(leaving = false) {
   // A beacon outlives the page but can not be read or repeated. While the page is open, fetch can do both. A repeat keeps its ids, so it counts once.
   if (leaving) { if (!navigator.sendBeacon("/api/clicks", new Blob([body], { type: "application/json" }))) keep(); }
   else fetch("/api/clicks", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true })
-    .then(async (r) => { if (r.status >= 500) keep(); else if (r.ok && (await r.json()).recording === false) recording(false); }, keep).catch(() => {});
+    .then(async (r) => { if (r.status >= 500) keep(); else if (r.ok) { if ((await r.json()).recording === false) recording(false); dispatchEvent(new Event(TAKEN)); } }, keep).catch(() => {});
   if (queue.length && !timer) flush(leaving);
 }
 

@@ -24,7 +24,7 @@ const until = async (what: string, ready: () => Promise<unknown>) => { for (let 
 async function api(env: Record<string, string>) {
   const port = await freePort(), base = `http://127.0.0.1:${port}/api`;
   running.push(spawn(process.execPath, ["src/server.ts"], { cwd: join(root, "api"), stdio: ["ignore", "ignore", "inherit"],
-    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben}`, API_PORT: String(port), LOG_LEVEL: "fatal", NATS_TOKEN: "", ...env } }));
+    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben},cat-${tag}`, API_PORT: String(port), LOG_LEVEL: "fatal", NATS_TOKEN: "", ...env } }));
   await until("The api", async () => (await call(base, ann, "/me")).status === 200);
   return base;
 }
@@ -129,6 +129,37 @@ test("off means nothing is stored, and deleting removes everything but the place
   assert.deepEqual((await q(`SELECT kind FROM events WHERE user_id = $1`, [ann])).map((e) => e.kind), ["read"]);
   await call(direct, ann, "/activity?reading=1", "DELETE");
   assert.equal((await q(`SELECT 1 FROM events WHERE user_id = $1`, [ann])).length, 0);
+});
+
+test("recently opened shows each book once, newest first, with the search that led to it, and to nobody else", async () => {
+  const cat = `cat-${tag}`, opened = async (user = cat) => (await call(direct, user, "/activity/opened")).data, ids = async () => (await opened()).items.map((x: any) => x.id);
+  const many: number[] = [];
+  for (let i = 0; i < 12; i++) many.push(Number((await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title) VALUES ($1, '/none', $2, '.pdf', 1, 0, $3) RETURNING id`, [randomUUID(), `Open ${tag}`, `Book ${i}`]))[0].id));
+  assert.deepEqual(await opened(), { recording: true, items: [] });
+
+  await send(direct, cat, ...many.map((document_id, i) => click({ document_id, seq: i, ago: 60_000 - i * 1000 })));
+  assert.deepEqual(await ids(), [...many].reverse().slice(0, 10)); // ten, and the two oldest drop off
+  await send(direct, cat, click({ document_id: many[0], ago: 0 }), click({ name: "button.click", document_id: many[1], ago: 0 })); // a button inside a book does not open it
+  assert.deepEqual((await ids()).slice(0, 2), [many[0], many[11]]);
+  assert.equal(new Set(await ids()).size, 10);
+
+  // The result opens the book's page with the search on it. Read, pressed there, does not carry the search any more.
+  const search = randomUUID(), session_id = randomUUID();
+  await q(`INSERT INTO searches (id, user_id, query, mode, results, latency_ms) VALUES ($1, $2, 'raft consensus', 'hybrid', 9, 1)`, [search, cat]);
+  await send(direct, cat, click({ session_id, seq: 1, ago: 0, document_id: many[3], search_id: search }));
+  await send(direct, cat, click({ session_id, seq: 2, ago: 0, document_id: many[3], name: "page.click", surface: "doc" }));
+  const [first, second] = (await opened()).items;
+  assert.deepEqual([first.id, first.query, second.query], [many[3], "raft consensus", null]);
+  await q(`DELETE FROM searches WHERE id = $1`, [search]); // taken out of Recent
+  assert.deepEqual((({ id, query }) => [id, query])((await opened()).items[0]), [many[3], null]);
+
+  assert.ok(!(await opened(ben)).items.some((x: any) => many.includes(x.id)));
+  await q(`UPDATE documents SET collection = $2 WHERE id = $1`, [many[3], `Ann ${tag}`]); // moved to where this reader may not look
+  assert.ok(!(await ids()).includes(many[3]));
+  await call(direct, cat, "/activity/recording", "PUT", { on: false });
+  assert.equal((await opened()).recording, false);
+  await call(direct, cat, "/activity", "DELETE");
+  assert.deepEqual((await opened()).items, []);
 });
 
 const broker = { skip: nats ? false : "no nats-server here" };
