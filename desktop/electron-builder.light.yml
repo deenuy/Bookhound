@@ -1,0 +1,23 @@
+# The light app: a window on a library that is kept on another computer. No Postgres, no Python and no models, so it is small and quick to build.
+# It is signed for this purpose only by itself ("ad hoc"), because there is no Apple Developer account. Where it was built is proved by GitHub instead.
+appId: com.deenugengiti.bookhound
+productName: Bookhound
+copyright: Copyright 2026 Deenu Gengiti and contributors
+directories: { output: dist/light }
+files: [src/**, "!src/services.js", package.json]
+extraResources:
+  - { from: .., to: ., filter: [LICENSE, NOTICE] }
+  - { from: scripts/update.sh, to: update.sh }
+artifactName: Bookhound-mac-${arch}-${env.BUILD}.${ext}
+mac:
+  category: public.app-category.productivity
+  target: [{ target: zip, arch: arm64 }]
+  icon: build/icon.png
+  minimumSystemVersion: "14.0"
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+electronLanguages: [en]
+electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, onlyLoadAppFromAsar: true }
+npmRebuild: false
+publish: null

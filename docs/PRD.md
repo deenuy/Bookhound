@@ -333,3 +333,31 @@ Everything else is counted when it is asked for. The page uses `GET /api/ingesti
 ### How to tell that it works
 
 The automated tests are in `ai/tests/test_pipeline.py`. By hand: add a document and watch its steps light up one after another.
+
+## The light Mac app
+
+### The need
+
+The library runs on a computer that is always on. The laptop should show it like an app of its own, keep no copy of the library, and never need to be updated by hand.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| M1 | The app shows the library kept on another computer. It installs no database, no models and no services |
+| M2 | The first start asks for the address, checks it, and keeps it |
+| M3 | It says when the library is away, and comes back by itself |
+| M4 | A change to the app that is merged to `main` is built, tested and published without anyone doing it by hand |
+| M5 | The Mac installs a new build by itself, only when the app is closed, and only if it is proved to come from this repository |
+| M6 | An open app says that a new build is ready, and one click restarts into it |
+| M7 | **One app and one icon.** An update overwrites the app. It never leaves a second one in Applications, Launchpad, Spotlight or the Dock |
+| M8 | One command goes back to the build before |
+| M9 | One command builds the app from the code on this Mac and puts it in place |
+
+### Left out
+
+An app for other people to download, because that needs an Apple Developer account. Intel Macs, Windows and Linux.
+
+### How to tell that it works
+
+The tests in `desktop/test/` run the built app and the update script. By hand: `make mac-app-status`, and the steps in [MAC-APP-RUNBOOK.md](MAC-APP-RUNBOOK.md).
