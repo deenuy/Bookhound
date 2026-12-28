@@ -33,6 +33,70 @@ If `uv` or `make` is not found in an ssh session, put Homebrew on the path first
 
 The **Add documents** page in the app shows the same progress, and can pause and continue the work. Adding books needs no command: copy them into a folder that Bookhound watches, and they are picked up within ten minutes.
 
+## Read in a folder, step by step
+
+The worker reads files on the computer it runs on, so the books must be there first.
+
+**1. Copy the books** to that computer. From another one:
+
+```
+rsync -av --progress "/path/to/My Books" you@your-server:/path/to/library/
+```
+
+**2. Tell Bookhound about the folder**, in one of two ways:
+
+- **It is inside a folder that Bookhound watches already.** There is nothing to do. New files are found within ten minutes.
+- **It is somewhere else.** Give the full path. Bookhound watches it from then on:
+
+```
+cd ai
+uv run bookhound add-folder "/path/to/library/My Books"
+```
+
+The **Add documents** page in the app does the same. Each folder inside it becomes a collection. PDF, EPUB and a few text formats are read, and everything else is skipped. Nothing in the folder is changed, with one exception: if `DUPLICATES_DIR` is set, second copies of a book are moved there.
+
+**3. Make sure the work runs:**
+
+```
+make server-start SERVICE=worker
+```
+
+It is safe to repeat. On a computer without the background services, run it in the terminal instead, and stop it with Ctrl+C: `uv run bookhound process-documents --watch`. Do not run both.
+
+**4. Look at it:** `make progress`. Books that are new come first: they are all identified before any book is read in full.
+
+To read one folder once, without watching it: `uv run bookhound add-documents "/path"`, and the worker does the rest.
+
+## Watch it live
+
+**The log, as it happens.** Stop with Ctrl+C, which stops only the view:
+
+```
+cd ai
+tail -n 50 -F ~/Library/Logs/bookhound/worker.log | uv run bookhound logs
+```
+
+Only the problems: add `--level warning` at the end. Only one book: add `--document 42`.
+
+| In the log | Means |
+|---|---|
+| `library.scanned` | A folder was looked through, with how many files are new |
+| `document.stage_done` | A book finished a step, with the time in milliseconds. `outcome=ready` is the end |
+| `document.checked` | The book was compared with its pages: `complete`, or what is missing |
+| `document.attempt_failed` | It will be tried again, three times in all |
+| `document.failed` | It gave up on this book. `make progress` says why |
+| `document.retry_later` | The model or the database did not answer. Nothing is lost |
+
+A scan writes few lines while it is read, sometimes for an hour. `make progress` shows its page counter.
+
+**The progress, again and again** in a second window. The report opens every waiting PDF, so leave a few minutes between two:
+
+```
+while true; do clear; date; make progress; sleep 300; done
+```
+
+**In the app:** the Add documents page. **In Langfuse:** one session for each book, with every step and its time.
+
 ## What the report tells you
 
 | First line | Meaning | Do |
