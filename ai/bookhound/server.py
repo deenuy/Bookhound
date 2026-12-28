@@ -17,7 +17,7 @@ from starlette.routing import Match
 from . import db, errors, lifecycle, log, tracing
 from .agent import ask, live
 from .config import settings
-from .ingestion import epub, folders, ingest, pipeline
+from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
 from .online import covers as online_covers, errors as online_errors, graph as online, limits as online_limits, store as online_store
 from .retrieval import diagnose, recommend, search
@@ -290,9 +290,9 @@ def ingestion(x_user: str = Header()):
     return folders.progress(x_user)
 
 
-@app.get("/ingestion/graphs")
-def ingestion_graphs():
-    return pipeline.graphs()
+@app.get("/ingestion/flow")
+def ingestion_flow():
+    return flow.picture()
 
 
 @app.get("/ingestion/stats")

@@ -1,0 +1,34 @@
+/* The colours come from app/tokens.css. The sizes are those of the sheet in flow.py. */
+.scroll { overflow-x: auto; }
+.flow { display: block; width: 100%; min-width: 820px; height: auto; }
+.flow text { fill: var(--label-primary); font: 600 13px/16px var(--font-ui); }
+.node text { text-anchor: middle; }
+.flow text.code { fill: var(--label-secondary); font: 400 11px/16px var(--font-code); }
+.flow text.model { fill: var(--label-primary); font: 500 11.5px/16px var(--font-ui); }
+.flow text.title { font: 700 16px/20px var(--font-ui); }
+.flow .asks { fill: var(--accent); font: 500 15px/20px var(--font-ui); }
+.flow .fact { fill: var(--label-secondary); font: 400 13px/16px var(--font-ui); }
+.flow text.word { fill: var(--label-secondary); font: 500 12.5px/16px var(--font-ui); paint-order: stroke; stroke: var(--bg-page); stroke-width: 4px; }
+.frame { fill: var(--bg-page); stroke: var(--separator); }
+.inner rect { fill: var(--surface-raised); fill-opacity: .55; stroke: var(--label-tertiary); stroke-dasharray: 5 4; }
+.way { fill: none; stroke: var(--label-tertiary); stroke-width: 1.4; }
+.tip { fill: var(--label-tertiary); }
+
+/* A shape says what a thing is, and the colour says it again */
+.step :is(rect, path, ellipse) { fill: var(--surface-raised); stroke: var(--label-tertiary); }
+.start rect { fill: var(--label-primary); stroke: var(--label-primary); }
+.flow .start text { fill: var(--label-inverse); }
+.model rect { fill: var(--accent-tint); stroke: var(--accent); }
+.off rect { fill: var(--surface-raised); stroke-dasharray: 4 3; }
+.choice path { fill: color-mix(in srgb, var(--status-warn) 12%, var(--surface-raised)); stroke: var(--status-warn); }
+.queue :is(path, ellipse) { fill: var(--surface-hover); stroke: var(--label-secondary); }
+.ready rect { fill: color-mix(in srgb, var(--status-ready) 14%, var(--surface-raised)); stroke: var(--status-ready); }
+.gaps rect { fill: color-mix(in srgb, var(--status-warn) 14%, var(--surface-raised)); stroke: var(--status-warn); }
+.failed rect { fill: color-mix(in srgb, var(--status-error) 12%, var(--surface-raised)); stroke: var(--status-error); }
+
+.now rect { stroke: var(--accent); stroke-width: 3; stroke-dasharray: none; }
+@media (prefers-reduced-motion: no-preference) { .now rect { animation: glow 1.8s ease-in-out infinite alternate; } }
+@keyframes glow { to { stroke-opacity: .3; } }
+
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0 0 var(--space-3); padding: 0; list-style: none; color: var(--label-secondary); font: var(--type-caption); }
+.legend li { display: flex; align-items: center; gap: var(--space-2); }

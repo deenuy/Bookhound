@@ -65,7 +65,7 @@ def test_every_stage_of_a_book_is_traced(traces, tmp_path):
     d = db.one("SELECT id, stage FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))
     names = traces.names()
     assert d["stage"] == "ready" and {"ingest: identify", "ingest: extract", "ingest: embed"} <= set(names)
-    assert {"read_first_pages", "identify_document", "rules", "embed_summary", "save_catalogue", "read_all_pages", "split_passages", "embed_passages"} <= set(names)
+    assert {"read_first_pages", "identify_document", "rules", "embed_summary", "save_catalogue", "read_text_layer", "split_passages", "embed_passages"} <= set(names)
     assert {s.attributes.get("session.id") for s in traces.spans()} == {f"document {d['id']}"}  # a book's stages are read together
     assert "The keeper wrote" not in traces.text() or traces.content
     db.rows("DELETE FROM documents WHERE id=%s", (d["id"],))

@@ -1,7 +1,6 @@
-"""What the Ingestion page shows: the graph as the code has it, the step that runs now, and what became of each book."""
+"""What the Ingestion page shows beside the picture in flow.py: the size of the library, the step that runs now, and what became of each book."""
 from .. import db
 from ..config import settings
-from . import identify, ingest
 from .folders import get_state
 
 PAGE = 25
@@ -12,16 +11,6 @@ STATES = {"working": WORKING, "waiting": f"d.stage IN ('added','identified','ext
 METADATA = {"authors": "d.authors <> '{}'", "year": "d.year IS NOT NULL", "publisher": "coalesce(d.publisher, '') <> ''", "identifier": "d.identifiers <> '{}'",
             "summary": "coalesce(d.summary, '') <> ''", "topics": "d.topics <> '{}'", "contents": "d.outline <> '[]'"}
 SEEN = "d.collection IN (SELECT name FROM collections WHERE members='{}' OR %(u)s = ANY(members))"
-
-
-def graphs() -> list[dict]:
-    """Nodes and edges read from the compiled graphs, so the picture can not differ from what runs."""
-    out = []
-    for name, module in (("ingestion", ingest), ("identification", identify)):
-        g = module.GRAPH.get_graph()
-        out.append({"name": name, "file": "ai/" + module.__name__.replace(".", "/") + ".py", "nodes": list(g.nodes),
-                    "edges": [{"from": e.source, "to": e.target, "conditional": e.conditional} for e in g.edges]})
-    return out
 
 
 def stats(user: str, storage: bool) -> dict:

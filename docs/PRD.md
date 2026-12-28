@@ -316,7 +316,7 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 | I1 | Big numbers at the top: documents, books, academic papers, articles, reports, passages and vectors |
 | I2 | The owner also sees the storage: vectors, database, original files and the total. Another reader does not, because sizes on the disk are of the whole library |
 | I3 | A number that needs an explanation has a small "i" with one plain sentence. Nothing else stands under it |
-| I4 | A picture of the LangGraph graph, drawn from the graph that runs, so it can not go out of date. It can be looked at and not changed |
+| I4 | A picture of the pipeline as one flow: what is code, what calls a model and which one, every decision with both ways out, the loop, the queue between the phases, and what happens after a failure. A test compares it with the LangGraph graphs that run, so it can not go out of date. It can be looked at and not changed, and the same is there in words |
 | I5 | The step that runs now is marked, with its book and how many vectors are done. The page renews itself every five seconds while it is on the screen |
 | I6 | A history of the books: the one in work, marked Now, then the last processed first, and those that wait at the end. For each: state, pages, the models that worked on it, vectors, catalogue entry, cover, and how long ago it was processed, such as 3h or 2d, with the exact time in a note. An arrow in the heading shows the order. Correcting a title does not move a book |
 | I7 | The history can be cut down to one state and searched by title |
@@ -335,7 +335,7 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 
 For books from before the three columns, the first start of the service fills in what is recorded: the kind of a cover from its picture, the model of the vectors from `embedding_profile`, and entries that rules made alone. Anything else shows as "not recorded", and nothing is guessed.
 
-Everything else is counted when it is asked for. The page uses `GET /api/ingestion/stats`, `GET /api/ingestion/graphs` and `GET /api/ingestion/books`.
+Everything else is counted when it is asked for. The page uses `GET /api/ingestion/stats`, `GET /api/ingestion/flow` and `GET /api/ingestion/books`.
 
 ### How to tell that it works
 

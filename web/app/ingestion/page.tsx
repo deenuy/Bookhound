@@ -5,7 +5,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { useMe } from "@/components/Shell";
 import { Age, Tip } from "@/components/Tip";
 import { Problem, useApi } from "@/components/ui";
-import { type Graph, Workflow } from "@/components/Workflow";
+import { type Flow, FlowList, FlowPicture } from "@/components/Flow";
 import { FAULTS } from "@/lib";
 import css from "./page.module.css";
 
@@ -17,10 +17,6 @@ type Stats = { types: Record<string, number>; pages: number; passages: number; v
   storage?: { files: number; database: number; vectors: number; pictures: number } };
 type History = { books: Book[]; counts: Record<string, number>; page: number; metadata: string[]; step: { document: number; name: string } | null };
 
-const STEPS: Record<string, string> = { read_first_pages: "Read the first pages", identify_document: "Identify the book", embed_summary: "Vector of the book", save_catalogue: "Save entry and cover", set_aside_copy: "Set a copy aside",
-  read_all_pages: "Read every page", split_passages: "Split into passages", embed_passages: "Vectors of passages", check_book: "Check the book", rules: "Rules", decide_type: "Small decision model", look: "Vision model" };
-const ROWS: Record<string, string> = { read_first_pages: "1. Identify", read_all_pages: "2. Read", embed_passages: "3. Make it searchable" };
-const GRAPHS: Record<string, string> = { ingestion: "The whole pipeline", identification: "Inside Identify the book" };
 const FILTERS = [["", "All", "all"], ["working", "In work", "working"], ["waiting", "Waiting", "waiting"], ["ready", "Ready", "ready"], ["incomplete", "Something missing", "incomplete"], ["failed", "Failed", "failed"]] as const;
 const LOOK: Record<string, { word: string; icon: IconName; look?: string }> = {
   working: { word: "In work", icon: "ring", look: css.busy }, waiting: { word: "Waiting", icon: "recent", look: css.waiting }, ready: { word: "Ready", icon: "up" },
@@ -103,12 +99,13 @@ function Cover({ b }: { b: Book }) {
 
 export default function Page() {
   const { me } = useMe();
-  const [filter, setFilter] = useState(""), [typed, setTyped] = useState(""), [q, setQ] = useState(""), [offset, setOffset] = useState(0), [shown, setShown] = useState("ingestion");
-  const graphs = useApi<Graph[]>("/ingestion/graphs");
+  const [filter, setFilter] = useState(""), [typed, setTyped] = useState(""), [q, setQ] = useState(""), [offset, setOffset] = useState(0);
+  const { data: flow, error: flowError } = useApi<Flow>("/ingestion/flow");
   const { data, error, reload } = useApi<History>(`/ingestion/books?state=${filter}&q=${encodeURIComponent(q)}&offset=${offset}`);
   useEffect(() => { const t = setTimeout(() => { setQ(typed.trim()); setOffset(0); }, 300); return () => clearTimeout(t); }, [typed]);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) reload(); }, 5000); return () => clearInterval(t); }, [reload]);
-  const graph = graphs.data?.find((g) => g.name === shown), step = data?.step, busy = data?.books.find((b) => b.id === step?.document);
+  const called = (id: string) => (id === flow?.inner.id ? flow.inner.words : flow?.nodes.find((n) => n.id === id)?.words ?? id.replaceAll("_", " "));
+  const step = data?.step, busy = data?.books.find((b) => b.id === step?.document);
   const total = data ? (data.counts[filter || "all"] ?? 0) : 0;
   return (
     <div className={`ingestion ${css.page}`}>
@@ -117,16 +114,13 @@ export default function Page() {
       <Numbers />
       <section>
         <h2>Workflow</h2>
-        <Problem text={graphs.error} />
-        <div className={css.box}>
-        {graphs.data && <div className={css.pills} role="group" aria-label="Which graph">{graphs.data.map((g) => <button key={g.name} aria-pressed={shown === g.name} onClick={() => setShown(g.name)}>{GRAPHS[g.name] ?? g.name}</button>)}</div>}
-        {graph && <>
-          <p className={css.now} aria-live="polite">{step && busy ? <>Now: {STEPS[step.name] ?? step.name}, for <Link href={`/doc/${busy.id}`}>{busy.title}</Link>{step.name === "embed_passages" && busy.passages > 0 && `, ${busy.vectors.toLocaleString()} of ${busy.passages.toLocaleString()} passages`}</> : data ? data.counts.waiting ? `${data.counts.waiting.toLocaleString()} waiting. No step is running at this moment.` : "Nothing is waiting." : ""}</p>
-          <Workflow graph={graph} names={STEPS} rows={ROWS} now={step?.name} />
-          <p className={css.foot}>The LangGraph graph <code>{graph.name}</code> from <code>{graph.file}</code>, drawn from the code that runs. A dashed line is taken only sometimes: a collection without AI skips every step that makes a vector.</p>
-          <details><summary>Show the steps as a list</summary><ol>{graph.nodes.filter((n) => !n.startsWith("__")).map((n) => <li key={n}>{STEPS[n] ?? n} <code>{n}</code></li>)}</ol></details>
-        </>}
-        </div>
+        <Problem text={flowError} />
+        {flow && <div className={css.box}>
+          <p className={css.now} aria-live="polite">{step && busy ? <>Now: {called(step.name)}, for <Link href={`/doc/${busy.id}`}>{busy.title}</Link>{step.name === "embed_passages" && busy.passages > 0 && `, ${busy.vectors.toLocaleString()} of ${busy.passages.toLocaleString()} passages`}</> : data ? data.counts.waiting ? `${data.counts.waiting.toLocaleString()} waiting. No step is running at this moment.` : "Nothing is waiting." : ""}</p>
+          <FlowPicture flow={flow} now={step?.name} counts={data && !q ? { ready: data.counts.ready - data.counts.incomplete, gaps: data.counts.incomplete, failed: data.counts.failed } : undefined} />
+          <p className={css.foot}>Two LangGraph graphs, <code>{flow.files[0]}</code> and <code>{flow.files[1]}</code>. A test compares this picture with the graphs that run.</p>
+          <details><summary>Show the flow in words</summary><FlowList flow={flow} /></details>
+        </div>}
       </section>
       <section>
         <h2>History</h2>
@@ -142,7 +136,7 @@ export default function Page() {
             <th aria-sort="descending">Processed<span className={css.sorted} aria-hidden="true"> ↓</span><Tip label="About Processed">When Bookhound finished with the book. The last one is at the top, under the book in work. Books that wait are at the end.</Tip></th></tr></thead>
           <tbody>{data.books.map((b) => { const has = data.metadata.length - b.missing.length; return <tr key={b.id}>
             <th><span className={css.book}><Cover b={b} /><Name b={b} /></span></th>
-            <td><State b={b} step={step?.document === b.id ? STEPS[step.name] : undefined} /></td>
+            <td><State b={b} step={step?.document === b.id ? called(step.name) : undefined} /></td>
             <td>{b.pages.toLocaleString()}</td>
             <td><Model b={b} /></td>
             <td>{!b.ai ? "Off" : b.passages ? (b.vectors === b.passages ? "All" : `${b.vectors.toLocaleString()} of ${b.passages.toLocaleString()}`) : b.stage === "ready" ? "None" : "None yet"}{b.ai && b.stage === "ready" && !b.book_vector && <Tip label={`About the vectors of ${b.title}`}>There is none for the book as a whole, so suggestions leave it out.</Tip>}</td>
