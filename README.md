@@ -320,7 +320,7 @@ npm start           # runs it without packaging
 npm run pack        # makes dist/mac-arm64/Bookhound.app for this computer
 ```
 
-Install [Ollama](https://ollama.com/download) as well. The Add page downloads the models. The app uses `qwen3.5:9b` with 16 GB of memory or more and `qwen3.5:4b` below that. To give the app to other people it has to be signed and notarised, which needs an Apple Developer account. `.github/workflows/release-mac.yml` does this when the secrets are set.
+Install [Ollama](https://ollama.com/download) as well. The Add page downloads the models. The app uses `qwen3.5:9b` with 16 GB of memory or more and `qwen3.5:4b` below that. To give the app to other people it has to be signed and notarised, which needs an Apple Developer account. `.github/workflows/release-mac.yml`, started by hand, does this when the secrets are set.
 
 ## Commands
 
