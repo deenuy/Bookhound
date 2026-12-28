@@ -1,7 +1,7 @@
 // Runs the built light app with a data folder of its own, against a stand-in for the library, and looks at its window through the debugging port.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,18 +100,4 @@ test("the window says when the library is away, and opens it again by itself", a
   await app.shows("reach 127.0.0.1");
   await library(lib.port);
   await app.shows("The library");
-});
-
-test("a waiting update is asked for when the app quits, and an old one is not", async () => {
-  const lib = await library();
-  for (const [build, asked] of [[1_000_000, true], [0, false]]) {
-    const home = folder();
-    mkdirSync(join(home, "update"));
-    writeFileSync(join(home, "server.json"), JSON.stringify({ url: lib.url }));
-    writeFileSync(join(home, "update/ready.json"), JSON.stringify({ build }));
-    const app = await open(home);
-    await app.shows("The library");
-    await app.quit();
-    assert.equal(existsSync(join(home, "update/request")), asked);
-  }
 });

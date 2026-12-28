@@ -265,13 +265,14 @@ Memory guide for the default models: about 6.6 GB for chat and vision and 1 GB f
 
 ## Build the Mac app
 
-**To show a library that runs on another computer**, such as the Mac mini above, use the light app. It holds no database and no models, and updates itself:
+**To show a library that runs on another computer**, such as the Mac mini above, use the light app. It holds no database and no models:
 
 ```bash
 make mac-app-deploy SERVER=https://<machine>.<tailnet>.ts.net
+make mac-app-on-push      # rebuild it before each push that changes it
 ```
 
-The [Mac app runbook](docs/MAC-APP-RUNBOOK.md) explains the updates, how to go back, and what is checked.
+The [Mac app runbook](docs/MAC-APP-RUNBOOK.md) explains how it is updated, how to go back, and what is checked.
 
 **To keep the library on this Mac**, build the full app. You need Xcode command line tools, Node 22.18 or later, and uv.
 

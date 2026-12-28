@@ -1,0 +1,20 @@
+#!/bin/bash
+# Rebuilds, tests and installs the light Mac app before a push that changes it. `make mac-app-on-push` turns this on, for this copy of the repository only.
+# If a test fails, the push stops and the app that is installed stays as it is. `git push --no-verify` leaves the hook out.
+# A change in web/ needs no new app: the pages come from the computer that keeps the library.
+set -euo pipefail
+[ "$(uname)" = Darwin ] || exit 0
+main="$(git rev-parse -q --verify "refs/remotes/$1/main" || true)"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX # git sets them for a hook, and they would mislead the git commands of the build
+while read -r _ commit _ there; do # one line for each branch or tag that is pushed
+  [[ "$commit" =~ [^0] ]] || continue # it is deleted
+  # What the server does not have yet: since its own copy of the branch, or since main for a new one
+  if [[ "$there" =~ [^0] ]] && git cat-file -e "$there" 2>/dev/null; then from="$there"; else from="$(git merge-base "$commit" "${main:-$commit^}" 2>/dev/null || true)"; fi
+  [ -n "$from" ] && git diff --quiet "$from" "$commit" -- desktop && continue
+  if ! git diff --quiet "$commit" -- desktop || [ -n "$(git ls-files --others --exclude-standard desktop)" ]; then
+    echo "The Mac app was not rebuilt: desktop/ on this disk is not what you push. Run make mac-app-deploy yourself."; continue
+  fi
+  echo "This push changes the Mac app, so it is rebuilt and installed first."
+  ${BOOKHOUND_MAKE:-make} mac-app-deploy < /dev/null && exit 0
+  echo "The Mac app was not built, so nothing was pushed. To push all the same: git push --no-verify"; exit 1
+done

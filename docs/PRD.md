@@ -348,7 +348,7 @@ The automated tests are in `ai/tests/test_pipeline.py`. By hand: add a document 
 
 ### The need
 
-The library runs on a computer that is always on. The laptop should show it like an app of its own, keep no copy of the library, and never need to be updated by hand.
+The library runs on a computer that is always on. The laptop should show it like an app of its own, keep no copy of the library, and be rebuilt without anyone thinking of it.
 
 ### What it must do
 
@@ -357,17 +357,17 @@ The library runs on a computer that is always on. The laptop should show it like
 | M1 | The app shows the library kept on another computer. It installs no database, no models and no services |
 | M2 | The first start asks for the address, checks it, and keeps it |
 | M3 | It says when the library is away, and comes back by itself |
-| M4 | A change to the app that is merged to `main` is built, tested and published without anyone doing it by hand |
-| M5 | The Mac installs a new build by itself, only when the app is closed, and only if it is proved to come from this repository |
-| M6 | An open app says that a new build is ready, and one click restarts into it |
+| M4 | A push that changes the app builds, tests and installs it first, without anyone thinking of it. A push that does not change it is not slower |
+| M5 | If a test of the app fails, nothing is installed and nothing is pushed |
+| M6 | An open app is closed for the change and opened again |
 | M7 | **One app and one icon.** An update overwrites the app. It never leaves a second one in Applications, Launchpad, Spotlight or the Dock |
 | M8 | One command goes back to the build before |
 | M9 | One command builds the app from the code on this Mac and puts it in place |
 
 ### Left out
 
-An app for other people to download, because that needs an Apple Developer account. Intel Macs, Windows and Linux.
+An app for other people to download, because that needs an Apple Developer account. Builds on GitHub: its free Macs were often not to be had. Intel Macs, Windows and Linux.
 
 ### How to tell that it works
 
-The tests in `desktop/test/` run the built app and the update script. By hand: `make mac-app-status`, and the steps in [MAC-APP-RUNBOOK.md](MAC-APP-RUNBOOK.md).
+The tests in `desktop/test/` run the built app, the install script and the hook. By hand: `make mac-app-status`, and the steps in [MAC-APP-RUNBOOK.md](MAC-APP-RUNBOOK.md).

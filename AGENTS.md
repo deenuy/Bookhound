@@ -31,7 +31,7 @@ It runs in two forms from the same code.
 **Known gaps**
 - The services run on one Mac mini. The full Mac app has had little testing, and no other Mac has been tried.
 - Automated tests use the offline baseline or a simulated model server. Real Ollama models have not been tested.
-- `web/` has type checks and a build, but no automated tests. The tests in `desktop/test/` run the light Mac app and its updates. The full app has none.
+- `web/` has type checks and a build, but no automated tests. The tests in `desktop/test/` run the light Mac app, its install script and the push hook. The full app has none.
 - There is no BM25. Rare words get no extra weight in keyword ranking, which has been measured and matters. A BM25 extension is the next retrieval change to test.
 - Tables and figures are read as plain text.
 - **Open bug.** With `RERANK_MODEL` set, ordinary search passes passages from collections that opted out of AI to the reranker, which breaks rule 3. The setting is empty by default. Until it is fixed, do not turn the reranker on for a library with an opted-out collection. The fix belongs in `search_passages` in `search.py`, with a test in `ai/tests/test_library.py`.
@@ -103,7 +103,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 
 **`web/`** has pages in `app/`, shared parts in `components/`, and `lib.ts` for types and API calls. `Shell.tsx` is the sidebar, account menu and sign-in page. `Shelf.tsx` has covers in rows, cards and the timeline, and collections. `Ask.tsx` is the conversation. `Reader.tsx` uses `PdfPage.tsx` and `EpubPage.tsx`. All colours are in `app/globals.css`. `prefs.ts` keeps theme and sidebar state in cookies. `clicks.ts` notes what is pressed, in ids and codes.
 
-**`desktop/`** has `src/main.js` for the window, `src/services.js` to start and stop everything, `src/preload.cjs` for the two abilities the page is given, and `scripts/build-runtime.sh`, which bundles Postgres, Python and the built services. The light app leaves those out and shows a library on another computer: `scripts/build-light.sh` makes it, `scripts/install.sh` installs it, and `scripts/update.sh` keeps it up to date. See `docs/MAC-APP-RUNBOOK.md`.
+**`desktop/`** has `src/main.js` for the window, `src/services.js` to start and stop everything, `src/preload.cjs` for the two abilities the page is given, and `scripts/build-runtime.sh`, which bundles Postgres, Python and the built services. The light app leaves those out and shows a library on another computer: `scripts/build-light.sh` makes it, `scripts/install.sh` installs it, and `.githooks/pre-push` does both before a push that changes the app. See `docs/MAC-APP-RUNBOOK.md`.
 
 **`Makefile`** is the short way to run everything, and `infra/dev.sh` holds its longer steps. Both must work with make 3.81 and bash 3.2, which come with macOS. `infra/release.mjs` keeps the version and the documents consistent. `infra/brand.mjs` makes every logo and icon from `docs/brand/`, see `docs/BRAND-GUIDE.md`. The rest of **`infra/`** sets up a Mac mini. **`.claude/`** holds the safety hook and the skills (`bookhound-change-cycle`, `bookhound-evals`, `bookhound-agent-memory`, `bookhound-agent-triggers`, `bookhound-agent-harness`, `bookhound-observability`), which `.agents/` links to for other agents. **`docs/`** holds the architecture and the numbered decisions.
 
