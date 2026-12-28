@@ -215,6 +215,11 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | P4 | The page counts the reader's own questions, searches and books read, and leads to them |
 | P5 | Until the reader enters a name, the name from Tailscale or the computer is used |
 | P6 | One key, the login, joins a reader to everything they made. It never changes |
+| P11 | The reader chooses a time zone from the list. This computer's zone is offered. The server keeps only a zone name the system knows |
+| P12 | The zone is kept once, with the notification settings, which use it for quiet hours and the digest. Until one is saved, the page offers this computer's zone and does not claim that one was chosen |
+| P13 | The Library part shows the role, the computer that keeps the library, the collections the reader may see, and when the history began |
+| P14 | The Security part shows how the reader signs in, the password, and the devices that are signed in. The reader can sign out every other device. A session token never leaves the server |
+| P15 | Each reader sees and changes only their own profile, zone and devices. Another reader's are never shown |
 
 ### Sign in with Google, when it is built
 
@@ -230,9 +235,11 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | Table | Holds |
 |---|---|
 | `accounts` | One row for each reader: name, location, picture, an optional password |
+| `sessions` | The devices that are signed in: a hash of the cookie, the browser's short name and when it signed in |
+| `notification_prefs` | Holds the time zone, with the notification settings |
 | `identities` | Who that reader is at another sign-in service. Empty until Sign in with Google exists |
 
-The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` and `/api/account/photo`.
+The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` (name, location and zone), `/api/account/photo`, and `GET` and `DELETE /api/account/sessions` for the devices. The notification settings take the browser's zone only as a first guess (`zone_guess`).
 
 ### Privacy
 
@@ -241,7 +248,7 @@ The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` and `/api/
 
 ### How to tell that it works
 
-The automated tests are in `api/test/account.test.ts`. By hand: change your name and location, and see them in the menu at the lower left.
+The automated tests are in `api/test/account.test.ts`. By hand: change your name, location and time zone, and see them in the menu at the lower left. Set a password, sign in on a second browser, and sign out the other device from the Security part.
 
 ## AI usage
 
