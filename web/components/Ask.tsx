@@ -78,7 +78,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     api<(Run & { feedback: number | null })[]>(`/threads/${run}`).then((all) => {
       if (!live) return;
       const at = all.length - 1, going = all[at].answer === null; // or it was cut off, which the answer service knows
-      setTurns(all.map((r, i) => ({ question: r.question, answer: r.answer ?? "", steps: r.steps, sources: r.sources, checks: r.checks, id: r.id, ms: r.latency_ms, draft: going && i === at, done: r.answer !== null, vote: r.feedback ?? 0 })));
+      setTurns(all.map((r, i) => ({ question: r.question, answer: r.answer ?? "", steps: r.steps, sources: r.sources, checks: r.answer === null ? undefined : r.checks, id: r.id, ms: r.latency_ms, draft: going && i === at, done: r.answer !== null, vote: r.feedback ?? 0 })));
       if (going) void receive(at, run, (on, signal) => readAlong(all[at].id, on, signal));
     }, (e) => live && setError(e.message));
     return () => { live = false; stop.current?.abort(); };

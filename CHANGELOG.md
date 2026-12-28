@@ -48,6 +48,8 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Changed
 
+- **A calmer home page.** The three suggested questions under the search box are gone.
+- **An answer is not cut off when you close the page.** It is made to the end and saved. Before, leaving stopped it.
 - **Code and tables keep their lines in passages.** They were joined into one line before. Books that were already read keep the old passages until `bookhound reprocess-document ID`.
 - **Books are finished one at a time, and scans wait until last.** Before, no book could be asked about by meaning until every book had been read.
 - PDFs that draw every letter as a shape were marked ready without any text. They are read like scans now.

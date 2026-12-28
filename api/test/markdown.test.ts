@@ -49,6 +49,8 @@ test("a conversation as a Markdown file", () => {
   const answer = "It is $x$ [2].\n\n```py\nx = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |";
   const file = toMarkdown([{ question: "What  is\nit?", answer, sources: [{ n: 1, title: "Unused", page: 3 }, { n: 2, title: "A Book", page: 7, cited: true }], checks: { unsupported: [{ text: "1, 2", reason: "not there" }] } }, { question: "And now?", answer: "Nothing.", sources: [] }]);
   assert.equal(file, `# What is it?\n\n${answer}\n\n> **Not backed by the passages cited**\n>\n> - 1, 2: not there\n\n**Sources**\n\n- [2] A Book, page 7\n\n---\n\n# And now?\n\nNothing.\n`);
+  const signs = toMarkdown([{ question: "q", answer: "A \\( x \\) and `\\(y\\)`\n\\[\nz\n\\]\n```tex\n\\[ kept \\]\n```\n\\[w\\]", sources: [] }]);
+  assert.equal(signs, "# q\n\nA $x$ and `\\(y\\)`\n$$\nz\n$$\n```tex\n\\[ kept \\]\n```\n$$w$$\n");
   assert.equal(fileName("How do C++ & C# differ?"), "how-do-c-c-differ");
   assert.equal(fileName("???"), "answer");
 });

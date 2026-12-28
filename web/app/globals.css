@@ -118,7 +118,6 @@ mark { background: var(--bh-highlight-user); color: inherit; padding: 0 2px; bor
 .composer input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 8px 12px; font-size: 17px; }
 .home { max-width: 1160px; margin: 0 auto; }
 .hero { max-width: 780px; margin: 7vh auto 48px; text-align: center; } .hero .logo { display: block; margin: 0 auto 16px; } .hero h1 { font-size: 38px; font-weight: 450; margin-bottom: 28px; }
-.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; } .chip { padding: 8px 16px; border-radius: 999px; background: var(--bh-chip-bg); color: var(--bh-chip-ink); font-size: 14px; font-weight: 500; text-decoration: none; } .chip:hover { text-decoration: underline; }
 /* Shelves. Every cover has the same height, and a narrow book takes less room, as on a real shelf. Nothing is cut off, unless a page is wider than it is high. */
 .cover { display: block; width: 100%; height: auto; border-radius: 4px; background: var(--bh-bg-response); box-shadow: var(--bh-cover-shadow); }
 .cover.blank { display: flex; align-items: center; aspect-ratio: 4 / 5; padding: 14px; background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); overflow: hidden; } .cover.blank b { font: 600 15px/1.25 var(--bh-font-read); max-height: 100%; overflow: hidden; overflow-wrap: anywhere; }
@@ -170,7 +169,7 @@ mark { background: var(--bh-highlight-user); color: inherit; padding: 0 2px; bor
 .snippet { margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: var(--bh-recitation-bg); line-height: 1.6; }
 
 /* Questions and answers. The rest is in Ask.module.css and Prose.module.css */
-.turn { display: grid; } .turn h2 { justify-self: end; max-width: 85%; margin: 28px 0 14px; padding: 10px 18px; border-radius: 22px 6px 22px 22px; background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); font-size: 16px; font-weight: 450; line-height: 1.5; overflow-wrap: anywhere; }
+.turn { display: grid; grid-template-columns: minmax(0, 1fr); } .turn h2 { justify-self: end; max-width: 85%; margin: 28px 0 14px; padding: 10px 18px; border-radius: 22px 6px 22px 22px; background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); font-size: 16px; font-weight: 450; line-height: 1.5; overflow-wrap: anywhere; }
 .cite { display: inline-block; min-width: 22px; padding: 0 6px; margin: 0 1px 0 4px; font: 550 12px/20px var(--bh-font-sans); text-align: center; text-decoration: none; background: var(--bh-chip-bg); color: var(--bh-chip-ink); border: 0; border-radius: 999px; vertical-align: 2px; } .cite.bad { background: var(--bh-partial-bg); color: var(--bh-partial-ink); }
 
 /* One document */

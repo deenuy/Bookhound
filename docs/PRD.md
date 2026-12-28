@@ -115,7 +115,7 @@ An answer is often wanted somewhere else: in notes, in a document, or in a messa
 | Number | Requirement |
 |---|---|
 | E1 | **Export** below the last answer saves the whole conversation as PDF or Markdown |
-| E2 | Markdown keeps tables, code blocks with their language, and formulas in LaTeX exactly as they were written |
+| E2 | Markdown keeps tables, code blocks with their language, and formulas in LaTeX, which stand between dollar signs because most editors read that |
 | E3 | A PDF shows headings, tables, code and formulas as on the page, always in light colours, with text that can be searched and copied |
 | E4 | Both hold the question, the answer, the sources with their page, and the statements that the sources do not back |
 | E5 | The file is named after the first question |

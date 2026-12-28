@@ -27,4 +27,4 @@
 .box textarea { flex: 1; min-width: 0; max-height: 200px; padding: 8px 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; font-size: 16px; line-height: 1.5; box-shadow: none; }
 
 /* On paper: the conversation and nothing else */
-@media print { .work, .actions, .next, .box { display: none !important; } .ask { padding: 0; } .sources { break-inside: auto; } .sources li { break-inside: avoid; } }
+@media print { .work, .actions, .next, .box { display: none !important; } .ask { padding: 0; } .sources::before { content: "Sources"; display: block; margin: 14pt 0 6pt; font-weight: 600; } .sources li { break-inside: avoid; } }

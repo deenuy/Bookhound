@@ -81,7 +81,7 @@ export const LANGUAGES: Record<string, string> = { cpp: "C++", "c++": "C++", c: 
 
 export type Token = { kind: "" | "comment" | "string" | "number" | "word"; text: string };
 const WORDS = new Set(("abstract and as assert async await begin bool boolean break case catch char class const constexpr continue create def default delete do double elif else end enum except export extends extern false False final finally float fn for from func function " +
-  "group if impl implements import in include inline insert int interface into is join lambda let limit long match mod mut namespace new nil None not null of on operator or order override package pass private protected public pub raise return select self static struct " +
+  "group by if impl implements import in include inline insert int interface into is join lambda let limit long match mod mut namespace new nil None not null of on operator or order override package pass private protected public pub raise return select self static struct " +
   "super switch table template then this throw trait true True try type typedef typename union unsigned update use using values var virtual void where while with yield").split(" "));
 const COMMENT: Record<string, string> = { Python: "#.*", Shell: "(?<!\\S)#.*", YAML: "(?<!\\S)#.*", SQL: "--.*|/\\*[\\s\\S]*?(?:\\*/|$)", HTML: "<!--[\\s\\S]*?(?:-->|$)", CSS: "/\\*[\\s\\S]*?(?:\\*/|$)", JSON: "(?!)" };
 
@@ -104,10 +104,19 @@ export function tokens(code: string, lang: string): Token[] {
 
 type Saved = { question: string; answer: string; sources: { n: number; title: string; page: number; cited?: boolean }[]; checks?: { unsupported: { text: string; reason: string }[] } };
 
+/** Puts formulas between dollar signs, which more programs read than the form with brackets. Code is left alone. */
+function dollars(answer: string) {
+  let code = false;
+  return answer.split("\n").map((line) => {
+    if (FENCE.test(line)) code = !code;
+    return code ? line : line.split(/(`[^`]+`)/).map((x, i) => (i % 2 ? x : x.replace(/\\\((.+?)\\\)/g, (_, tex) => `$${tex.trim()}$`).replace(/\\[[\]]/g, () => "$$"))).join("");
+  }).join("\n");
+}
+
 /** A conversation as a Markdown file. An answer goes in as it was written, so its tables, code and formulas stay what they are. */
 export const toMarkdown = (turns: Saved[]) => turns.map((t) => {
   const cited = t.sources.filter((s) => s.cited), doubt = t.checks?.unsupported ?? [];
-  return [`# ${t.question.replace(/\s+/g, " ")}`, t.answer.trim(),
+  return [`# ${t.question.replace(/\s+/g, " ")}`, dollars(t.answer.trim()),
     doubt.length && `> **Not backed by the passages cited**\n${doubt.map((u) => `>\n> - ${u.text.replace(/\s+/g, " ")}: ${u.reason}`).join("\n")}`,
     cited.length && `**Sources**\n\n${cited.map((s) => `- [${s.n}] ${s.title}, page ${s.page}`).join("\n")}`].filter(Boolean).join("\n\n");
 }).join("\n\n---\n\n") + "\n";

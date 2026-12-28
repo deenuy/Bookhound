@@ -5,21 +5,19 @@ import { Logo } from "@/components/Icon";
 import { Opened } from "@/components/Opened";
 import { Shelf } from "@/components/Shelf";
 import { Problem, Row, useApi } from "@/components/ui";
-import { searchHref, type Doc } from "@/lib";
+import { type Doc } from "@/lib";
 
 export default function Home() {
-  const shelf = useApi<{ items: Doc[]; total: number; facets: { topics: { name: string; n: number }[] } }>("/library");
+  const shelf = useApi<{ items: Doc[]; total: number }>("/library");
   const want = useApi<{ items: Doc[] }>("/shelves/want");
   const recent = useApi<Doc[]>("/continue");
   const next = useApi<Doc[]>("/recommend?k=6");
-  const topics = shelf.data?.facets.topics.slice(0, 3) ?? [];
   return (
     <div className="home">
       <section className="hero">
         <Logo size={52} />
         <h1>What are you looking for?</h1>
         <Composer focus />
-        {topics.length > 0 && <div className="chips">{topics.map((t) => <Link key={t.name} className="chip" href={searchHref({ ask: `What do my documents say about ${t.name.toLowerCase()}?` })}>What do my documents say about {t.name.toLowerCase()}?</Link>)}</div>}
       </section>
       <Problem text={shelf.error} />
       <Opened />
