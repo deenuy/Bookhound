@@ -180,4 +180,4 @@ The version is in seven files, and `make version V=0.4.0` changes them all and s
 
 Entries in `CHANGELOG.md` are headed `What's New in Bookhound 0.4.0 - 2026-12-26` and use the sections Security, Added, Changed, Fixed and Removed. Each one starts with the result for the reader in bold.
 
-A tag that starts with `v` runs `.github/workflows/release-mac.yml`, which stops if the tag and the version differ and signs the app when the Apple secrets are set. Tag or publish only when the owner asks. The steps are in the `bookhound-change-cycle` skill.
+A tag starts no build. `.github/workflows/release-mac.yml` is started by hand, and signs the app when the Apple secrets are set. Tag or publish only when the owner asks. The steps are in the `bookhound-change-cycle` skill.

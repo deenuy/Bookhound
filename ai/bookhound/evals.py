@@ -105,7 +105,7 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
     helped = [q for q, old, new in moves if new < old]
     hurt = [{"question": q, "keyword rank": old, "hybrid rank": new} for q, old, new in moves if new > old]
     found = sum(r is not None and r <= 5 for r in by_mode["hybrid"])
-    return _save("retrieval", metrics, failures, questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))})
+    return _save("retrieval", metrics, failures, questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))}, unreviewed=include_unreviewed)
 
 
 def answers(include_unreviewed: bool = False) -> dict:
@@ -139,7 +139,7 @@ def answers(include_unreviewed: bool = False) -> dict:
                "declines when it should": round(sum(not r["answered"] for r in no) / len(no), 3) if no else None,
                "p50_ms": statistics.median([r["latency"] for r in rows] or [0]), "failure causes": causes}
     ranges = {"cites the right page": interval(sum(bool(r["cited_right_page"]) for r in yes), len(yes)), "declines when it should": interval(sum(not r["answered"] for r in no), len(no))}
-    return _save("answers", metrics, failures, questions=len(rows), range=ranges, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+    return _save("answers", metrics, failures, questions=len(rows), range=ranges, unreviewed=include_unreviewed, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
 
 
 def _rate(items, key):
@@ -303,7 +303,7 @@ def identification() -> dict:
     found = [(e["id"], faults) for e in entries if (faults := catalogue_faults(e))]
     rows = db.rows("SELECT title, doc_type AS actual, type_evidence->>'predicted' AS predicted, type_evidence->'rules'->>'doc_type' AS rules FROM documents WHERE type_source='user'")
     counts = Counter(f for _, faults in found for f in faults)
-    metrics = {"entries": len(entries), "without a known fault": round(1 - len(found) / len(entries), 3) if entries else None, "faults": dict(counts.most_common()), "labelled": len(rows)}
+    metrics = {"entries": len(entries), "with a known fault": len(found), "without a known fault": round(1 - len(found) / len(entries), 3) if entries else None, "faults": dict(counts.most_common()), "labelled": len(rows)}
     if rows:
         metrics |= {"accuracy": round(sum(r["actual"] == r["predicted"] for r in rows) / len(rows), 3),
                     "rules alone": round(sum(r["actual"] == r["rules"] for r in rows) / len(rows), 3)}

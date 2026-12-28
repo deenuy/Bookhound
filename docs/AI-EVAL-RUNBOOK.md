@@ -15,7 +15,7 @@ What to do, in which order, with every command. For the reasons, read [EVALS-GUI
 | Test whole answers | `uv run bookhound eval answers` |
 | Measure the online book sources | `uv run --extra dev python evals/online_search_eval.py` |
 | Test the AI that checks the answers | `uv run bookhound eval checker` |
-| See results over time | **Quality** in Bookhound, or the traces named `eval: ...` |
+| See the last run of each test | **Quality** in Bookhound. Earlier runs are in the traces named `eval: ...` |
 
 **The rule behind all of it:** read first, repair what is plainly broken, and measure only what may come back.
 

@@ -82,21 +82,39 @@ export async function ai(app: FastifyInstance) {
   app.post<{ Params: { name: string } }>("/collections/:name", forward((r) => `/collections/${encodeURIComponent(r.params.name)}`));
 
   app.get("/quality", async (req) => {
-    const [[search], evals, stages, missed, decisions, failed, reports] = await Promise.all([
-      rows(`SELECT count(*)::int AS searches, avg((results = 0)::int)::float AS zero_rate, avg((clicked_rank IS NOT NULL)::int)::float AS click_rate,
+    const [[search], evals, stages, missed, queries, decisions, failed, reports] = await Promise.all([
+      // zero and clicks are counts beside the rates, so a percentage of 50 searches is never shown alone.
+      rows(`SELECT count(*)::int AS searches, count(*) FILTER (WHERE results = 0)::int AS zero, count(*) FILTER (WHERE clicked_rank IS NOT NULL)::int AS clicks,
+                   avg((results = 0)::int)::float AS zero_rate, avg((clicked_rank IS NOT NULL)::int)::float AS click_rate,
                    avg(CASE WHEN clicked_rank IS NULL THEN 0 ELSE 1.0 / clicked_rank END)::float AS click_mrr,
                    percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
             FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days'`, [req.user]),
       rows(`SELECT DISTINCT ON (suite) suite, config, metrics, failures, created_at FROM eval_runs ORDER BY suite, id DESC`),
-      rows(`SELECT stage, count(*)::int AS n FROM documents GROUP BY 1`),
+      rows(`SELECT d.stage, count(*)::int AS n FROM documents d WHERE ${VISIBLE} GROUP BY 1`, [req.user]),
       rows(`SELECT query, count(*)::int AS n, max(results) AS results FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days'
-            GROUP BY query HAVING bool_and(clicked_rank IS NULL) ORDER BY max(results) = 0 DESC, 2 DESC LIMIT 8`, [req.user]),
+            GROUP BY query HAVING bool_and(clicked_rank IS NULL) ORDER BY max(results) = 0 DESC, 2 DESC LIMIT 50`, [req.user]),
+      rows(`SELECT query, count(*)::int AS n, count(*) FILTER (WHERE clicked_rank IS NOT NULL)::int AS clicks, max(results) AS results, max(created_at) AS last
+            FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' GROUP BY query ORDER BY 2 DESC, 1 LIMIT 20`, [req.user]),
       rows(`SELECT kind, count(*)::int AS n, avg(accepted::int)::float AS accepted, avg(((probability >= 0.5) = final)::int) FILTER (WHERE NOT accepted AND final IS NOT NULL)::float AS agreement
             FROM decisions WHERE created_at > now() - interval '30 days' GROUP BY 1`),
-      rows(`SELECT d.id, d.title, d.error FROM documents d WHERE ${VISIBLE} AND d.stage = 'failed' ORDER BY d.updated_at DESC LIMIT 8`, [req.user]),
-      // "no permission" is folded in here. Shown separately it would confirm that a hidden document exists.
-      rows(`SELECT CASE cause WHEN 'no permission' THEN 'not in the library' ELSE cause END AS cause, count(*)::int AS reported, count(fixed_at)::int AS fixed FROM search_reports GROUP BY 1 ORDER BY 2 DESC`),
+      rows(`SELECT d.id, d.title, d.error, d.failed_stage, d.attempts, d.updated_at FROM documents d WHERE ${VISIBLE} AND d.stage = 'failed' ORDER BY d.updated_at DESC LIMIT 50`, [req.user]),
+      // "no permission" is folded in here. Shown separately it would confirm that a hidden document exists. Reports are the reader's own.
+      rows(`SELECT CASE cause WHEN 'no permission' THEN 'not in the library' ELSE cause END AS cause, count(*)::int AS reported, count(fixed_at)::int AS fixed FROM search_reports WHERE user_id = $1 GROUP BY 1 ORDER BY 2 DESC`, [req.user]),
     ]);
-    return { search, evals, stages, missed, decisions, failed, reports };
+    // The last identification check names up to 20 documents per fault, for anyone, so only the ones this reader may see are sent.
+    // The run itself is sent without its documents and failures: those hold titles of documents this reader may not open.
+    const check = evals.find((e: any) => e.suite === "identification"), named: Record<string, number[]> = check?.config.documents ?? {};
+    const ids = [...new Set(Object.values(named).flat())];
+    const visible = ids.length ? await rows(`SELECT d.id, d.title FROM documents d WHERE ${VISIBLE} AND d.id = ANY($2::bigint[])`, [req.user, ids]) : [];
+    const titles = new Map(visible.map((d: any) => [d.id, d.title]));
+    const examples = Object.fromEntries(Object.entries(named).map(([fault, list]) => [fault, list.map(Number).filter((id) => titles.has(id)).map((id) => ({ id, title: titles.get(id) }))]));
+    const safe = evals.map(({ config, failures, ...rest }: any) => {
+      const kept = { ...(config ?? {}) };
+      delete kept.documents;
+      // The questions a search or an answer missed, and why. Titles and answer text stay on the server.
+      const misses = (failures ?? []).map((f: any) => ({ question: f.question, cause: f.cause ?? null }));
+      return { ...rest, config: kept, failures: rest.suite === "retrieval" || rest.suite === "answers" ? misses : [] };
+    });
+    return { search, evals: safe, stages, missed, queries, decisions, failed, reports, examples, checked_at: check?.created_at ?? null };
   });
 }

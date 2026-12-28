@@ -4,9 +4,31 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.5.3 - 2026-12-28
+
+A Quality page that shows what to fix next, and a privacy fix for libraries that more than one person uses.
+
+### UX Improvements
+
+- Improved the Quality page with five tabs, Overview, Search, Catalogue, Evaluations and Pipeline, so each question has its own place and a link that opens it directly.
+- Improved every figure on the Quality page with a short note on what it counts and how many searches or questions stand behind it, so a percentage is never read without its sample.
+- Improved the Overview with a list of what needs attention, where each item links to the place that shows it, so the next thing to fix is easy to find.
+- Improved the list of failed documents with the step that stopped, the reason and the time of the last change, so a failure can be understood before a document is opened.
+
+### Bug Fixes
+
+- Fixed the Quality page showing titles and answer text from documents a reader may not open, so each reader sees only what they are allowed to see.
+- Fixed the counts of documents and of reports on the Quality page including other readers, so each reader sees only their own.
+- Prevented a result from looking reviewed when it used questions that nobody has reviewed, because each run now records which questions it used.
+
+### Changed
+
+- Changed the build of the Mac app on GitHub to start by hand only, so a release never starts one unasked.
+- Changed the Quality page so it shows the commands for evaluations under "For developers" and does not run them, so a long evaluation never ties up the model that search and answers share.
+
 ## What's New in Bookhound 0.5.2 - 2026-12-28
 
-The first release on GitHub, with a starter setup for macOS, Linux and Windows.
+A starter setup for macOS, Linux and Windows.
 
 ### New Features
 

@@ -15,7 +15,7 @@ Bookhound is a private search engine and research assistant for your own books a
 
 It is also built for learning. Search, an LLM agent, recommendations and evals work together here in code that is short enough to read, and you can change one part and measure what happened.
 
-**Status:** version 0.5.2, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
+**Status:** version 0.5.3, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
 
 [What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Prerequisites](#prerequisites) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
 
@@ -320,7 +320,7 @@ npm start           # runs it without packaging
 npm run pack        # makes dist/mac-arm64/Bookhound.app for this computer
 ```
 
-Install [Ollama](https://ollama.com/download) as well. The Add page downloads the models. The app uses `qwen3.5:9b` with 16 GB of memory or more and `qwen3.5:4b` below that. To give the app to other people it has to be signed and notarised, which needs an Apple Developer account. `.github/workflows/release-mac.yml` does this when the secrets are set.
+Install [Ollama](https://ollama.com/download) as well. The Add page downloads the models. The app uses `qwen3.5:9b` with 16 GB of memory or more and `qwen3.5:4b` below that. To give the app to other people it has to be signed and notarised, which needs an Apple Developer account. `.github/workflows/release-mac.yml`, started by hand, does this when the secrets are set.
 
 ## Commands
 

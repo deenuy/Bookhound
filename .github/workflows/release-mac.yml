@@ -1,8 +1,8 @@
 # Builds the Mac app. Signed and notarised when the secrets exist, otherwise for testing on your own computer only.
+# Started by hand only. A release does not start it.
 name: release-mac
 on:
   workflow_dispatch:
-  push: { tags: ["v*"] }
 permissions: { contents: read }
 jobs:
   build:

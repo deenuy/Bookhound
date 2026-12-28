@@ -82,7 +82,7 @@ Only when the owner asks, from `main`, after `make check` passes.
 git tag -a v0.4.0 -m "Bookhound 0.4.0" && git push origin v0.4.0
 ```
 
-The tag starts `.github/workflows/release-mac.yml`. It refuses a tag that differs from the version in the files. The app is signed and notarised only when the Apple secrets are set, so say which one happened. Then publish the changelog entry as the release notes.
+A tag starts no build. `.github/workflows/release-mac.yml` builds the Mac app only when the owner starts it by hand, and signs it only when the Apple secrets are set. Then publish the changelog entry as the release notes.
 
 ```bash
 awk "/^## What's New/ {n++} n == 1" CHANGELOG.md | tail -n +2 > /tmp/notes.md

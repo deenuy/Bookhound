@@ -1,88 +1,66 @@
 "use client";
-import Link from "next/link";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useRef, type KeyboardEvent } from "react";
 import { Problem, useApi } from "@/components/ui";
-import { api } from "@/lib";
+import { CatalogueHealth } from "./Catalogue";
+import { Evaluations } from "./Evaluations";
+import { QualityOverview } from "./Overview";
+import { PipelineHealth, CollectionsPanel } from "./Pipeline";
+import { CannotFind, QueryDiagnostics, SearchesWithoutClicks, SearchPerformance } from "./Search";
+import { TABS, tabOf, type Quality as Data, type Tab } from "./model";
 
-const pct = (x: number | null | undefined) => (x == null ? "none yet" : `${Math.round(x * 100)}%`);
-const ms = (x: number | null) => (x == null ? "none yet" : x < 1000 ? `${Math.round(x)} ms` : `${(x / 1000).toFixed(1)} s`);
-const METRICS = ["recall@1", "recall@5", "recall@10", "mrr", "ndcg@10", "p50_ms", "p95_ms"], METHODS = ["keyword", "meaning", "hybrid"];
-const STAGES = ["added", "identified", "extracted", "ready", "failed"];
+// The tab is in the address, so a tab can be linked to and the back button works. The figures come from one request.
+export default function Page() {
+  return <Suspense fallback={<p className="quiet" role="status">Loading the figures…</p>}><Quality /></Suspense>;
+}
 
-export default function Quality() {
-  const { data, error } = useApi<any>("/quality");
-  const collections = useApi<{ name: string; ai_enabled: boolean; members: number; documents: number }[]>("/collections");
-  const [problem, setProblem] = useState("");
-  const suite = (n: string) => data?.evals.find((e: any) => e.suite === n);
-  const r = suite("retrieval"), a = suite("answers"), d = suite("decisions"), c = suite("checker"), i = suite("identification");
-  const range = (e: any, k: string) => e?.config.range?.[k] && <span className="quiet"> likely {pct(e.config.range[k][0])} to {pct(e.config.range[k][1])}</span>;
-  if (!data) return <Problem text={error} />;
-  const s = data.search;
-  const counts = Object.fromEntries(data.stages.map((x: any) => [x.stage, x.n]));
+function Quality() {
+  const { data, error } = useApi<Data>("/quality");
+  const params = useSearchParams(), router = useRouter();
+  const tab = tabOf(params.get("tab"));
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const go = (to: Tab) => router.replace(to === "overview" ? "/quality" : `/quality?tab=${to}`, { scroll: false });
+
+  // The arrow keys move between tabs, as the tabs pattern asks, and the chosen tab opens at once.
+  const keys = (e: KeyboardEvent) => {
+    const at = TABS.findIndex(([key]) => key === tab);
+    const to = e.key === "ArrowRight" ? (at + 1) % TABS.length : e.key === "ArrowLeft" ? (at - 1 + TABS.length) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    go(TABS[to][0]);
+    buttons.current[to]?.focus();
+  };
+
   return (
-    <div className="quality">
+    <div className="qpage">
       <h1>Quality</h1>
-      <section>
-        <h2>Your searches, last 30 days</h2>
-        <table><thead><tr><th>Searches</th><th>Led to a click</th><th>No results</th><th>Click rank score</th><th>Typical time</th><th>Slowest 5%</th></tr></thead>
-          <tbody><tr><td>{s.searches}</td><td>{pct(s.click_rate)}</td><td>{pct(s.zero_rate)}</td><td>{s.click_mrr?.toFixed(2) ?? "none yet"}</td><td>{ms(s.p50)}</td><td>{ms(s.p95)}</td></tr></tbody></table>
-        {data.missed.length > 0 && <><h3>Searches that never led to a click</h3><ul>{data.missed.map((m: any) => <li key={m.query}><Link href={`/search?q=${encodeURIComponent(m.query)}`}>{m.query}</Link>, {m.results ? `${m.results} results` : "nothing found"}</li>)}</ul></>}
-      </section>
-      {data.reports.length > 0 && <section>
-        <h2>Documents people could not find, by cause</h2>
-        <table><thead><tr><th>Cause</th><th>Reported</th><th>Fixed</th></tr></thead><tbody>{data.reports.map((x: any) => <tr key={x.cause}><th>{x.cause}</th><td>{x.reported}</td><td>{x.fixed}</td></tr>)}</tbody></table>
-        <p className="quiet">The largest open cause is the next thing to work on. Run <code>bookhound eval reports</code> after a change to see which are fixed.</p>
-      </section>}
-      <section>
-        <h2>Retrieval against reviewed questions</h2>
-        {r ? <><table><thead><tr><th>Method</th>{METRICS.map((k) => <th key={k}>{k.replace("_", " ")}</th>)}</tr></thead>
-          <tbody>{METHODS.map((m) => <tr key={m}><th>{m}</th>{METRICS.map((k) => { const x: number = r.metrics[m][k]; return <td key={k} className={!k.endsWith("ms") && x === Math.max(...METHODS.map((o) => r.metrics[o][k])) ? "best" : ""}>{x?.toFixed(k.endsWith("ms") ? 1 : 2)}</td>; })}</tr>)}</tbody></table>
-          <p>Compared with keyword search alone, hybrid ranks the right page higher for {r.config.helped} questions and lower for {r.config.hurt.length}.</p>
-          {r.config.hurt.length > 0 && <ul>{r.config.hurt.map((h: any) => <li key={h.question}>{h.question} <span className="quiet">from {h["keyword rank"]} to {h["hybrid rank"]}</span></li>)}</ul>}
-          <p className="quiet">{r.config.questions} questions{r.config.range && <>, recall@5 of hybrid{range(r, "recall@5")}</>}, embeddings from {r.config.embed}, {new Date(r.created_at).toLocaleDateString()}</p></> : <p className="quiet">Run <code>bookhound eval retrieval</code> to fill this in.</p>}
-      </section>
-      <section>
-        <h2>Answers, and what broke first when they failed</h2>
-        {a ? <table><tbody>{Object.entries<any>(a.metrics).filter(([k]) => k !== "failure causes").map(([k, v]) => <tr key={k}><th>{k === "p50_ms" ? "typical time" : k}</th><td>{k === "p50_ms" ? ms(v) : pct(v)}{range(a, k)}</td></tr>)}
-          {Object.entries<any>(a.metrics["failure causes"]).map(([k, v]) => <tr key={k}><th>failed at {k}</th><td>{v}</td></tr>)}</tbody></table> : <p className="quiet">Run <code>bookhound eval answers</code> to fill this in.</p>}
-        <p><Link href="/review">Review answers</Link> <span className="quiet">Read what your library told you, and name what goes wrong.</span></p>
-      </section>
-      <section>
-        <h2>Catalogue entries</h2>
-        {i?.metrics.entries ? <><p>{Math.round(i.metrics["without a known fault"] * 100)}% of {i.metrics.entries.toLocaleString()} entries have no fault that code can see.</p>
-          <table><thead><tr><th>Fault</th><th>Entries</th></tr></thead><tbody>{Object.entries(i.metrics.faults as Record<string, number>).map(([name, n]) => <tr key={name}><th>{name}</th><td>{n.toLocaleString()}</td></tr>)}</tbody></table>
-          <p className="quiet">A person still has to read some: code can not see a wrong title that looks right.</p></>
-          : <p className="quiet">Run <code>bookhound eval identification</code> to check what was worked out about each document.</p>}
-      </section>
-      <section>
-        <h2>Can the checker be trusted?</h2>
-        {c ? <table><tbody>{Object.entries<any>(c.metrics).map(([k, v]) => <tr key={k}><th>{k}</th><td>{v == null ? "none yet" : typeof v === "number" && !k.startsWith("labels") && !k.startsWith("claims") ? pct(v) : String(v)}</td></tr>)}</tbody></table>
-          : <p className="quiet">Every statement in an answer is checked by a model. Run <code>bookhound eval checker</code> to compare it with your own judgement.</p>}
-      </section>
-      <section>
-        <h2>Decision model</h2>
-        {data.decisions.length > 0 && <table><thead><tr><th>Decision</th><th>Made</th><th>Settled without the LLM</th><th>Agreed with the LLM when escalated</th></tr></thead><tbody>{data.decisions.map((x: any) => <tr key={x.kind}><th>{x.kind.replace("_", " ")}</th><td>{x.n}</td><td>{pct(x.accepted)}</td><td>{pct(x.agreement)}</td></tr>)}</tbody></table>}
-        {d ? <table><tbody>{Object.entries<any>(d.metrics).map(([k, v]) => <tr key={k}><th>{k}</th><td>{String(v)}</td></tr>)}</tbody></table> : <p className="quiet">Run <code>bookhound eval decisions</code> to measure its calibration.</p>}
-      </section>
-      <section>
-        <h2>Model use</h2>
-        <p>Tokens, cost, prices and the budget are on <Link href="/usage">AI usage</Link>.</p>
-      </section>
-      <section>
-        <h2>Pipeline</h2>
-        <table><thead><tr>{STAGES.map((x) => <th key={x}>{x}</th>)}</tr></thead><tbody><tr>{STAGES.map((x) => <td key={x}>{(counts[x] ?? 0).toLocaleString()}</td>)}</tr></tbody></table>
-        {data.failed.length > 0 && <ul>{data.failed.map((f: any) => <li key={f.id}><Link href={`/doc/${f.id}`}>{f.title}</Link> <span className="quiet">{f.error}</span></li>)}</ul>}
-      </section>
-      <section>
-        <h2>Collections</h2>
-        <Problem text={problem || collections.error} />
-        <table><thead><tr><th>Collection</th><th>Documents</th><th>Who can see it</th><th>AI</th></tr></thead><tbody>{collections.data?.map((c) => (
-          <tr key={c.name}><th>{c.name}</th><td>{c.documents.toLocaleString()}</td><td>{c.members ? `${c.members} named people` : "Everyone allowed in"}</td>
-            <td><label><input type="checkbox" checked={c.ai_enabled} onChange={() => {
-              if (c.ai_enabled && !confirm(`Turn AI off for ${c.name}? Its vectors and AI summaries will be deleted. Keyword search keeps working.`)) return;
-              api(`/collections/${encodeURIComponent(c.name)}`, { body: { ai_enabled: !c.ai_enabled } }).then(collections.reload, (e) => setProblem(e.message));
-            }} /> {c.ai_enabled ? "Allowed" : "Keyword search only"}</label></td></tr>))}</tbody></table>
-      </section>
+      <div role="tablist" aria-label="Quality sections" className="qp-tabs" onKeyDown={keys}>
+        {TABS.map(([key, name], i) => (
+          <button key={key} ref={(el) => { buttons.current[i] = el; }} type="button" role="tab" id={`tab-${key}`} aria-selected={tab === key} aria-controls={`panel-${key}`} tabIndex={tab === key ? 0 : -1} onClick={() => go(key)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="qp-panel">
+        {!data ? (error ? <Problem text={error} /> : <p className="quiet" role="status">Loading the figures…</p>) : <Panel tab={tab} q={data} />}
+      </div>
     </div>
   );
+}
+
+function Panel({ tab, q }: { tab: Tab; q: Data }) {
+  switch (tab) {
+    case "overview": return <QualityOverview q={q} />;
+    case "search": return (
+      <>
+        <section aria-labelledby="qp-performance"><h2 id="qp-performance">Search performance, last 30 days</h2><SearchPerformance q={q} /></section>
+        <section aria-labelledby="qp-queries"><h2 id="qp-queries">Queries</h2><p className="quiet">The queries you searched most, with what each one found. Choose what to sort by.</p><QueryDiagnostics q={q} /></section>
+        <SearchesWithoutClicks q={q} />
+        <CannotFind q={q} />
+      </>
+    );
+    case "catalogue": return <CatalogueHealth q={q} />;
+    case "evaluations": return <Evaluations q={q} />;
+    case "pipeline": return (<><PipelineHealth q={q} /><CollectionsPanel /></>);
+  }
 }
