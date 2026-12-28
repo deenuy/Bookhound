@@ -487,3 +487,21 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER documents_upload_outcome AFTER INSERT OR DELETE OR UPDATE OF stage ON documents
   FOR EACH ROW EXECUTE FUNCTION upload_outcome();
+
+-- A kind added later. The constraint is replaced rather than edited, so applying the schema again is safe.
+ALTER TABLE notices DROP CONSTRAINT IF EXISTS notices_kind_check;
+ALTER TABLE notices ADD CONSTRAINT notices_kind_check CHECK (kind IN ('upload','reminder','digest','import','stalled','paused','failures','disk','added'));
+
+-- A book that is ready is announced to its readers once (announceBooks in notify-jobs.ts). A book that becomes ready is marked
+-- false in the same write as its stage, so a crash can not lose it or announce it twice. NULL is a book that was ready before this
+-- rule existed: it is marked true below, so it gives no notice, and so does a re-read of it later.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS announced boolean;
+CREATE INDEX IF NOT EXISTS documents_announce ON documents (updated_at) WHERE announced = false;
+CREATE OR REPLACE FUNCTION documents_mark_ready() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.announced IS NULL THEN NEW.announced := false; END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER documents_ready_mark BEFORE INSERT OR UPDATE OF stage ON documents
+  FOR EACH ROW WHEN (NEW.stage = 'ready') EXECUTE FUNCTION documents_mark_ready();
+UPDATE documents SET announced = true WHERE stage = 'ready' AND announced IS NULL;

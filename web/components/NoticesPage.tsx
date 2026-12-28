@@ -33,7 +33,7 @@ export function NoticesPage() {
       {gone && <p className="undo" role="status">{gone.text} <button onClick={() => undo(gone.ids).then(() => setGone(null), () => setGone(null))}>Undo</button></p>}
       {!loaded && <p className="quiet">Loading your notifications.</p>}
       {loaded && !error && !list.length && (
-        <p className="empty">Nothing new. Notices appear here when an upload is finished, a reminder is due, or processing needs you.</p>
+        <p className="empty">Nothing new. Notices appear here when a book is ready to search, an upload is finished, a reminder is due, or processing needs you.</p>
       )}
       <ul className="notice-list" aria-label="Notifications">
         {list.map((n) => (

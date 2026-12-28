@@ -18,12 +18,14 @@ export type Reminder = { id: number; document_id: number; repeat: "once" | "dail
 export const KIND_NAMES: Record<string, string> = {
   upload: "Uploads", reminder: "Reminders to read", digest: "Daily digest of what waits", import: "A large import finished",
   stalled: "Processing has stopped", paused: "Processing is paused", failures: "A group of failures", disk: "Little free space",
+  added: "Books that are ready to search",
 };
 export const KIND_HELP: Record<string, string> = {
   upload: "One message for each upload, updated as its files are read.", reminder: "When a book you want to read is due.",
   digest: "Once a day, a short note of what waits. Off unless you turn it on.", import: "The library finished adding many documents at once.",
   stalled: "Documents are waiting and nothing has moved for a while.", paused: "You paused processing and it has been paused for a while.",
   failures: "Several documents failed together, so a person should look.", disk: "This computer is nearly out of space.",
+  added: "A book you may open is ready. Books that arrive close together are one entry that updates.",
 };
 export const OWNER_KINDS = ["import", "stalled", "paused", "failures", "disk"];
 
