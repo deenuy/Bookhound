@@ -94,7 +94,7 @@ function Answer({ t, onCite, compact }: { t: Turn; onCite?: (s: Source) => void;
       <h2>{t.question}</h2>
       <Work t={t} />
       <div aria-live="polite" aria-busy={t.draft}><Prose text={t.answer} cite={cite} small={compact} /></div>
-      {c?.answered && !fine && <p className={look.part}>{!c.complete ? "The support check did not finish, so verify the citations yourself." : `${c.supported} of ${c.claims} statements are backed by the passages they cite. These are not:`}</p>}
+      {c?.answered && !fine && <p className={look.part}>{!c.complete ? "The support check did not finish, so verify the citations yourself." : `${c.supported} of ${c.claims} statements are backed by the passages they cite. ${c.unsupported.length === 1 ? "This one is not" : "These are not"}:`}</p>}
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
       {t.id && <div className={look.actions}>
         <Copy text={whole} label="Copy answer" />

@@ -39,6 +39,7 @@ class State(TypedDict, total=False):
     scope: Scope
     page: int | None
     started: float
+    checked: float  # when the last check of the answer ended
     simple: bool
     parts: list[str]
     calls: list[ToolCall]

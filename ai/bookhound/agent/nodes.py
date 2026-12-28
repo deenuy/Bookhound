@@ -1,5 +1,6 @@
 """The six steps of the graph. Each takes the state and returns what changed."""
 import re
+import time
 
 from langgraph.config import get_stream_writer
 
@@ -152,7 +153,7 @@ def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> boo
 def verify(s: State) -> State:
     """Three checks, cheapest first: citations exist, sentences are cited, cited passages support the claim."""
     if s["answer"] == NOT_FOUND:
-        return {"checks": {"answered": False, "claims": 0, "unsupported": []}}
+        return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
     claims, n = split_claims(s["answer"]), len(s["evidence"])
     for c in claims:
         c["ok"], c["reason"] = True, ""
@@ -184,7 +185,7 @@ def verify(s: State) -> State:
     bad = [c for c in claims if not c["ok"]]
     checks = {"answered": True, "claims": len(claims), "supported": len(claims) - len(bad), "unsupported": bad, "complete": checked}
     _step("verify", (f"{len(claims) - len(bad)} of {len(claims)} supported" if checked else "The support check did not finish"))
-    return {"checks": checks, "revisions": s["revisions"] + 1}
+    return {"checks": checks, "checked": time.monotonic(), "revisions": s["revisions"] + 1}
 
 
 def suggest(s: State) -> State:

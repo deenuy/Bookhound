@@ -48,10 +48,12 @@ def after_reflect(s: State) -> str:
 
 
 def after_verify(s: State) -> str:
-    c = s["checks"]
-    if c["unsupported"] and s["revisions"] <= MAX_REVISIONS and not models.is_offline() and not _late(s):
+    """Asked twice for each check, by the graph and by `ask`, so it reads the time of the check and never the clock."""
+    c, late = s["checks"], s["checked"] - s["started"] > MAX_SECONDS
+    if c["unsupported"] and s["revisions"] <= MAX_REVISIONS and not models.is_offline() and not late:
         return "write"
-    return "suggest" if s.get("follow_ups") and c["answered"] and not models.is_offline() and not _late(s) else END
+    # Late or not, the answer is on the screen by now, so the suggestions keep nobody waiting.
+    return "suggest" if s.get("follow_ups") and c["answered"] and not models.is_offline() else END
 
 
 def build():

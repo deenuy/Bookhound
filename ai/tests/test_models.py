@@ -109,6 +109,17 @@ def test_the_answer_is_saved_before_questions_are_suggested(live):
     assert ask("What about chunk size?", Scope("me"), follow_ups=True)["checks"]["supported"] == 1  # a model that can not suggest costs nothing
 
 
+def test_a_late_answer_is_not_written_again_but_still_gets_questions(live, monkeypatch):
+    monkeypatch.setattr("bookhound.agent.graph.MAX_SECONDS", -1)
+    REPLIES.update(Plan=[plan("chunk size", simple=True)], write=["Large chunks blur the vector [1]. The moon is made of cheese [1]."],
+                   Verdicts=[json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}, {"claim": 1, "supported": False, "reason": "not in passage"}]})],
+                   FollowUps=[json.dumps({"questions": ["How large should chunks be?"]})])
+    events = []
+    r = ask("What about chunk size?", Scope("me"), emit=events.append, follow_ups=True)
+    assert len(r["checks"]["unsupported"]) == 1 and [e["type"] for e in events].count("done") == 1
+    assert events[-1]["questions"] == ["How large should chunks be?"]
+
+
 def test_code_that_is_not_in_the_passages_is_reported(live):
     text = "Large chunks blur the vector [1].\n\n```python\nimport antigravity\nlaunch(rocket, orbit=7)\n```"
     REPLIES.update(Plan=[plan("chunk size", simple=True)], write=[text, text], Verdicts=[json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}]})] * 2)
