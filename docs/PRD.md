@@ -74,7 +74,7 @@ An answer from a local model takes a minute or more. Without a sign of what is h
 | A1 | One box searches or asks. A switch shows which, and Enter does it |
 | A2 | While it works, the page shows what it looks for, each search, the books found and the time so far |
 | A3 | When the answer starts, this folds to one line, such as "Worked for 1m 7s", that opens again |
-| A4 | An answer can have headings, lists, tables and code. Code, tables and the whole answer can be copied |
+| A4 | The page shows headings, lists, tables and code when an answer has them. How often the model writes them depends on its instructions (decision 42). Code, tables and the whole answer can be copied |
 | A5 | Each statement links to the page it came from |
 | A6 | The sources are behind a button with their number |
 | A7 | Statements and code that the passages do not support are always shown, never behind a button |

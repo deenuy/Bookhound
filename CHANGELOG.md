@@ -8,7 +8,7 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Added
 
-- **Answers that are easy to read.** An answer can have headings, lists, tables and code, and code and tables have a copy button. While it works you see what it looks for and which books it found. Afterwards that is one line, and the sources are behind a button. Code that is not in your books is pointed out, like any other statement without a source.
+- **Answers that are easy to read.** The page shows headings, lists, tables and code when an answer has them, and code and tables have a copy button. The instructions for the model still ask for short paragraphs, because a version that asks for more layout made more unsupported statements. While it works you see what it looks for and which books it found. Afterwards that is one line, and the sources are behind a button. Code that is not in your books is pointed out, like any other statement without a source.
 - **An answer is no longer lost.** A question is kept when it is asked and shows in Recent at once. Reload or leave the page, and the answer is made to the end and is there when you come back. Only the stop button stops it. No database change.
 - **Formulas and coloured code.** LaTeX in an answer is drawn as mathematics by KaTeX, on your own computer. Code has colours.
 - **Export a conversation** as PDF or Markdown, with its tables, code, formulas and sources.
