@@ -32,6 +32,8 @@ def _count(table, id):
 
 def test_a_file_that_kills_the_worker_is_left_out_after_three_tries(shelf):
     bad = _row(shelf)["id"]
+    folders.set_state("worker", {"at": time.time(), "doing": "processing"})
+    advice = forecast.forecast()["next"]  # another test may have left a document that is worth trying again
     db.rows("UPDATE documents SET priority=9 WHERE id=%s", (bad,))
     for _ in range(ingest.MAX_ATTEMPTS):  # taken, and then the process is gone: nothing is written, and the lease runs out
         assert ingest.leave_out_stoppers() == 0
@@ -40,7 +42,7 @@ def test_a_file_that_kills_the_worker_is_left_out_after_three_tries(shelf):
     ingest.process_documents()
     d = _row(shelf)
     assert (d["stage"], d["failed_stage"], d["lease_until"]) == ("failed", "identify", None) and "stopped the worker" in d["error"]
-    assert not any("retry-failed" in n for n in forecast.forecast()["next"])  # it would only stop the worker again
+    assert forecast.forecast()["next"] == advice  # trying this one again would only stop the worker again
     assert ingest.cover_path(bad).exists()  # it is still on the shelf
     assert _row(shelf, "two")["stage"] == _row(shelf, "three")["stage"] == "ready"
 
