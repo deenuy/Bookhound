@@ -155,7 +155,10 @@ export function faults(q: Quality, entries: number) {
     .sort((a, b) => b.n - a.n);
 }
 
-/** Needs attention: the problems that exist now, each with the place to look at it. Nothing is listed when nothing is wrong. */
+/** Worst first: a failed document, then answers and search that went wrong, then what only needs tidying. */
+const SEVERITY = ["failed", "answers", "missed", "reports", "catalogue", "waiting"];
+
+/** Needs attention: the problems that exist now, each with the place to look at it, worst first. Nothing is listed when nothing is wrong. */
 export function attention(q: Quality): Item[] {
   const items: Item[] = [];
   const failed = count(q, "failed");
@@ -163,25 +166,33 @@ export function attention(q: Quality): Item[] {
     const why = mostCommon(q.failed.map((f) => f.error));
     items.push({ key: "failed", count: failed, title: `${plural(failed, "document")} failed`, detail: why ?? "Open the list to see why", href: "/quality?tab=pipeline", problem: true });
   }
-  const waiting = count(q, "added") + count(q, "identified") + count(q, "extracted");
-  if (waiting) items.push({ key: "waiting", count: waiting, title: `${waiting.toLocaleString()} not ready yet`, detail: "Waiting to be processed, or in progress", href: "/ingestion", problem: false });
-  const entries = suite(q, "identification")?.metrics.entries ?? 0;
-  const meta = faults(q, entries).filter((f) => f.metadata);
-  if (meta.length) {
-    const top = meta[0];
-    const others = meta.slice(1).map((f) => `${f.name.toLowerCase()} (${f.n.toLocaleString()})`);
-    items.push({ key: "metadata", count: top.n, title: `${top.n.toLocaleString()} entries: ${top.name.toLowerCase()}`, detail: others.length ? `Also: ${others.join("; ")}. An entry can have more than one fault.` : "From the last catalogue check", href: "/quality?tab=catalogue", problem: false });
-  }
-  const summaries = faults(q, entries).find((f) => f.key === "summary is not about the subject");
-  if (summaries) items.push({ key: "summaries", count: summaries.n, title: `${summaries.n.toLocaleString()} summaries flagged`, detail: "Possible topic mismatch, from the last catalogue check", href: "/quality?tab=catalogue", problem: false });
-  const open = q.reports.reduce((a, r) => a + (r.reported - r.fixed), 0);
-  if (open > 0) items.push({ key: "reports", count: open, title: `${plural(open, "document")} people could not find`, detail: "Open reports, by cause", href: "/quality?tab=search#reports", problem: false });
   const answers = suite(q, "answers");
   const wrong = Object.values<number>(answers?.metrics["failure causes"] ?? {}).reduce((a, n) => a + n, 0);
   if (wrong > 0) items.push({ key: "answers", count: wrong, title: `${plural(wrong, "answer")} went wrong`, detail: "In the last answer test, by the first step that failed", href: "/quality?tab=evaluations#answers", problem: false });
   const missed = suite(q, "retrieval")?.failures.length ?? 0;
   if (missed > 0) items.push({ key: "missed", count: missed, title: `${plural(missed, "question")} the search missed`, detail: "Hybrid search, in the last retrieval test", href: "/quality?tab=evaluations#retrieval", problem: false });
-  return items;
+  const open = q.reports.reduce((a, r) => a + (r.reported - r.fixed), 0);
+  if (open > 0) items.push({ key: "reports", count: open, title: `${plural(open, "document")} people could not find`, detail: "Open reports, by cause", href: "/quality?tab=search#reports", problem: false });
+  // Every catalogue fault is one item, so a long list of faults does not take over the panel.
+  const entries = suite(q, "identification")?.metrics.entries ?? 0;
+  const found = faults(q, entries);
+  if (found.length) {
+    const withFault: number = suite(q, "identification")?.metrics["with a known fault"] ?? found[0].n;
+    const named = found.slice(0, 3).map((f) => `${f.name.toLowerCase()} (${f.n.toLocaleString()})`);
+    const more = found.length > 3 ? `, and ${found.length - 3} more` : "";
+    items.push({ key: "catalogue", count: withFault, title: `${withFault.toLocaleString()} catalogue entries to look at`, detail: `${named.join("; ")}${more}. An entry can have more than one fault.`, href: "/quality?tab=catalogue", problem: false });
+  }
+  const waiting = count(q, "added") + count(q, "identified") + count(q, "extracted");
+  if (waiting) items.push({ key: "waiting", count: waiting, title: `${waiting.toLocaleString()} not ready yet`, detail: "Waiting to be processed, or in progress", href: "/ingestion", problem: false });
+  return items.sort((a, b) => Number(b.problem) - Number(a.problem) || SEVERITY.indexOf(a.key) - SEVERITY.indexOf(b.key));
+}
+
+/** Up to eight searches that went without a click: at most four with no results first, then the most repeated that had results. */
+export function mixedMissed(missed: Quality["missed"], size = 8) {
+  const none = missed.filter((m) => m.results === 0);
+  const some = missed.filter((m) => m.results > 0).sort((a, b) => b.n - a.n);
+  const first = none.slice(0, 4);
+  return [...first, ...some, ...none.slice(first.length)].slice(0, size);
 }
 
 export type Readiness = { area: string; ran: string | null; size: string; status: string; detail?: string; ready: boolean | null };

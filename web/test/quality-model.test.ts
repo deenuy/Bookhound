@@ -1,7 +1,7 @@
 // The rules behind the Quality page: which problems are listed, how a share is shown, and what each figure is called.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attention, faults, millis, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Quality, type Suite } from "../app/quality/model.ts";
+import { attention, faults, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Quality, type Suite } from "../app/quality/model.ts";
 
 const run = (suite: string, metrics: object, config: object = {}, failures: Suite["failures"] = []): Suite => ({ suite, created_at: "2026-12-01T10:00:00Z", config, metrics: metrics as Record<string, any>, failures });
 const empty = (over: Partial<Quality> = {}): Quality => ({
@@ -48,14 +48,35 @@ test("failed documents are counted once, with the most common reason", () => {
   assert.equal(items[0].problem, true, "a failure is the only item in red");
 });
 
-test("the catalogue items name one fault each and never add the faults up", () => {
-  const q = empty({ evals: [run("identification", { entries: 1060, faults: { "no author": 412, "no summary": 37, "summary is not about the subject": 222 } })] });
+test("the catalogue faults are one item, and it never adds them up", () => {
+  const q = empty({ evals: [run("identification", { entries: 1060, faults: { "no author": 412, "no summary": 37, "summary is not about the subject": 222 }, "with a known fault": 600 })] });
   const items = attention(q);
-  const meta = items.find((i) => i.key === "metadata");
-  assert.equal(meta?.title, "412 entries: no author");
-  assert.match(meta?.detail ?? "", /can have more than one fault/);
-  assert.equal(items.find((i) => i.key === "summaries")?.title, "222 summaries flagged");
+  const group = items.filter((i) => i.key === "catalogue");
+  assert.equal(group.length, 1, "one item for all the faults");
+  assert.equal(group[0].title, "600 catalogue entries to look at");
+  assert.match(group[0].detail, /no author \(412\)/);
+  assert.match(group[0].detail, /can have more than one fault/);
   assert.equal(faults(q, 1060)[0].name, "No author");
+});
+
+test("the worst problems come first, and failed documents lead", () => {
+  const q = empty({
+    evals: [run("answers", { "failure causes": { retrieval: 2 } }), run("identification", { entries: 1060, faults: { "no author": 412 } })],
+    stages: [{ stage: "failed", n: 1 }],
+    reports: [{ cause: "not processed", reported: 4, fixed: 1 }],
+    failed: [{ id: 1, title: "Broken", error: "could not open", failed_stage: "identify", attempts: 1, updated_at: "2026-12-28T10:00:00Z" }],
+  });
+  assert.deepEqual(attention(q).map((i) => i.key), ["failed", "answers", "reports", "catalogue"]);
+});
+
+test("the searches without clicks mix no-result searches first, then the most repeated with results", () => {
+  const missed = [
+    { query: "a", n: 1, results: 0 }, { query: "b", n: 2, results: 0 }, { query: "c", n: 3, results: 0 }, { query: "d", n: 4, results: 0 }, { query: "e", n: 5, results: 0 },
+    { query: "f", n: 2, results: 6 }, { query: "g", n: 9, results: 3 }, { query: "h", n: 4, results: 1 }, { query: "i", n: 1, results: 2 },
+  ];
+  const list = mixedMissed(missed).map((m) => m.query);
+  assert.deepEqual(list, ["a", "b", "c", "d", "g", "h", "f", "i"], "four with no results, then the most repeated with results, eight in all");
+  assert.equal(mixedMissed(missed, Infinity).length, missed.length);
 });
 
 test("a fault the page does not know keeps its own name", () => {
