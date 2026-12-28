@@ -59,6 +59,11 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS read_version int;                       -- READ_VERSION in passages.py when its pages were read and split
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS faults text[] NOT NULL DEFAULT '{}';     -- what the check at the end of ingestion found missing
+-- What made what, written by the step that makes it. NULL is not known: not made yet, or made before these columns existed.
+-- What read the pages is in extractor, as 'vision:' and the name of the model.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS cover_kind text CHECK (cover_kind IN ('own','drawn'));  -- the document's own cover, or one that Bookhound drew
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS catalogue_model text;                   -- the models that helped with the catalogue entry. '' means rules alone
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS embed_model text;                       -- the model behind its vectors
 CREATE INDEX IF NOT EXISTS documents_queue ON documents (stage, priority DESC, id);
 CREATE INDEX IF NOT EXISTS documents_fts ON documents USING gin (fts);
 CREATE INDEX IF NOT EXISTS documents_topics ON documents USING gin (topics);

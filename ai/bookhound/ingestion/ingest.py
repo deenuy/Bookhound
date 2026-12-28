@@ -12,6 +12,7 @@ One LangGraph graph does the work of every stage. The queue decides which docume
     extract    read_all_pages -> split_passages
     embed      embed_passages, again and again until none is left -> check_book
 """
+import filecmp
 import hashlib
 import os
 import re
@@ -263,8 +264,11 @@ def write_cover(doc_id: int) -> None:
     cover = cover_path(doc_id)
     part = cover.with_suffix(".part")
     part.parent.mkdir(parents=True, exist_ok=True)
-    part.write_bytes(covers.make(d, front.read_bytes() if front.exists() else None, d["text"] or ""))
-    part.replace(cover)  # a reader never sees half a picture
+    picture, kind = covers.make(d, front.read_bytes() if front.exists() else None, d["text"] or "")
+    part.write_bytes(picture)
+    with db.pool().connection() as c:  # a cover that can not be put in place leaves its old kind as well
+        c.execute("UPDATE documents SET cover_kind=%s WHERE id=%s", (kind, doc_id))
+        part.replace(cover)  # a reader never sees half a picture
 
 
 def _cover_anyway(doc_id: int) -> None:
@@ -281,6 +285,29 @@ def redraw_covers() -> int:
     for i in ids:
         write_cover(i)
     return len(ids)
+
+
+def fill_in_records() -> int:
+    """Fills cover_kind, embed_model and catalogue_model for books from before these columns, as far as it is recorded somewhere. Runs at each start of
+    the service, looks only at books that miss one, and reads no book and calls no model. What the worker writes meanwhile always wins.
+    It is Python and not SQL because the kind of a cover is known only by its file: it is the picture of the first page, or it is another one."""
+    folder, kinds = settings().data_dir.expanduser(), {}
+    for r in db.rows("SELECT id FROM documents WHERE cover_kind IS NULL AND stage <> 'added'"):
+        made, front = cover_path(r["id"]), folder / "front" / f"{r['id']}-1.jpg"
+        try:
+            if made.exists():
+                kinds[r["id"]] = "own" if front.exists() and filecmp.cmp(made, front, shallow=False) else "drawn"
+        except OSError:  # it can not be read now, so nothing is known
+            continue
+    filled = db.rows("""UPDATE documents d SET cover_kind=k.kind FROM unnest(%s::bigint[], %s::text[]) k(id, kind) WHERE d.id=k.id AND d.cover_kind IS NULL RETURNING d.id""",
+                     (list(kinds), list(kinds.values())))
+    # One model made every vector in a library: check_embedding_profile refuses to start with another. The passages decide, because
+    # `regenerate-embeddings` empties those first, while the vector of a whole book stays until the book is read again.
+    filled += db.rows("""UPDATE documents d SET embed_model=p.model FROM embedding_profile p WHERE d.embed_model IS NULL
+                         AND EXISTS (SELECT 1 FROM chunks c WHERE c.document_id=d.id AND c.embedding IS NOT NULL) RETURNING d.id""")
+    # An entry says when rules alone made it. When a model helped, its name was not kept, and it is not guessed.
+    filled += db.rows("""UPDATE documents SET catalogue_model='' WHERE catalogue_model IS NULL AND type_source='rules' AND type_evidence->'filled' = '[]' RETURNING id""")
+    return len({r["id"] for r in filled})
 
 
 SAVE_PAGE = """INSERT INTO pages (document_id, page_no, text) VALUES (%s,%s,%s)
@@ -338,10 +365,12 @@ def save_catalogue(s: Work) -> dict:
           title = CASE WHEN type_source='user' THEN title ELSE %(title)s END,
           type_source = CASE WHEN type_source='user' THEN type_source ELSE %(src)s END,
           type_confidence=%(c)s, type_evidence=%(e)s, authors=%(a)s, year=%(y)s, publisher=%(p)s, identifiers=%(i)s,
-          summary=%(s)s, topics=%(topics)s, outline=%(o)s, page_count=%(n)s, front_embedding=%(v)s::halfvec WHERE id=%(id)s""",
+          summary=%(s)s, topics=%(topics)s, outline=%(o)s, page_count=%(n)s, front_embedding=%(v)s::halfvec,
+          catalogue_model=%(m)s, embed_model=CASE WHEN %(v)s::halfvec IS NULL THEN embed_model ELSE %(em)s END WHERE id=%(id)s""",
             {"t": d["doc_type"], "title": d["title"][:500], "src": d["type_source"], "c": d["confidence"], "e": evidence, "a": d["authors"],
              "y": d["year"], "p": d["publisher"], "i": Jsonb(d["identifiers"]), "s": d["summary"], "topics": d["topics"],
-             "o": Jsonb(f.outline), "n": f.page_count, "v": s.get("vector"), "id": doc["id"]})
+             "o": Jsonb(f.outline), "n": f.page_count, "v": s.get("vector"), "id": doc["id"],
+             "m": ", ".join(d["models"]), "em": settings().embed_name})
     write_cover(doc["id"])
     return {}
 
@@ -388,6 +417,7 @@ def embed_passages(s: Work) -> dict:
         vecs = models.embed([f"{doc['title']}\n{t['section']}\n\n{t['text']}" for t in todo])
         with db.pool().connection() as c, c.cursor() as cur:
             cur.executemany("UPDATE chunks SET embedding=%s::halfvec WHERE id=%s", [(v, t["id"]) for v, t in zip(vecs, todo)])
+            cur.execute("UPDATE documents SET embed_model=%s WHERE id=%s", (settings().embed_name, doc["id"]))
         _between(doc)
     return {"batch": len(todo)}
 
@@ -451,11 +481,11 @@ def set_ai(collection: str, enabled: bool) -> None:
         db.rows("UPDATE documents SET stage='added', attempts=0 WHERE collection=%s", (collection,))
     else:
         db.rows("UPDATE chunks SET embedding=NULL WHERE document_id IN (SELECT id FROM documents WHERE collection=%s)", (collection,))
-        db.rows("UPDATE documents SET front_embedding=NULL WHERE collection=%s", (collection,))
+        db.rows("UPDATE documents SET front_embedding=NULL, embed_model=NULL WHERE collection=%s", (collection,))
         # Whatever a vision model wrote is made again without one: the text of scans, and catalogue entries it filled in.
         db.rows("""DELETE FROM chunks WHERE document_id IN (SELECT id FROM documents WHERE collection=%s AND starts_with(extractor, 'vision:'))""", (collection,))
         db.rows("""DELETE FROM pages WHERE document_id IN (SELECT id FROM documents WHERE collection=%s AND starts_with(extractor, 'vision:'))""", (collection,))
-        db.rows("""UPDATE documents SET stage='added', attempts=0, summary=NULL,
+        db.rows("""UPDATE documents SET stage='added', attempts=0, summary=NULL, catalogue_model=NULL,
                      extractor=CASE WHEN starts_with(extractor, 'vision:') THEN NULL ELSE extractor END
                    WHERE collection=%s AND (type_source='vision' OR starts_with(extractor, 'vision:') OR jsonb_array_length(coalesce(type_evidence->'filled', '[]')) > 0)""", (collection,))
 
@@ -465,6 +495,7 @@ def regenerate_embeddings() -> None:
     db.rows("DROP INDEX IF EXISTS documents_embedding")
     db.rows("UPDATE chunks SET embedding=NULL")
     db.check_embedding_profile(replace=True)
+    db.rows("UPDATE documents SET embed_model=NULL")
     db.rows("UPDATE documents SET stage='added', attempts=0 WHERE stage<>'failed'")
 
 

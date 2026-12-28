@@ -20,19 +20,19 @@ BOOK = {"title": "A Book", "doc_type": "book", "file_ext": ".pdf", "authors": ["
 
 def test_a_designed_cover_is_kept_and_a_text_page_is_not():
     white, half, dark = page("white"), page("white", "#7A2E3A"), page("#101B35")
-    assert covers.make(BOOK, dark) == dark and covers.make(BOOK, half) == half
-    assert covers.make(BOOK, white) != white and covers.make(BOOK, None)
+    assert covers.make(BOOK, dark) == (dark, "own") and covers.make(BOOK, half) == (half, "own")
+    assert covers.make(BOOK, white)[0] != white and covers.make(BOOK, white)[1] == covers.make(BOOK, None)[1] == "drawn"
 
 
 def test_a_paper_is_always_drawn_and_an_epub_cover_is_always_kept():
     dark, white = page("#101B35"), page("white")
-    assert covers.make(BOOK | {"doc_type": "paper"}, dark) != dark
-    assert covers.make(BOOK | {"file_ext": ".epub"}, white) == white
+    assert covers.make(BOOK | {"doc_type": "paper"}, dark)[1] == "drawn"
+    assert covers.make(BOOK | {"file_ext": ".epub"}, white) == (white, "own")
 
 
 def test_a_title_the_font_can_not_write_keeps_its_first_page():
     white = page("white")
-    assert covers.make(BOOK | {"title": "\u6df1\u5c64\u5b66\u7fd2", "doc_type": "paper"}, white) == white
+    assert covers.make(BOOK | {"title": "\u6df1\u5c64\u5b66\u7fd2", "doc_type": "paper"}, white) == (white, "own")
 
 
 def test_drawing_is_repeatable_and_takes_any_title():

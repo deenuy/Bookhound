@@ -41,12 +41,13 @@ def is_designed(first_page: bytes, text: str) -> bool:
     return filled > (0.35 if len(text) > 900 else 0.12)
 
 
-def make(doc: dict, first_page: bytes | None, text: str = "") -> bytes:
-    """The document's own cover when it has one, and otherwise a drawn one. An EPUB names its cover, so that is always used."""
+def make(doc: dict, first_page: bytes | None, text: str = "") -> tuple[bytes, str]:
+    """The document's own cover when it has one, and otherwise a drawn one, with which of the two it is: own or drawn.
+    An EPUB names its cover, so that is always used."""
     own = first_page and (doc["file_ext"] == ".epub" or (doc["doc_type"] not in DRAWN and is_designed(first_page, text)))
     if own or (first_page and not _can_write(doc["title"])):
-        return first_page
-    return draw(doc["title"], doc["doc_type"], doc.get("authors") or [], doc.get("year"), doc.get("topics") or [])
+        return first_page, "own"
+    return draw(doc["title"], doc["doc_type"], doc.get("authors") or [], doc.get("year"), doc.get("topics") or []), "drawn"
 
 
 @lru_cache

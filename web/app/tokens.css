@@ -44,7 +44,7 @@
 
   --hair: 1px; --ring: 2px; --lift: -1px; --hit: 24px;
   --row: 28px; --control: 32px; --icon: 17px; --glyph: 13px;
-  --page-width: 1240px; --card-width: 180px; --cover-width: 34px; --cover-height: 46px; --book-width: 300px; --tip-width: 264px; --panel: 80vh;
+  --page-width: 1240px; --card-width: 180px; --cover-width: 34px; --cover-height: 46px; --book-width: 220px; --tip-width: 264px; --panel: 80vh;
   --blur: blur(20px);
   --move: 160ms ease-out; --turn: 1.6s linear infinite;
 }

@@ -75,7 +75,7 @@ The page **Ingestion** in the app shows it best: big numbers, the graph with the
 | In the table | Means |
 |---|---|
 | State | A tick: ready. A triangle: ready, but something is missing. A moving ring: in work. A clock: waiting. A cross: failed. Point at it, press it or reach it with the Tab key for the words |
-| Model | What read the pages, such as `glm-ocr`. "None" means that the text is in the file itself. "Apple OCR", "Docling" and "Tesseract" are text recognition without a language model |
+| Model | The model behind the catalogue entry, or else the one behind the vectors, with +1 when one more took part. The note names what read the pages, made the entry and made the vectors. "Not recorded" is a book from before Bookhound wrote this down: `reprocess-document` reads it again and records it |
 | Cover | "Original" is the cover of the document, "Custom" is drawn by Bookhound |
 | Last step | How long ago: `m` is minutes and `mo` is months. The note has the exact time |
 

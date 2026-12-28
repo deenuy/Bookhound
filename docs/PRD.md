@@ -316,7 +316,7 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 | I3 | A number that needs an explanation has a small "i" with one plain sentence. Nothing else stands under it |
 | I4 | A picture of the LangGraph graph, drawn from the graph that runs, so it can not go out of date. It can be looked at and not changed |
 | I5 | The step that runs now is marked, with its book and how many vectors are done. The page renews itself every five seconds while it is on the screen |
-| I6 | A history of the books, those in work first and then the last changed: state, pages, the model that read them, vectors, catalogue entry, cover, and how long ago the last step was, such as 3h or 2d, with the exact time in a note |
+| I6 | A history of the books, those in work first and then the last changed: state, pages, the models that worked on it, vectors, catalogue entry, cover, and how long ago the last step was, such as 3h or 2d, with the exact time in a note |
 | I7 | The history can be cut down to one state and searched by title |
 | I8 | A state is an icon with a shape and a colour of its own. Its note, which a mouse, a finger, the keyboard and a screen reader can all reach, gives the words and what is missing. A book that is ready without any text is never shown as plainly ready. A cover is Original, from the document itself, or Custom, drawn by Bookhound |
 | I9 | Each reader sees only the collections they may open |
@@ -326,7 +326,11 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 | Place | Holds |
 |---|---|
 | `documents.ready_at` | When a document could first be searched. For documents from before this column it is the last change, the best that is known |
+| `documents.cover_kind` | `own` or `drawn`, written with the cover. The page says Original or Custom |
+| `documents.catalogue_model`, `documents.embed_model` | The models behind the catalogue entry and the vectors, written with them. Empty text means rules and no model. What read the pages is in `extractor` |
 | `app_state`, key `step` | The document and the step in work. A hint for the page, and nothing decides by it |
+
+For books from before the three columns, the first start of the service fills in what is recorded: the kind of a cover from its picture, the model of the vectors from `embedding_profile`, and entries that rules made alone. Anything else shows as "not recorded", and nothing is guessed.
 
 Everything else is counted when it is asked for. The page uses `GET /api/ingestion/stats`, `GET /api/ingestion/graphs` and `GET /api/ingestion/books`.
 
