@@ -72,6 +72,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | `recommend.py`, `trending.py` | What to read next, and the part of it that comes from clicks |
 | **`ingestion/`** | |
 | `folders.py` | Watched folders, the worker loop and progress |
+| `pipeline.py` | What the Ingestion page shows: the graphs as they run, the history of the books and the numbers |
 | `ingest.py` | The pipeline and queue, chunking, embedding |
 | `extract.py`, `epub.py`, `ocr.py` | Text from files, EPUB pages and safe HTML, text from scans, with a vision model only where a classical engine agrees |
 | `identify.py` | Type, title, authors and topics: a LangGraph graph of rules, then a decision model, then vision |
@@ -91,7 +92,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 | --- | --- |
 | `server.ts` | Identity, the local key, the sign-in check, route registration |
 | `db.ts` | Queries and `VISIBLE`, the permission rule |
-| `account.ts` | Name, picture, password and sessions |
+| `account.ts` | Name, location, time zone, picture, password and signed-in devices |
 | `library.ts`, `reader.ts` | Catalogue, files and covers, then pages, notes and events |
 | `activity.ts`, `stream.ts` | Clicks: taking them in, storing them once, the Activity page and its live view, the switch and the deletion. Then the optional stream in between |
 | `shelves.ts` | Want to read, reading now, finished, and a reader's own collections, stored as tags |

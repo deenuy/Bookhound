@@ -195,6 +195,7 @@ These need a chat model, so use your own library.
 | Write a second version of a prompt | Copy `prompts/write/v1.md` to `v2.md` | `uv run bookhound eval answers --prompt write=v2` |
 | Give the agent another read-only tool | `tools/` | Ask a question that needs it |
 | Compare two chat models | `CHAT_MODEL` in `.env` | `uv run bookhound eval answers` |
+| See how big the library is, the pipeline at work and the state of each book | **Ingestion** | [Ingestion runbook](docs/INGESTION-RUNBOOK.md) |
 | See tokens and cost, and set a budget | **AI usage** | [Usage guide](docs/USAGE-GUIDE.md) |
 | Watch each step, its input and its time | `tracing.py` | [Tracing guide](docs/TRACING-GUIDE.md), with Langfuse |
 | Learn error analysis on real answers | **Quality**, then **Review answers** | [Eval runbook](docs/AI-EVAL-RUNBOOK.md) |
@@ -299,7 +300,7 @@ Back up with `pg_dump bookhound`. Notes and highlights exist only in the databas
 
 ## Account and sign-in
 
-Bookhound knows who you are from your Mac account, or from Tailscale when it runs as a server. On the Account page you can change your name, location and picture, choose light or dark, and set a password. With a password, every new device has to sign in, and signs out after 30 days. The password keeps other people who use the device out. It does not encrypt the files or the database.
+Bookhound knows who you are from your Mac account, or from Tailscale when it runs as a server. On the Account page you can change your name, location, time zone and picture, choose light or dark, set a password, and sign out your other devices. With a password, every new device has to sign in, and signs out after 30 days. The password keeps other people who use the device out. It does not encrypt the files or the database.
 
 If you forget it, quit the app and run this on the same computer. It removes the password and changes nothing else.
 

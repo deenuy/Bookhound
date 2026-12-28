@@ -4,7 +4,7 @@
 import { PassThrough } from "node:stream";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { type Clock, instantOf, knownZone, nextOccurrence, parseClock, type Repeat } from "./clock.ts";
+import { type Clock, canonicalZone, instantOf, knownZone, nextOccurrence, parseClock, type Repeat } from "./clock.ts";
 import { pool, rows, VISIBLE } from "./db.ts";
 import { type Kind, type NoticeRow, type FileRow, describe } from "./notify-text.ts";
 
@@ -259,15 +259,17 @@ export async function notify(app: FastifyInstance) {
   });
 
   app.get("/notices/settings", async (req) => prefsOf(pool, req.user));
-  app.put<{ Body: Partial<Prefs> }>("/notices/settings", async (req) => {
-    const next = body<Partial<Prefs>>(req), current = await prefsOf(pool, req.user);
+  // The zone is chosen on the Account page and kept there. The browser's zone is only a first guess, used until a zone is stored.
+  app.put<{ Body: Partial<Prefs> & { zone_guess?: string } }>("/notices/settings", async (req) => {
+    const next = body<Partial<Prefs> & { zone_guess?: string }>(req), current = await prefsOf(pool, req.user);
+    const [stored] = (await pool.query(`SELECT prefs ? 'zone' AS chosen FROM notification_prefs WHERE user_id = $1`, [req.user])).rows;
+    const guess = canonicalZone(String(next.zone_guess ?? ""));
     const merged: Prefs = {
       kinds: { ...current.kinds, ...pick(next.kinds, KINDS) },
       quiet: { ...current.quiet, ...next.quiet },
       digest: { ...current.digest, ...next.digest },
-      zone: next.zone ?? current.zone,
+      zone: stored?.chosen ? current.zone : guess ?? current.zone,
     };
-    if (next.zone !== undefined && !knownZone(next.zone)) throw new NoticeError("This computer does not know that time zone.");
     for (const t of [merged.quiet.from, merged.quiet.to, merged.digest.at]) if (!parseClock(t)) throw new NoticeError("Give times as hours and minutes, for example 07:00.");
     await pool.query(`INSERT INTO notification_prefs (user_id, prefs) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET prefs = excluded.prefs, updated_at = now()`, [req.user, JSON.stringify(merged)]);
     return merged;

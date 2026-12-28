@@ -70,6 +70,8 @@ To read one folder once, without watching it: `uv run bookhound add-documents "/
 
 ## Watch it live
 
+The page **Ingestion** in the app shows it best: big numbers, the graph with the step that runs now, and a table with the pages, passages, vectors, catalogue entry and cover of each book. What follows works without a browser.
+
 **The log, as it happens.** Stop with Ctrl+C, which stops only the view:
 
 ```

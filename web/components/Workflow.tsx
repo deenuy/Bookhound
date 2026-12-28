@@ -5,13 +5,13 @@ import css from "./Workflow.module.css";
 export type Graph = { name: string; file: string; nodes: string[]; edges: { from: string; to: string; conditional: boolean }[] };
 
 const START = "__start__", END = "__end__";
-const W = 176, H = 54, GAP = 40, LEFT = 44, LANE = 128, TOP = 84;
+const W = 164, H = 54, GAP = 34, LEFT = 44, LANE = 128, TOP = 84;
 
 /** Every way that begins at the start is a row, and a node stands one place after the last node that leads to it. */
 export function layout(g: Graph) {
   const next = (id: string) => g.edges.filter((e) => e.from === id && e.to !== id && e.to !== END).map((e) => e.to);
   const reach = (id: string, seen = new Set<string>()): Set<string> => { for (const n of next(id)) if (!seen.has(n)) { seen.add(n); reach(n, seen); } return seen; };
-  const firsts = next(START), heads = firsts.filter((h) => !firsts.some((o) => o !== h && reach(o).has(h) && !reach(h).has(o)));
+  const firsts = next(START).sort((a, b) => g.nodes.indexOf(a) - g.nodes.indexOf(b)), heads = firsts.filter((h) => !firsts.some((o) => o !== h && reach(o).has(h) && !reach(h).has(o)));
   const at = new Map<string, { lane: number; place: number }>();
   heads.forEach((head, lane) => {
     const walk = (id: string, place: number, path: string[]) => {

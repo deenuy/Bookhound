@@ -98,7 +98,7 @@ Counts and names are read on each request and only for books the reader may open
 
 - Repeat: once, every day, weekdays, or weekly on the same weekday.
 - A reminder can be set only on a book in Want to read, or on one with a reading position that is not finished. The API refuses other books with 409, and a book that is not visible to the reader with 404.
-- Time and zone: the browser sends its zone, and the time is interpreted in that zone. A time in the gap at the spring change moves forward; a time in the repeat at the autumn change uses the first occurrence. A daily reminder stays at the same wall-clock time across both changes.
+- Time and zone: the zone is the one the reader chose on the Account page. Until a zone is stored, the browser's zone is used as a first guess (`zone_guess`), so the reader's choice is never overwritten by a later save. Reminders keep the zone they were set in. A time in the gap at the spring change moves forward; a time in the repeat at the autumn change uses the first occurrence. A daily reminder stays at the same wall-clock time across both changes.
 - A reminder that was missed while the machine was asleep fires once, when the machine is back, and records how late it was (`late_minutes`). The missed times are not replayed.
 - Quiet hours (22:00 to 07:00 by default) hold a reminder. It stays due and fires when quiet hours end. Other kinds are not pushed during quiet hours.
 - A reminder on a book that is finished, withdrawn or no longer wanted is cancelled quietly.

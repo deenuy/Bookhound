@@ -18,9 +18,18 @@ const format = (zone: string) => {
   return f;
 };
 
+// A name such as Europe/London. Intl also takes offsets such as +05:00, which are not zone names, so they are refused here.
+const NAME = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/;
+
+/** The zone's spelling as the system writes it, such as "Europe/London" for "europe/london". Null when it is not a known zone name. */
+export function canonicalZone(zone: string): string | null {
+  if (!NAME.test(zone)) return null;
+  try { return format(zone).resolvedOptions().timeZone ?? null; } catch { return null; }
+}
+
 /** True when the browser or the reader named a zone that this computer knows. */
 export function knownZone(zone: string): boolean {
-  try { format(zone); return true; } catch { return false; }
+  return canonicalZone(zone) !== null;
 }
 
 /** The wall clock in a zone at one instant. */

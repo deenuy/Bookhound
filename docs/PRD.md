@@ -215,6 +215,11 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | P4 | The page counts the reader's own questions, searches and books read, and leads to them |
 | P5 | Until the reader enters a name, the name from Tailscale or the computer is used |
 | P6 | One key, the login, joins a reader to everything they made. It never changes |
+| P11 | The reader chooses a time zone from the list. This computer's zone is offered. The server keeps only a zone name the system knows |
+| P12 | The zone is kept once, with the notification settings, which use it for quiet hours and the digest. Until one is saved, the page offers this computer's zone and does not claim that one was chosen |
+| P13 | The Library part shows the role, the computer that keeps the library, the collections the reader may see, and when the history began |
+| P14 | The Security part shows how the reader signs in, the password, and the devices that are signed in. The reader can sign out every other device. A session token never leaves the server |
+| P15 | Each reader sees and changes only their own profile, zone and devices. Another reader's are never shown |
 
 ### Sign in with Google, when it is built
 
@@ -230,9 +235,11 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | Table | Holds |
 |---|---|
 | `accounts` | One row for each reader: name, location, picture, an optional password |
+| `sessions` | The devices that are signed in: a hash of the cookie, the browser's short name and when it signed in |
+| `notification_prefs` | Holds the time zone, with the notification settings |
 | `identities` | Who that reader is at another sign-in service. Empty until Sign in with Google exists |
 
-The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` and `/api/account/photo`.
+The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` (name, location and zone), `/api/account/photo`, and `GET` and `DELETE /api/account/sessions` for the devices. The notification settings take the browser's zone only as a first guess (`zone_guess`).
 
 ### Privacy
 
@@ -241,7 +248,7 @@ The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` and `/api/
 
 ### How to tell that it works
 
-The automated tests are in `api/test/account.test.ts`. By hand: change your name and location, and see them in the menu at the lower left.
+The automated tests are in `api/test/account.test.ts`. By hand: change your name, location and time zone, and see them in the menu at the lower left. Set a password, sign in on a second browser, and sign out the other device from the Security part.
 
 ## AI usage
 
@@ -289,3 +296,38 @@ The page uses `GET /api/usage`, `POST /api/usage/prices` and `PUT /api/usage/bud
 ### How to tell that it works
 
 The automated tests are in `ai/tests/test_usage.py` and `api/test/usage.test.ts`. By hand: ask a question, open AI usage, choose Ask, and see its calls. [USAGE-GUIDE.md](USAGE-GUIDE.md) explains the page.
+
+## The Ingestion page
+
+**State:** built, not yet released.
+
+### The need
+
+The parts of the pipeline could be seen in five places: the Add page, `make progress`, a command that prints the graph, the traces, and the shelf. The owner wants one page that says how big the library is, how a file becomes a book, and what became of each one.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| I1 | Big numbers at the top: documents, books, academic papers, articles, reports, passages and vectors |
+| I2 | The owner also sees the storage: vectors, database, original files and the total. Another reader does not, because sizes on the disk are of the whole library |
+| I3 | How many documents became ready in the last 7, 14 and 30 days, and a bar for each of the last 30 days. Reading a book again does not count it again |
+| I4 | A picture of the LangGraph graph, drawn from the graph that runs, so it can not go out of date. It can be looked at and not changed |
+| I5 | The step that runs now is marked, with its book and how many vectors are done. The page renews itself every five seconds while it is on the screen |
+| I6 | A history of the books, those in work first and then the last changed: state, pages, passages, vectors, catalogue entry, cover, and when |
+| I7 | The history can be cut down to one state and searched by title |
+| I8 | Something missing is named in words. A cover says whether it is the document's own or drawn |
+| I9 | Each reader sees only the collections they may open |
+
+### Data
+
+| Place | Holds |
+|---|---|
+| `documents.ready_at` | When a document could first be searched. For documents from before this column it is the last change, the best that is known |
+| `app_state`, key `step` | The document and the step in work. A hint for the page, and nothing decides by it |
+
+Everything else is counted when it is asked for. The page uses `GET /api/ingestion/stats`, `GET /api/ingestion/graphs` and `GET /api/ingestion/books`.
+
+### How to tell that it works
+
+The automated tests are in `ai/tests/test_pipeline.py`. By hand: add a document and watch its steps light up one after another.

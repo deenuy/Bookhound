@@ -561,3 +561,6 @@ UPDATE model_calls m SET
                  WHEN m.run_id IS NOT NULL OR m.purpose IN ('plan', 'reflect', 'write', 'verify', 'suggest') THEN 'ask'
                  WHEN m.purpose IN ('ocr', 'identify', 'embed') THEN 'reading' WHEN m.purpose = 'embed_query' THEN 'search' ELSE 'other' END
   WHERE feature IS NULL;
+
+-- The browser that signed in, such as "Chrome on Mac", so that a reader can tell their devices apart. Empty for sessions from before this column.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device text NOT NULL DEFAULT '';

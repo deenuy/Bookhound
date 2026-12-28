@@ -19,7 +19,7 @@ const STEPS: Record<string, string> = { read_first_pages: "Read the first pages"
 const ROWS: Record<string, string> = { read_first_pages: "1. Identify", read_all_pages: "2. Read", embed_passages: "3. Make it searchable" };
 const GRAPHS: Record<string, string> = { ingestion: "The whole pipeline", identification: "Inside Identify the book" };
 const FILTERS = [["", "All", "all"], ["working", "In work", "working"], ["waiting", "Waiting", "waiting"], ["ready", "Ready", "ready"], ["incomplete", "Something missing", "incomplete"], ["failed", "Failed", "failed"]] as const;
-const READERS: Record<string, string> = { pdfium: "text of the PDF", epub: "text of the EPUB" };
+const READERS: Record<string, string> = { pdfium: "from the PDF", epub: "from the EPUB" };
 
 const KINDS = [["book", "Books"], ["paper", "Academic papers"], ["article", "Articles"], ["report", "Reports"], ["slides", "Slides"], ["email", "E-mails"], ["other", "Other"]] as const;
 const size = (n: number) => { const i = n < 1000 ? 0 : Math.min(4, Math.floor(Math.log10(n) / 3)); return `${(n / 1000 ** i).toLocaleString(undefined, { maximumFractionDigits: n / 1000 ** i < 10 && i ? 1 : 0 })} ${["bytes", "kB", "MB", "GB", "TB"][i]}`; };
