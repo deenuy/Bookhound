@@ -4,6 +4,12 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## Unreleased
+
+### New Features
+
+- The Logs page searches the service logs from the last 45 days, with words, exact codes, time ranges, counts by level, service and code, and each line in full with the lines around it. Only the owner can open it, and what each service writes is listed in docs/LOGGING-GUIDE.md. It is off until LOG_SEARCH is turned on.
+
 ## What's New in Bookhound 0.4.0 - 2026-12-28
 
 Bookhound now shows its work: how a book gets into the library, how an answer is made, and how you can tell whether either is any good.

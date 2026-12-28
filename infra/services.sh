@@ -7,7 +7,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ONLY="${1:-}"
-case " ollama ai worker stream api web mcp rotate-logs " in *" ${ONLY:-ai} "*) ;; *) echo "Unknown service: $ONLY"; exit 64 ;; esac
+case " ollama ai worker stream api web mcp ship-logs rotate-logs " in *" ${ONLY:-ai} "*) ;; *) echo "Unknown service: $ONLY"; exit 64 ;; esac
 AGENTS="$HOME/Library/LaunchAgents"; LOGS="$HOME/Library/Logs/bookhound"
 mkdir -p "$AGENTS" "$LOGS"
 UV="$(command -v uv)"; NODE="$(command -v node)"; OLLAMA="$(command -v ollama)"
@@ -79,6 +79,17 @@ case "$(setting MCP_SERVER | tr '[:upper:]' '[:lower:]')" in
   *) if [ -f "$AGENTS/com.bookhound.mcp.plist" ]; then  # turned off again, so its agent goes. It would only exit and be started again
       launchctl bootout "gui/$(id -u)/com.bookhound.mcp" 2>/dev/null || true
       rm -f "$AGENTS/com.bookhound.mcp.plist"; echo "The MCP connector is off, so its agent was removed."
+    fi ;;
+esac
+
+# The log search shipper, only when .env turns LOG_SEARCH on. It sends the service logs to OpenSearch, which may be shared
+# with other projects. It writes only Bookhound's own index names, and waits for OpenSearch by itself. See docs/LOGGING-GUIDE.md.
+case "$(setting LOG_SEARCH | tr '[:upper:]' '[:lower:]')" in
+  on|true|1|yes)
+    service ship-logs "$ROOT/ai" "$UV" run bookhound ship-logs ;;
+  *) if [ -f "$AGENTS/com.bookhound.ship-logs.plist" ]; then  # turned off again, so its agent goes
+      launchctl bootout "gui/$(id -u)/com.bookhound.ship-logs" 2>/dev/null || true
+      rm -f "$AGENTS/com.bookhound.ship-logs.plist"; echo "The log search shipper is off, so its agent was removed."
     fi ;;
 esac
 

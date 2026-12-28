@@ -22,7 +22,7 @@ Status is checked when the page loads and at most every five seconds, so a busy 
 - **API** answers because it is the process serving the page.
 - **AI service** answers `/health`. That call opens the database, and it reports the version and the Python version.
 - **Worker** has no port. It writes a heartbeat to Postgres in every loop, and the AI service reports the age of the newest one. Up means a heartbeat in the last 30 seconds.
-- **Ollama, Langfuse, OpenSearch** answer their version endpoints. OpenSearch may ask for a login, which still counts as an answer.
+- **Ollama, Langfuse, OpenSearch** answer their version endpoints. OpenSearch may ask for a login, which still counts as an answer. OpenSearch is used by Bookhound for the service logs, and is shared with other projects, so this page shows it and never restarts it. See docs/LOGGING-GUIDE.md.
 - **Click stream** is up when its port accepts a connection. It is off on purpose when `NATS_URL` is empty.
 - **MCP connector** is up when its port accepts a connection. It is off on purpose when `MCP_SERVER` is not on.
 - **Postgres** is up when a query answers. It is shown with its version and the pgvector version. It is never restarted from the page.
