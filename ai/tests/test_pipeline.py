@@ -48,6 +48,12 @@ def test_history_says_what_became_of_each_book(shelf):
     assert pipeline.books("bob", "'; DROP TABLE x", "pipe")["counts"]["all"] == 5 and pipeline.books("bob", q="pipe", offset=5)["books"] == []
 
 
+def test_the_last_processed_book_comes_first_and_waiting_ones_last(shelf):
+    for name, hours in (("ready", 3), ("gaps", 1), ("silent", 2), ("waits", 0), ("works", 9)):
+        db.rows("UPDATE documents SET updated_at=now() - %s * interval '1 hour' WHERE id=%s", (hours, shelf[name]))
+    assert [b["id"] for b in pipeline.books("bob", q="pipe")["books"]] == [shelf[n] for n in ("works", "gaps", "silent", "ready", "waits")]
+
+
 def test_the_step_shows_only_while_its_book_is_in_work(shelf):
     show = lambda id: (db.rows("INSERT INTO app_state VALUES ('step', jsonb_build_object('document', %s::int, 'name', 'embed_passages')) ON CONFLICT (key) DO UPDATE SET value=excluded.value", (id,)),  # noqa: E731
                        pipeline.books("bob", q="pipe")["step"])[1]

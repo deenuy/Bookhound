@@ -318,7 +318,7 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 | I3 | A number that needs an explanation has a small "i" with one plain sentence. Nothing else stands under it |
 | I4 | A picture of the LangGraph graph, drawn from the graph that runs, so it can not go out of date. It can be looked at and not changed |
 | I5 | The step that runs now is marked, with its book and how many vectors are done. The page renews itself every five seconds while it is on the screen |
-| I6 | A history of the books, those in work first and then the last changed: state, pages, the models that worked on it, vectors, catalogue entry, cover, and how long ago the last step was, such as 3h or 2d, with the exact time in a note |
+| I6 | A history of the books: the one in work, marked Now, then the last processed first, and those that wait at the end. For each: state, pages, the models that worked on it, vectors, catalogue entry, cover, and how long ago it was processed, such as 3h or 2d, with the exact time in a note. An arrow in the heading shows the order. Correcting a title does not move a book |
 | I7 | The history can be cut down to one state and searched by title |
 | I8 | A state is an icon with a shape and a colour of its own. Its note, which a mouse, a finger, the keyboard and a screen reader can all reach, gives the words and what is missing. A book that is ready without any text is never shown as plainly ready. A cover is Original, from the document itself, or Custom, drawn by Bookhound |
 | I9 | Each reader sees only the collections they may open |

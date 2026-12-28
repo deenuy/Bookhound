@@ -74,6 +74,7 @@
 .name { color: var(--label-primary); font: var(--type-body); }
 .more { color: var(--label-secondary); }
 .line { display: block; }
+.sorted { white-space: pre; }
 
 /* A state has a shape and a colour, so that the colour is never the only sign. The words are in its note. */
 .state { color: var(--status-ready); }

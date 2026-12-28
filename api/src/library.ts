@@ -69,7 +69,7 @@ export async function library(app: FastifyInstance) {
     const type = req.body.doc_type ?? d.doc_type;
     const title = (req.body.title ?? d.title).trim();
     if (!TYPES.includes(type) || !title) return reply.code(400).send({ error: "Choose a known type and keep a title" });
-    await rows(`UPDATE documents SET doc_type = $1, title = $2, type_source = 'user', updated_at = now() WHERE id = $3`, [type, title.slice(0, 500), d.id]);
+    await rows(`UPDATE documents SET doc_type = $1, title = $2, type_source = 'user' WHERE id = $3`, [type, title.slice(0, 500), d.id]);
     // The title and kind may be on the cover. If this fails the old cover stays, which is no reason to refuse the correction.
     await aiJson(req, `/covers/${d.id}`, 30_000, "POST"); // best effort: a failure is logged inside aiJson
     return { ok: true };

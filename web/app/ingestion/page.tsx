@@ -138,7 +138,8 @@ export default function Page() {
         {data && (data.books.length ? <div className={css.panel}><table><thead><tr><th><span className={css.first}>Book</span></th><th>State</th><th>Pages</th>
             <Head name="Model">The model behind the catalogue entry, or else the one behind the vectors. +1 means that one more took part. Point at a name or press it to see them all.</Head><th>Vectors</th>
             <Head name="Entry">The catalogue entry. It can hold {data.metadata.join(", ")}. Not every document has them all: a paper has no publisher.</Head>
-            <Head name="Cover">Original is the cover of the document itself, and Custom is one that Bookhound drew for it.</Head><th>Last step</th></tr></thead>
+            <Head name="Cover">Original is the cover of the document itself, and Custom is one that Bookhound drew for it.</Head>
+            <th aria-sort="descending">Processed<span className={css.sorted} aria-hidden="true"> ↓</span><Tip label="About Processed">When Bookhound finished with the book. The last one is at the top, under the book in work. Books that wait are at the end.</Tip></th></tr></thead>
           <tbody>{data.books.map((b) => { const has = data.metadata.length - b.missing.length; return <tr key={b.id}>
             <th><span className={css.book}><Cover b={b} /><Name b={b} /></span></th>
             <td><State b={b} step={step?.document === b.id ? STEPS[step.name] : undefined} /></td>
@@ -147,7 +148,7 @@ export default function Page() {
             <td>{!b.ai ? "Off" : b.passages ? (b.vectors === b.passages ? "All" : `${b.vectors.toLocaleString()} of ${b.passages.toLocaleString()}`) : b.stage === "ready" ? "None" : "None yet"}{b.ai && b.stage === "ready" && !b.book_vector && <Tip label={`About the vectors of ${b.title}`}>There is none for the book as a whole, so suggestions leave it out.</Tip>}</td>
             <td>{b.stage === "added" ? "None yet" : `${has} of ${data.metadata.length}`}{b.stage !== "added" && b.missing.length > 0 && <Tip label={`What the entry of ${b.title} does not have`}>No {b.missing.join(", ")}.</Tip>}</td>
             <td>{b.cover ? COVERS[b.cover] : b.stage === "added" || b.stage === "failed" ? "None yet" : "Not recorded"}</td>
-            <td><Age at={b.at} /></td></tr>; })}</tbody></table></div>
+            <td>{b.working ? "Now" : b.stage === "ready" || b.stage === "failed" ? <Age at={b.at} /> : "Not yet"}</td></tr>; })}</tbody></table></div>
           : <p className="empty">{q ? "No title matches." : filter ? "None at the moment." : "No books yet."}</p>)}
         {data && total > data.page && <p className={css.pager}><button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - data.page))}>Newer</button><span>{(offset + 1).toLocaleString()} to {Math.min(offset + data.page, total).toLocaleString()} of {total.toLocaleString()}</span><button disabled={offset + data.page >= total} onClick={() => setOffset(offset + data.page)}>Older</button></p>}
       </section>
