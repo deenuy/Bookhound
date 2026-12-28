@@ -20,7 +20,8 @@
   --focus: var(--accent);
   --row-hover: color-mix(in srgb, var(--accent-tint) 50%, var(--surface-raised));
 
-  --status-ready: #34c759; --status-progress: #0071e3; --status-warn: #ff9f0a; --status-error: #ff3b30; --status-waiting: #8e8e93;
+  /* A state is an icon, so it needs 3 to 1 on its row. The light greens and oranges are Apple's darker ones for that reason */
+  --status-ready: light-dark(#248a3d, #30d158); --status-progress: light-dark(#0071e3, #0a84ff); --status-warn: light-dark(#b25000, #ff9f0a); --status-error: light-dark(#d70015, #ff6961); --status-waiting: light-dark(#6e6e73, #98989d);
 
   --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .06);
   --shadow-lift: 0 2px 4px rgba(0, 0, 0, .06), 0 8px 24px rgba(0, 0, 0, .1);
@@ -41,14 +42,14 @@
   --type-node: 400 12px/16px var(--font-code);
   --type-field: 400 15px/20px var(--font-ui);
 
-  --hair: 1px; --ring: 2px; --dot: 8px; --lift: -1px;
+  --hair: 1px; --ring: 2px; --lift: -1px; --hit: 24px;
   --row: 28px; --control: 32px; --icon: 17px; --glyph: 13px;
-  --page-width: 1240px; --card-width: 180px; --chart: 140px; --cover-width: 34px; --cover-height: 46px; --book-width: 300px; --note-width: 220px; --panel: 80vh;
+  --page-width: 1240px; --card-width: 180px; --cover-width: 34px; --cover-height: 46px; --book-width: 300px; --tip-width: 264px; --panel: 80vh;
   --blur: blur(20px);
-  --move: 160ms ease-out;
+  --move: 160ms ease-out; --turn: 1.6s linear infinite;
 }
 /* A finger needs more room than a pointer, and iOS enlarges the page for a field with smaller letters. */
-@media (pointer: coarse) { :root { --row: 44px; --control: 44px; --radius-pill: 22px; --type-field: 400 16px/20px var(--font-ui); } }
+@media (pointer: coarse) { :root { --hit: 32px; --row: 44px; --control: 44px; --radius-pill: 22px; --type-field: 400 16px/20px var(--font-ui); } }
 
 /* The same names with the values of the brand. For comparison only: nothing in the app sets this. */
 :root[data-look="brand"] {
@@ -56,6 +57,6 @@
   --separator: light-dark(#e3e3e3, #333537); --surface-hover: light-dark(#f3f6fc, #333537);
   --label-primary: light-dark(#000000, #e8eaed); --label-secondary: light-dark(#444746, #c4c7c5); --label-tertiary: light-dark(#5f6368, #a8abb0); --label-inverse: light-dark(#ffffff, #131314);
   --accent: light-dark(#0b57d0, #a8c7fa); --accent-tint: light-dark(#d3e3fd, #1f3760); --accent-text: light-dark(#0b57d0, #a8c7fa); --focus: light-dark(#000000, #ffffff);
-  --status-ready: light-dark(#006c35, #8fdba6); --status-progress: light-dark(#0b57d0, #a8c7fa); --status-warn: #e37400; --status-error: light-dark(#b3261e, #f2b8b5); --status-waiting: light-dark(#80868b, #8e918f);
+  --status-ready: light-dark(#006c35, #8fdba6); --status-progress: light-dark(#0b57d0, #a8c7fa); --status-warn: light-dark(#b06000, #fdd663); --status-error: light-dark(#b3261e, #f2b8b5); --status-waiting: light-dark(#5f6368, #a8abb0);
   --font-ui: "Google Sans Flex Variable", "Google Sans Flex", "Google Sans Text", "Google Sans", sans-serif;
 }

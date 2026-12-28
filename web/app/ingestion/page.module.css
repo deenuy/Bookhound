@@ -14,7 +14,7 @@
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-width), 1fr)); gap: var(--space-4); }
 .stats dl { display: contents; }
 .card { position: relative; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow); transition: translate var(--move), box-shadow var(--move); }
-.card dt { overflow: hidden; color: var(--label-secondary); font: var(--type-label); text-overflow: ellipsis; white-space: nowrap; }
+.card dt { display: flex; align-items: center; color: var(--label-secondary); font: var(--type-label); }
 .card dt a { color: inherit; }
 .card dt a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); } /* the link of a card is the whole card */
 .card dt a:focus-visible { outline: none; }
@@ -33,6 +33,10 @@
 .page .pills button, .page .pager button { height: var(--control); padding: 0 var(--space-3); border: var(--hair) solid var(--separator); border-radius: var(--radius-pill); background: transparent; color: var(--label-secondary); font: var(--type-label); transition: background-color var(--move), color var(--move); }
 .page .pills button:hover:not(:disabled), .page .pager button:hover:not(:disabled) { background: var(--surface-hover); }
 .page .pills button[aria-pressed="true"], .page .pills button[aria-pressed="true"]:hover:not(:disabled) { border-color: transparent; background: var(--label-primary); color: var(--label-inverse); }
+.page .pills button { display: inline-flex; align-items: center; gap: var(--space-1); }
+.pills .state { display: inline-flex; }
+.pills button[aria-pressed="true"] .state { color: inherit; }
+.pills .count { white-space: pre; }
 .pills button[aria-pressed="true"] .count { opacity: .7; } /* on the others, 70% would be too pale to read */
 .page .controls input { height: var(--control); padding: 0 var(--space-3); border: var(--hair) solid var(--separator); border-radius: var(--radius-sm); background: var(--surface-raised); color: inherit; font: var(--type-field); }
 .page .controls input::placeholder { color: var(--label-tertiary); }
@@ -48,7 +52,7 @@
 .box li { padding: var(--space-1) 0; }
 
 /* The history */
-.panel { overflow: auto; max-height: var(--panel); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow); }
+.panel { overflow: auto; scroll-padding: var(--space-7) var(--space-4) var(--space-3); /* what the Tab key reaches is not left behind the fixed heading */ max-height: var(--panel); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow); }
 .page table { width: 100%; margin: 0; border-collapse: separate; border-spacing: 0; font: var(--type-body); }
 .page :is(th, td) { padding: var(--space-2) var(--space-3); border-bottom: var(--hair) solid var(--separator); font: inherit; white-space: nowrap; }
 .page :is(th, td):first-child { padding-left: var(--space-4); }
@@ -56,25 +60,27 @@
 .page thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-raised); color: var(--label-secondary); font: var(--type-head); text-transform: uppercase; }
 .page tbody :is(th, td) { transition: background-color var(--move); }
 .page tbody tr:hover > * { background: var(--row-hover); }
-.page tr > :is(:nth-child(3), :nth-child(4)) { text-align: right; }
+.page tr > :nth-child(2) { text-align: center; }
+.page tr > :nth-child(3) { text-align: right; }
 .book { display: flex; gap: var(--space-3); width: var(--book-width); white-space: normal; }
 .page .book a { color: var(--label-primary); font: var(--type-strong); overflow-wrap: anywhere; }
 .cover { flex: none; width: var(--cover-width); height: var(--cover-height); border-radius: var(--radius-xs); background: var(--bg-page); object-fit: cover; object-position: top; box-shadow: 0 0 0 var(--hair) var(--separator); }
-.page td:nth-child(2) small { max-width: var(--note-width); white-space: normal; }
-.page .entry { max-width: var(--note-width); overflow: hidden; color: var(--label-tertiary); font: var(--type-caption); text-overflow: ellipsis; }
-.page .entry small { display: inline; margin-left: var(--space-2); color: inherit; }
-.state { --dot-colour: var(--status-ready); }
-.state::before { content: ""; display: inline-block; width: var(--dot); height: var(--dot); margin-right: var(--space-2); border-radius: 50%; background: var(--dot-colour); }
-.waiting { --dot-colour: var(--status-waiting); }
-.busy { --dot-colour: var(--status-progress); }
-.gaps { --dot-colour: var(--status-warn); }
-.failed { --dot-colour: var(--status-error); }
+/* A state has a shape and a colour, so that the colour is never the only sign. The words are in its note. */
+.state { color: var(--status-ready); }
+.state :global(.icon) { width: var(--icon); height: var(--icon); }
+.waiting { color: var(--status-waiting); }
+.busy { color: var(--status-progress); }
+.gaps { color: var(--status-warn); }
+.failed { color: var(--status-error); }
+@media (prefers-reduced-motion: no-preference) { tbody .busy :global(.icon) { animation: turn var(--turn); } }
+@keyframes turn { to { rotate: 1turn; } }
 .pager { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-4) 0 0; color: var(--label-secondary); font: var(--type-caption); }
 
 @media (max-width: 1199.98px) { .stats { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 767.98px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .book { width: var(--card-width); }
+  .panel { scroll-padding-left: calc(var(--card-width) + var(--space-7)); } /* nor behind the fixed first column */
   .page tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-raised); }
   .page thead tr > :first-child { z-index: 3; }
 }

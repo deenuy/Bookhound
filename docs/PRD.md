@@ -313,12 +313,12 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 |---|---|
 | I1 | Big numbers at the top: documents, books, academic papers, articles, reports, passages and vectors |
 | I2 | The owner also sees the storage: vectors, database, original files and the total. Another reader does not, because sizes on the disk are of the whole library |
-| I3 | How many documents became ready in the last 7, 14 and 30 days, and a bar for each of the last 30 days. Reading a book again does not count it again |
+| I3 | A number that needs an explanation has a small "i" with one plain sentence. Nothing else stands under it |
 | I4 | A picture of the LangGraph graph, drawn from the graph that runs, so it can not go out of date. It can be looked at and not changed |
 | I5 | The step that runs now is marked, with its book and how many vectors are done. The page renews itself every five seconds while it is on the screen |
-| I6 | A history of the books, those in work first and then the last changed: state, pages, passages, vectors, catalogue entry, cover, and when |
+| I6 | A history of the books, those in work first and then the last changed: state, pages, the model that read them, vectors, catalogue entry, cover, and how long ago the last step was, such as 3h or 2d, with the exact time in a note |
 | I7 | The history can be cut down to one state and searched by title |
-| I8 | Something missing is named in words. A cover says whether it is the document's own or drawn |
+| I8 | A state is an icon with a shape and a colour of its own. Its note, which a mouse, a finger, the keyboard and a screen reader can all reach, gives the words and what is missing. A book that is ready without any text is never shown as plainly ready. A cover is Original, from the document itself, or Custom, drawn by Bookhound |
 | I9 | Each reader sees only the collections they may open |
 
 ### Data

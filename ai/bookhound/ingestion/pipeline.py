@@ -9,7 +9,7 @@ from .folders import get_state
 PAGE = 25
 WORKING = "d.lease_until > now() AND d.error IS NULL"
 STATES = {"working": WORKING, "waiting": f"d.stage IN ('added','identified','extracted') AND NOT coalesce({WORKING}, false)",
-          "ready": "d.stage = 'ready'", "incomplete": "d.stage = 'ready' AND d.faults <> '{}'", "failed": "d.stage = 'failed'"}
+          "ready": "d.stage = 'ready'", "incomplete": "d.stage = 'ready' AND (d.faults <> '{}' OR NOT EXISTS (SELECT 1 FROM chunks c WHERE c.document_id = d.id))", "failed": "d.stage = 'failed'"}
 # What a catalogue entry can hold. A paper has no publisher and an article no chapters, so a gap is a fact and not always a fault.
 METADATA = {"authors": "d.authors <> '{}'", "year": "d.year IS NOT NULL", "publisher": "coalesce(d.publisher, '') <> ''", "identifier": "d.identifiers <> '{}'",
             "summary": "coalesce(d.summary, '') <> ''", "topics": "d.topics <> '{}'", "contents": "d.outline <> '[]'"}
@@ -40,10 +40,7 @@ def stats(user: str, storage: bool) -> dict:
     p = {"u": user}
     out = {
         "types": {r["t"]: r["n"] for r in db.rows(f"SELECT d.doc_type AS t, count(*)::int AS n FROM documents d WHERE {SEEN} GROUP BY 1", p)},
-        "added": db.one(f"""SELECT {", ".join(f"(count(*) FILTER (WHERE d.ready_at > now() - interval '{n} days'))::int AS d{n}" for n in (7, 14, 30))},
-            coalesce(sum(d.page_count), 0)::int AS pages FROM documents d WHERE d.stage = 'ready' AND {SEEN}""", p),
-        "days": db.rows(f"""SELECT to_char(g.day, 'YYYY-MM-DD') AS day, count(d.id)::int AS n FROM generate_series(current_date - 29, current_date, interval '1 day') g(day)
-            LEFT JOIN documents d ON d.stage = 'ready' AND d.ready_at >= g.day AND d.ready_at < g.day + interval '1 day' AND {SEEN} GROUP BY 1 ORDER BY 1""", p),
+        **db.one(f"SELECT coalesce(sum(d.page_count), 0)::int AS pages FROM documents d WHERE d.stage = 'ready' AND {SEEN}", p),
         **db.one(f"SELECT count(*)::int AS passages, count(c.embedding)::int AS vectors FROM chunks c JOIN documents d ON d.id = c.document_id WHERE {SEEN}", p),
     }
     if storage:

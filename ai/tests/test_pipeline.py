@@ -7,13 +7,13 @@ from bookhound.ingestion import ingest, pipeline
 
 @pytest.fixture
 def shelf():
-    """Four documents in an open collection, and one in a collection of someone else."""
+    """Five documents in an open collection, and one in a collection of someone else."""
     db.rows("INSERT INTO collections (name, members) VALUES ('pipe-open', '{}'), ('pipe-hers', '{ann}')")
     add = lambda title, stage, collection="pipe-open", more="": db.one(  # noqa: E731
         f"INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title, doc_type, stage {', ' + more.split('=')[0] if more else ''}) "
         f"VALUES (%s,%s,%s,'.pdf',1000,0,%s,'book',%s {', ' + more.split('=', 1)[1] if more else ''}) RETURNING id", (f"pipe {title}", f"/none/{title}", collection, title, stage))["id"]
     ids = {"ready": add("Pipe 100% ready", "ready"), "gaps": add("Pipe with gaps", "ready", more="faults='{no passage}'"), "waits": add("Pipe that waits", "identified"),
-           "works": add("Pipe in work", "extracted", more="lease_until=now() + interval '5 minutes'"), "hers": add("Pipe of Ann", "ready", "pipe-hers")}
+           "works": add("Pipe in work", "extracted", more="lease_until=now() + interval '5 minutes'"), "hers": add("Pipe of Ann", "ready", "pipe-hers"), "silent": add("Pipe without text", "ready")}
     db.rows("INSERT INTO chunks (document_id, page_no, seq, text, tokens, embedding) VALUES (%s,1,0,'a',1,%s::halfvec), (%s,1,1,'b',1,NULL)", (ids["ready"], str([1.0] * 1024), ids["ready"]))
     yield ids
     db.rows("DELETE FROM documents WHERE collection LIKE 'pipe-%%'")
@@ -35,11 +35,12 @@ def test_history_says_what_became_of_each_book(shelf):
     assert shelf["hers"] not in by and shelf["hers"] in {b["id"] for b in pipeline.books("ann", q="pipe")["books"]}
     assert r["books"][0]["id"] == shelf["works"] and by[shelf["works"]]["working"]  # what is in work comes first
     assert (by[shelf["ready"]]["passages"], by[shelf["ready"]]["vectors"], by[shelf["ready"]]["cover"]) == (2, 1, "none")
+    assert "no passage" not in by[shelf["silent"]]["faults"] and [b["id"] for b in pipeline.books("bob", "incomplete", "pipe")["books"]] == [shelf["silent"], shelf["gaps"]]  # ready with no text is a gap, checked or not
     assert by[shelf["ready"]]["missing"] == list(pipeline.METADATA)
-    assert r["counts"] == {"all": 4, "working": 1, "waiting": 1, "ready": 2, "incomplete": 1, "failed": 0}
+    assert r["counts"] == {"all": 5, "working": 1, "waiting": 1, "ready": 3, "incomplete": 2, "failed": 0}
     assert [b["id"] for b in pipeline.books("bob", "waiting", "pipe")["books"]] == [shelf["waits"]]
     assert [b["id"] for b in pipeline.books("bob", q="100% ready")["books"]] == [shelf["ready"]] and not pipeline.books("bob", q="Pipe _ gaps")["books"]
-    assert pipeline.books("bob", "'; DROP TABLE x", "pipe")["counts"]["all"] == 4 and pipeline.books("bob", q="pipe", offset=4)["books"] == []
+    assert pipeline.books("bob", "'; DROP TABLE x", "pipe")["counts"]["all"] == 5 and pipeline.books("bob", q="pipe", offset=5)["books"] == []
 
 
 def test_the_step_shows_only_while_its_book_is_in_work(shelf):
@@ -62,12 +63,15 @@ def test_a_cover_is_told_apart(tmp_path, monkeypatch):
 
 
 def test_numbers_count_what_the_reader_may_open(shelf):
-    before, ann = pipeline.stats("bob", True), pipeline.stats("ann", False)
-    assert ann["types"]["book"] == before["types"]["book"] + 1 and ann["added"]["d7"] == before["added"]["d7"] + 1 and "storage" not in ann
-    assert before["storage"]["files"] >= 5000 and before["storage"]["database"] > before["storage"]["vectors"] > 0 and sum(d["n"] for d in before["days"]) == before["added"]["d30"]
-    # Read again later, a book keeps the day on which it could first be asked
-    db.rows("UPDATE documents SET ready_at = now() - interval '10 days' WHERE id=%s", (shelf["ready"],))
+    db.rows("UPDATE documents SET page_count=7 WHERE id=%s", (shelf["hers"],))
+    bob, ann = pipeline.stats("bob", True), pipeline.stats("ann", False)
+    assert ann["types"]["book"] == bob["types"]["book"] + 1 and ann["pages"] == bob["pages"] + 7 and "storage" not in ann
+    assert bob["storage"]["files"] >= 6000 and bob["storage"]["database"] > bob["storage"]["vectors"] > 0
+
+
+def test_a_book_keeps_the_day_on_which_it_could_first_be_asked(shelf):
+    day = lambda: db.one("SELECT ready_at FROM documents WHERE id=%s", (shelf["ready"],))["ready_at"]  # noqa: E731
+    first = day()
     db.rows("UPDATE documents SET stage='added' WHERE id=%s", (shelf["ready"],))
-    db.rows("UPDATE documents SET stage='ready', updated_at=now() WHERE id=%s", (shelf["ready"],))
-    after = pipeline.stats("bob", False)["added"]
-    assert (after["d7"], after["d14"]) == (before["added"]["d7"] - 1, before["added"]["d14"])
+    db.rows("UPDATE documents SET stage='ready', updated_at=now() + interval '1 day' WHERE id=%s", (shelf["ready"],))
+    assert first and day() == first
