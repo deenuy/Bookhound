@@ -12,7 +12,7 @@ artifactName: Bookhound-mac-${arch}-${env.BUILD}.${ext}
 mac:
   category: public.app-category.productivity
   target: [{ target: zip, arch: arm64 }]
-  icon: build/icon.png
+  icon: build/icon.icns
   minimumSystemVersion: "14.0"
   identity: "-"
   hardenedRuntime: false

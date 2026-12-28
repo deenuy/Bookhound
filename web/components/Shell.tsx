@@ -8,7 +8,7 @@ import { capture } from "@/clicks";
 import { Banner, Bell, UnreadStatus } from "./Bell";
 import { Connection } from "./Connection";
 import { DropAnywhere, Working } from "./Drop";
-import { Icon, Logo, type IconName } from "./Icon";
+import { Icon, Logo, Wordmark, type IconName } from "./Icon";
 import { NotebookDialog } from "./Notebooks";
 import { Problem, useApi } from "./ui";
 
@@ -74,11 +74,11 @@ function Sidebar() {
   const here = path + (params.size ? `?${params}` : "");
   return (
     <>
-      <header className="topbar"><button className="plain" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button><Link href="/" className="brand"><Logo size={26} /><span>Bookhound</span></Link><Bell /></header>
+      <header className="topbar"><button className="plain" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button><Link href="/" className="brand"><Logo size={28} /><Wordmark height={16} /></Link><Bell /></header>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
       <aside className={drawer ? "sidebar drawn" : "sidebar"} aria-label="Main menu" data-surface="menu">
         <div className="head">
-          <Link href="/" className="brand" title="Bookhound"><Logo size={30} /><span className="label">Bookhound</span></Link>
+          <Link href="/" className="brand" title="Bookhound"><Logo size={32} /><span className="label"><Wordmark /></span></Link>
           <button className="plain toggle" onClick={toggle} aria-label="Open or close the sidebar" title="Open or close the sidebar"><Icon name="panel" /></button>
           <button className="plain shut" onClick={() => setDrawer(false)} aria-label="Close menu"><Icon name="close" /></button>
         </div>
@@ -186,8 +186,9 @@ function SignIn() {
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   return (
     <main className="signin">
-      <Logo size={56} />
+      <Logo size={72} />
       <h1>Sign in to Bookhound</h1>
+      <p className="quiet">Finds the right data in your own books and documents.</p>
       <div className="who"><Avatar size={40} /><span>{me.name}</span></div>
       <form onSubmit={(e) => { e.preventDefault(); const form = e.currentTarget; setError(""); setBusy(true); api("/signin", { body: { password: new FormData(form).get("password") } }).then(reload, (x) => { setError(x.message); form.reset(); form.querySelector("input")?.focus(); }).finally(() => setBusy(false)); }}>
         <label>Password<input name="password" type="password" autoComplete="current-password" required autoFocus /></label>
