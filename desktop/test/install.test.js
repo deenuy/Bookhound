@@ -109,4 +109,11 @@ test("only a push that changes desktop/ rebuilds the app, and a failed build sto
   writeFileSync(join(work, "desktop/b"), "not in a commit");
   assert.equal(git("push", "-q", "origin", "two").status, 0); assert.equal(made(), 2, "what is on the disk is not what is pushed");
   assert.equal(git("push", "-q", "origin", "--delete", "two").status, 0); assert.equal(made(), 2);
+
+  // A private file stops the push, also when a later commit has removed it, because the history keeps it.
+  git("switch", "-qf", "main"); git("switch", "-qc", "three"); change("notes/My Book.pdf"); git("rm", "-q", "notes/My Book.pdf"); git("commit", "-qm", "gone");
+  const kept = git("push", "-q", "origin", "three");
+  assert.notEqual(kept.status, 0); assert.match(kept.stdout + kept.stderr, /My Book\.pdf/); assert.equal(git("ls-remote", "origin", "three").stdout, "");
+  git("switch", "-qf", "main"); git("switch", "-qc", "four"); change(".env.example"); change("web/logs/page.tsx");
+  assert.equal(git("push", "-q", "origin", "four").status, 0, "a page about logs is not a log");
 });

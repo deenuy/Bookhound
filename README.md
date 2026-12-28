@@ -17,7 +17,7 @@ It is also built for learning. Search, an LLM agent, recommendations and evals w
 
 **Status:** version 0.5.1, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
 
-[What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
+[What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Prerequisites](#prerequisites) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
 
 ## What it does
 
@@ -95,20 +95,56 @@ bookhound/
 
 The repository holds code and made-up sample questions only. Your files, the database, `.env` and the logs stay on your computer, and `.gitignore` keeps them out of git.
 
+## Prerequisites
+
+The starter script checks all of this and offers to install what is missing. You do not have to install anything by hand.
+
+| What | Version | What it is for | Needed for the demo |
+| --- | --- | --- | --- |
+| macOS, Ubuntu or Debian, or Windows with WSL 2 | Windows 10 version 2004 or later | On Windows, Bookhound runs in the Linux that Windows offers, and you use it in your normal browser | Yes |
+| [Git](https://git-scm.com) and make | Any recent one | Getting the code, and short commands | Yes |
+| [Homebrew](https://brew.sh) | Any recent one | Mac only. It installs the rest. Install it yourself first | Yes |
+| [Node.js](https://nodejs.org) | 22.18 or later, 24 is used here | The web app and the API | Yes |
+| [uv](https://docs.astral.sh/uv/) | Any recent one | The AI service. It brings its own Python 3.12 or later, so you need no Python | Yes |
+| [PostgreSQL](https://www.postgresql.org) | 17 is tested | Documents, full-text index, vectors and the work queue | Yes |
+| [pgvector](https://github.com/pgvector/pgvector) | 0.7 or later | Search by meaning, inside PostgreSQL | Yes |
+| [Ollama](https://ollama.com) | A recent one | Runs the open models on your computer | No |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract) | Any | Linux only, for scanned pages. A Mac uses its own text recognition | One sample file |
+
+**Memory and disk.** The demo runs on an ordinary laptop and needs about 3 GB of disk. With real models, 16 GB of memory is comfortable. With less, a smaller chat model is chosen. The models take about 10 GB of disk.
+
+**Optional, and never installed for you:** [Langfuse](https://langfuse.com) for traces ([guide](docs/TRACING-GUIDE.md)), [OpenSearch](https://opensearch.org) for the log search ([guide](docs/LOGGING-GUIDE.md)), [NATS](https://nats.io) for a stream of clicks ([guide](docs/CLICKSTREAM-GUIDE.md)), [Tailscale](https://tailscale.com) to reach a home server, and the Xcode command line tools for the Mac app.
+
 ## Clone and start
 
-You need a Mac with [Homebrew](https://brew.sh), or Linux with the steps under "By hand" below.
+**macOS, Ubuntu or Debian**
 
 ```bash
 git clone https://github.com/deenuy/Bookhound.git
 cd Bookhound
-make setup    # once: tools, .env, database and packages. It is safe to repeat
-make demo     # a sample library with no models, on http://localhost:3000
+./setup.sh --demo     # sets up, then opens a sample library on http://localhost:3000
 ```
 
-`make setup` installs only what is missing: uv, Node, Postgres with pgvector, and Ollama. It never starts or changes a Postgres server, because other projects may share it. If it says that no Postgres answers, run `brew services start postgresql@17` and then `make setup` again.
+**Windows**, in PowerShell:
 
-The demo needs no download of models and has a database of its own, so it is the quickest look around. Ctrl-C stops it. When you want your own library and real models:
+```powershell
+git clone https://github.com/deenuy/Bookhound.git
+cd Bookhound
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Demo
+```
+
+The first time, Windows may have to turn on its Linux and restart. Run the last line again after that.
+
+| Option | What it does |
+| --- | --- |
+| `./setup.sh --check` or `setup.ps1 -Check` | Shows what is installed and what is missing, and changes nothing |
+| `--demo` or `-Demo` | A sample library, without Ollama and without models |
+| No option | Sets up for your own library, with Ollama |
+| `--models` or `-Models` | The same, and downloads the models, several GB |
+
+The script asks before it installs or starts anything, removes nothing, and is safe to run again. **How well it is tested:** each change to it runs on an empty Ubuntu. On Windows only the start of the script is tested so far, so please [tell us](https://github.com/deenuy/Bookhound/issues) how it went.
+
+The demo needs no download of models and has a database of its own, so it is the quickest look around. Ctrl-C stops it, and `make demo` starts it again. When you want your own library and real models:
 
 ```bash
 make models   # downloads the models, several GB. The Add page can do it too
@@ -124,9 +160,9 @@ make start    # your own library, on http://localhost:3000
 
 Bookhound shares the Postgres server that is already on the computer and only touches databases whose name starts with `bookhound`. Settings are in `.env`, which `make setup` creates from [.env.example](.env.example). The [settings guide](docs/SETTINGS-GUIDE.md) explains each one, with three complete samples. Your `.env` stays on your computer.
 
-### By hand, or on Linux
+### By hand
 
-The same sample library without `make`. You need Postgres with pgvector, Node 22.18 or later, and uv.
+The same sample library without `make` and without the script, on any system with the prerequisites.
 
 ```bash
 cp .env.example .env

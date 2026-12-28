@@ -6,6 +6,12 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 ## Unreleased
 
+### New Features
+
+- Added a starter setup for macOS, Linux and Windows that shows what is missing, asks before it installs, and opens a sample library, making the first look possible without any preparation.
+- Added a list of everything Bookhound needs, with versions, memory and disk, so you know before you begin whether your computer is enough.
+- Added a guard that stops books, logs, databases and secrets from entering the repository, preventing a private library from being published by accident.
+
 ### UX Improvements
 
 - Added the version that is running beside the name. It follows a new release within a minute, also on a page that was open all along, and one press loads the new pages.

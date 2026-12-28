@@ -4,6 +4,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 DEV := bash infra/dev.sh
 CLI := uv run --project ai bookhound
+export PATH := $(PATH):$(HOME)/.local/bin
 
 # The ports are 3000, 4000 and 8000. Change them in .env, or for one run: make start WEB_PORT=3100 API_PORT=4100 AI_PORT=8100
 
@@ -47,7 +48,7 @@ setup: ## First time on this computer: tools, .env, database and packages. Safe 
 	@$(MAKE) db install
 	@printf '\nReady. Try the sample library with make demo.\nFor your own library: make models once, then make start.\n'
 
-tools: ## Install missing tools with Homebrew. What is there already is kept
+tools: ## Install missing tools with Homebrew, or apt on Ubuntu. What is there already is kept
 	@$(DEV) tools
 
 doctor: ## Check that the tools are there
