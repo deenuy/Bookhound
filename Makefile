@@ -7,7 +7,7 @@ CLI := uv run --project ai bookhound
 
 # The ports are 3000, 4000 and 8000. Change them in .env, or for one run: make start WEB_PORT=3100 API_PORT=4100 AI_PORT=8100
 
-.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test standards version check app pack dmg runtime server server-start server-stop server-restart server-status server-test logs clean
+.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test standards version check app pack dmg runtime server server-start server-stop server-restart server-status server-test logs progress clean
 
 # The Mac mini services are launchd agents, and the server-* commands control them with infra/ctl.sh.
 # From another computer, REMOTE=user@host runs the same command over ssh, in REMOTE_DIR on that computer.
@@ -136,6 +136,9 @@ server-restart: ## Restart them one at a time. SERVICE=ai for one
 
 server-status: ## Health of each part, with exit codes 0 fine, 1 degraded, 2 down, 3 stopped. JSON=1 for machines
 	@$(SRV) status $(SERVICE) $(JSON_FLAG)
+
+progress: ## How far the library has got, what failed and how long the rest takes. ASK="when will it finish?" asks your local model
+	@$(CLI) progress $(if $(ASK),--ask "$$ASK",)
 
 logs: ## Follow one request, document or question through the logs: make logs ARGS="--request abc123"
 	@$(CLI) logs $(ARGS)

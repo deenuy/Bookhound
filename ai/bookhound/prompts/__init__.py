@@ -18,6 +18,7 @@ CURRENT = {
     "write": "v1",         # the answer, with citations
     "verify": "v1",        # does each passage support its claim
     "identify": "v1",      # what a file is, from its first pages
+    "progress": "v1",      # what the ingestion report means, for the owner
     "draft_golden": "v1",  # questions for a person to review
 }
 

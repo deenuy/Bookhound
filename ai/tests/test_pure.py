@@ -1,7 +1,8 @@
 from bookhound.agent import split_claims
 from bookhound.ingestion.extract import Front, _strip_running_lines, clean
 from bookhound.ingestion.identify import by_rules
-from bookhound.ingestion.ingest import chunk_page, section_at
+from bookhound.ingestion import epub
+from bookhound.ingestion.passages import headings, section_at, split_page
 from bookhound.retrieval.search import fuse
 
 
@@ -13,14 +14,14 @@ def test_fusion_rewards_agreement():
 
 def test_chunks_respect_size_and_skip_contents_pages():
     text = " ".join(f"Sentence number {i} has exactly seven words." for i in range(200))
-    chunks = chunk_page(text)
+    chunks = split_page(text)
     assert all(len(c.split()) <= 300 for c in chunks) and len(chunks) > 3
     assert chunks[0].split()[-7:] == chunks[1].split()[33:40]
-    assert chunk_page("\n".join(f"Chapter {i} . . . . . . . . . {i}" for i in range(9))) == []
+    assert split_page("\n".join(f"Chapter {i} . . . . . . . . . {i}" for i in range(9))) == []
 
 
 def test_unpunctuated_text_is_still_split():
-    assert max(len(c.split()) for c in chunk_page("word " * 2000)) <= 300
+    assert max(len(c.split()) for c in split_page("word " * 2000)) <= 300
 
 
 def test_section_trail():
@@ -241,3 +242,45 @@ def test_every_setting_is_in_the_example_file_and_the_guide_without_a_secret():
     assert not {n for n in names if not re.search(rf"^{n}=", example, re.M)}
     assert not {n for n in names if f"`{n}`" not in guide}
     assert not re.search(r"^(LANGFUSE_(PUBLIC|SECRET)_KEY|FIRECRAWL_API_KEY|NATS_TOKEN|MCP_CLIENTS)=.", example, re.M)
+
+
+def test_code_keeps_its_lines():
+    code = "def rank(hits):\n    best = sorted(hits, key=score)\n    for h in best:\n        print(h)\n    return best"
+    [passage] = split_page(f"This function puts the best result first and prints it for the reader.\n{code}\nThe list is then shown.")
+    assert code in passage and passage.startswith("This function puts") and passage.endswith("The list is then shown.")
+
+
+def test_prose_is_joined_into_one_line():
+    [passage] = split_page("A sentence that was broken\nby the edge of the page. Another one\nfollows it here, also broken.")
+    assert "\n" not in passage
+
+
+def test_a_long_table_repeats_its_header():
+    rows = "\n".join(f"| setting {i} | what the setting number {i} does for the reader |" for i in range(80))
+    passages = split_page(f"| Name | Meaning |\n| --- | --- |\n{rows}")
+    assert len(passages) > 2 and all(p.startswith("| Name | Meaning |\n| --- | --- |\n| setting") for p in passages)
+    assert all(sum(f"| setting {i} |" in p for p in passages) == 1 for i in range(80))
+
+
+def test_no_word_is_lost_and_no_passage_is_too_long():
+    page = "\n".join(["Some text comes first, and it says what the listing does."] + [f"value_{i} = compute({i})" for i in range(300)] + ["word " * 700])
+    passages = split_page(page)
+    assert max(len(p.split()) for p in passages) <= 305
+    assert not {w for w in page.split()} - {w for p in passages for w in p.split()}
+
+
+def test_headings_give_a_chapter_list_to_a_file_without_one():
+    pages = ["Chapter 1 Basics\nText.", "1.1 First steps\nText. 1.2 is not a heading here.", "2.4 percent of people agree.\nIt is 3.", "Chapter 2 Search\nMore.", "2.1 Word search\nMore."]
+    assert section_at(headings(pages), 5) == "Chapter 2 Search > 2.1 Word search"
+    assert headings(["No heading at all.", "Only text."]) == []
+
+
+def test_an_epub_whose_package_tags_have_a_prefix_is_read(tmp_path):
+    import zipfile
+    with zipfile.ZipFile(tmp_path / "prefixed.epub", "w") as z:
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
+        z.writestr("book.opf", '<opf:package xmlns:opf="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><opf:metadata><dc:title>A Prefixed Book</dc:title></opf:metadata>'
+                   '<opf:manifest><opf:item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></opf:manifest><opf:spine><opf:itemref idref="a"/></opf:spine></opf:package>')
+        z.writestr("a.xhtml", "<html><body><h1>Chapter 1</h1><p>The text of the first chapter can be read.</p></body></html>")
+    book = epub.load(tmp_path / "prefixed.epub")
+    assert book.title == "A Prefixed Book" and "first chapter can be read" in book.pages[0][1] and book.outline[0]["title"] == "Chapter 1"

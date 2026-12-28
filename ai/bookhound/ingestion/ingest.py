@@ -10,7 +10,7 @@ One LangGraph graph does the work of every stage. The queue decides which docume
 
     identify   read_first_pages -> identify_document -> embed_summary -> save_catalogue -> set_aside_copy
     extract    read_all_pages -> split_passages
-    embed      embed_passages, again and again until none is left
+    embed      embed_passages, again and again until none is left -> check_book
 """
 import hashlib
 import os
@@ -27,16 +27,17 @@ from psycopg.types.json import Jsonb
 from .. import db, errors, lifecycle, log, tracing
 from ..config import settings
 from ..llm import models
-from . import covers, duplicates, epub
+from . import covers, duplicates, epub, passages
+from .check import check
 from .extract import SUPPORTED, Front, read_front, read_pages
 from .identify import identify
 
 _log = log.get()
 MAX_ATTEMPTS = 3
-CHUNK_WORDS, OVERLAP_WORDS = 260, 40   # about 350 and 55 tokens
 EMBED_BATCH = 32
 QUIET = "3 minutes"  # how long phase 2 stays out of the way after a question
-NEXT = {"identify": ("added", "identified"), "extract": ("identified", "extracted"), "embed": ("extracted", "ready")}
+# In the order the worker looks for work: the whole catalogue, then one book at a time from start to finish, so each can be asked about at once
+NEXT = {"identify": ("added", "identified"), "embed": ("extracted", "ready"), "extract": ("identified", "extracted")}
 
 
 # Folders that look like files on a Mac, and folders that never hold a library
@@ -116,7 +117,8 @@ def claim(stage: str) -> dict | None:
     return db.one("""
         UPDATE documents SET lease_until = now() + interval '30 minutes', attempts = attempts + 1 WHERE id = (
           SELECT id FROM documents WHERE stage = %s AND (lease_until IS NULL OR lease_until < now())
-          ORDER BY priority DESC, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+          -- A scan waits for the rest: a vision model takes many seconds a page. Its first pages are not stored until it is read.
+          ORDER BY priority DESC, stage = 'identified' AND (SELECT count(*) FROM pages p WHERE p.document_id = documents.id) < least(page_count, 10) / 2.0, id LIMIT 1 FOR UPDATE SKIP LOCKED)
         RETURNING *, (SELECT ai_enabled FROM collections WHERE name = collection) AS ai_enabled""", (NEXT[stage][0],))
 
 
@@ -186,7 +188,7 @@ def _failed(doc: dict, stage: str, e: Exception) -> None:
 
 
 def process_documents(limit: int | None = None, background: bool = False) -> int:
-    """Works in stage order: everything is identified before anything is embedded. In the background, all of it gives way to questions,
+    """Works in the order of NEXT: everything is identified before any book is read in full. In the background, all of it gives way to questions,
     because cataloguing can use the same model as the answer."""
     done = 0
     while limit is None or done < limit:
@@ -252,6 +254,7 @@ class Work(TypedDict, total=False):
     pages: list[str]
     extractor: str
     batch: int            # passages embedded in the last round
+    faults: list[str]
 
 
 def read_first_pages(s: Work) -> dict:
@@ -298,42 +301,6 @@ def save_catalogue(s: Work) -> dict:
     return {}
 
 
-def chunk_page(text: str) -> list[str]:
-    """Packs whole sentences up to the target size, with a small overlap between neighbours."""
-    if re.search(r"(\.\s?){6,}\d+", text) and len(re.findall(r"(\.\s?){6,}\d+", text)) > 4:
-        return []  # a contents page matches every query and answers none
-    parts = [s for s in re.split(r"(?<=[.!?:])\s+|\n\s*\n", text) if s.strip()]
-    chunks, cur = [], []
-    for s in parts:
-        words = s.split()
-        while len(words) > CHUNK_WORDS:  # code listings and tables have no sentences
-            chunks.append(" ".join(cur + words[:CHUNK_WORDS - len(cur)]))
-            words, cur = words[CHUNK_WORDS - len(cur):], []
-        if len(cur) + len(words) > CHUNK_WORDS:
-            chunks.append(" ".join(cur))
-            cur = cur[-OVERLAP_WORDS:]
-        cur += words
-    if cur and (len(cur) > 15 or not chunks):
-        chunks.append(" ".join(cur))
-    return [c for c in chunks if len(c) > 40]
-
-
-def section_at(outline: list[dict], page: int) -> str:
-    """The chapter and section that contain a page, for example `2 Ranking > 2.3 Fusion`."""
-    trail: dict[int, str] = {}
-    for o in outline:
-        if o["page"] > page:
-            break
-        trail = {lv: t for lv, t in trail.items() if lv < o["level"]} | {o["level"]: o["title"]}
-    return " > ".join(trail.values())
-
-
-def _without_heading(text: str, section: str) -> str:
-    """The heading is stored as the section, so it is not repeated at the start of the passage."""
-    title = section.split(" > ")[-1]
-    return text[len(title):].lstrip() if title and text.lower().startswith(title.lower()) and len(text) > len(title) + 40 else text
-
-
 def set_aside_copy(s: Work) -> dict:
     """Moves this file away when the library already has the same edition. Does nothing unless DUPLICATES_DIR is set."""
     return {"copy": duplicates.check(s["doc"]["id"], s["front"].texts)}
@@ -352,7 +319,8 @@ def read_all_pages(s: Work) -> dict:
 
 def split_passages(s: Work) -> dict:
     doc, pages = s["doc"], s["pages"]
-    chunks = [(n, title, _without_heading(c, title)) for n, t in enumerate(pages, 1) for title in [section_at(doc["outline"], n)] for c in chunk_page(t)]
+    outline = doc["outline"] or passages.headings(pages)
+    chunks = [(n, title, passages.without_heading(c, title)) for n, t in enumerate(pages, 1) for title in [passages.section_at(outline, n)] for c in passages.split_page(t)]
     with db.pool().connection() as c, c.cursor() as cur:  # one transaction, so a retry starts clean
         cur.execute("DELETE FROM pages WHERE document_id=%s", (doc["id"],))
         cur.execute("DELETE FROM chunks WHERE document_id=%s", (doc["id"],))
@@ -379,15 +347,25 @@ def embed_passages(s: Work) -> dict:
     return {"batch": len(todo)}
 
 
+def check_book(s: Work) -> dict:
+    """Did the whole book arrive? The shares are scores on this trace, so the books to look at can be found in Langfuse."""
+    found = check(s["doc"]["id"], s["ai"])
+    for name, share in found["shares"].items():
+        tracing.score(f"book: {name}", share)
+    tracing.score("book: complete", not found["faults"])
+    (_log.warning if found["faults"] else _log.info)("document.checked", n=found["passages"], outcome=", ".join(found["faults"]) or "complete")
+    return {"faults": found["faults"]}
+
+
 def first_step(s: Work) -> str:
-    return {"identify": "read_first_pages", "extract": "read_all_pages", "embed": "embed_passages" if s["ai"] else END}[s["stage"]]
+    return {"identify": "read_first_pages", "extract": "read_all_pages", "embed": "embed_passages" if s["ai"] else "check_book"}[s["stage"]]
 
 
 def build():
     g = StateGraph(Work)
-    for node in (read_first_pages, identify_document, embed_summary, save_catalogue, set_aside_copy, read_all_pages, split_passages, embed_passages):
+    for node in (read_first_pages, identify_document, embed_summary, save_catalogue, set_aside_copy, read_all_pages, split_passages, embed_passages, check_book):
         g.add_node(node.__name__, tracing.step(node))
-    g.add_conditional_edges(START, first_step, ["read_first_pages", "read_all_pages", "embed_passages", END])
+    g.add_conditional_edges(START, first_step, ["read_first_pages", "read_all_pages", "embed_passages", "check_book"])
     g.add_edge("read_first_pages", "identify_document")
     g.add_conditional_edges("identify_document", lambda s: "embed_summary" if s["ai"] else "save_catalogue", ["embed_summary", "save_catalogue"])
     g.add_edge("embed_summary", "save_catalogue")
@@ -395,7 +373,8 @@ def build():
     g.add_edge("set_aside_copy", END)
     g.add_edge("read_all_pages", "split_passages")
     g.add_edge("split_passages", END)
-    g.add_conditional_edges("embed_passages", lambda s: "embed_passages" if s["batch"] == EMBED_BATCH else END, ["embed_passages", END])
+    g.add_conditional_edges("embed_passages", lambda s: "embed_passages" if s["batch"] == EMBED_BATCH else "check_book", ["embed_passages", "check_book"])
+    g.add_edge("check_book", END)
     return g.compile()
 
 

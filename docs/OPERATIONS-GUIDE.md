@@ -100,7 +100,7 @@ Each line has a state word and an icon: `ok` (✓), `warn` (!), `down` (✗), `o
 - **disk.** Free space on the disk that holds the checkout and the library. Warns below 10 GiB.
 - **memory.** Swap in use. Warns at 80% or more, or when less than 10% of memory is free. Swap that stays high means the Mac is short of memory, and the services get slow.
 - **serve.** Tailscale Serve must publish the web app on 443. Other entries belong to other projects, and are only counted. Warns when the web app is not on 443, or when the status cannot be read.
-- **queue.** Documents waiting, ready and failed. Warns when work waits and no document has changed for 30 minutes, or when the models are not ready.
+- **queue.** Documents waiting, ready and failed. Warns when work waits and there was no sign of work for 30 minutes, or when the models are not ready.
 - **settings.** `.env` is present. The services read their settings from it, and nothing prints its values.
 
 **Restarts.** A service shows `started N times since it was loaded`, when launchd has started it five or more times. This is a warning for a restart loop. `make server-restart SERVICE=x` starts the count again, so the count shows the history since the last restart.
@@ -118,7 +118,7 @@ Each line has a state word and an icon: `ok` (✓), `warn` (!), `down` (✗), `o
 | `The Tailscale command was not found` | Install Tailscale, or set `BOOKHOUND_TAILSCALE` to its path |
 | `web is not on 443` | Run `bash infra/services.sh`. It adds the web app back to Serve, keeps the other entries, and restarts the Bookhound services |
 | `waiting for models` | Run `make models`, or check Ollama, then the queue starts again |
-| `nothing has changed for N min` | Look at the worker log. A very long scan can take this long, but a stuck worker shows the same line |
+| `nothing has changed for N min` | Run `make progress`, then `make server-restart SERVICE=worker` if it says stuck. A long scan does not cause this line, because every page counts as work |
 | `This user has no login session` | Log in at the Mac, or run the command from a session on it. launchd cannot be reached without one |
 
 The logs are in `~/Library/Logs/bookhound/`, one file for each service. The status shows the last lines with any credential masked, and it leaves out lines that may hold a secret. Read the full file when you need more.
