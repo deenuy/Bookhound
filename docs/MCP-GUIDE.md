@@ -1,6 +1,6 @@
 # The Bookhound MCP connector
 
-For developers who run or change Bookhound, and for anyone reviewing how it is built. Other projects that want to use the library should read `docs/MCP-CLIENT-RUNBOOK.md` instead.
+For developers who run or change Bookhound, and for anyone reviewing how it is built. To set it up from a fresh clone, follow `docs/MCP-SETUP-RUNBOOK.md`. Other projects that want to use the library should read `docs/MCP-CLIENT-RUNBOOK.md` instead.
 
 ## What it is
 

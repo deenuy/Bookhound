@@ -107,6 +107,24 @@ The worker started by `services.sh` identifies every file first, so the catalogu
 
 Moving from the offline baseline to real models needs `uv run bookhound regenerate-embeddings`. The app refuses to mix the two.
 
+## Use your library from other AI tools
+
+Bookhound has a read-only MCP connector. Claude Code, Claude Desktop, an agent framework or a script can find books by title, author or topic, search inside them, and cite the page. It is off until you turn it on, it listens on your computer only, and each project has a token of its own that you can withdraw.
+
+- **Set it up:** [docs/MCP-SETUP-RUNBOOK.md](docs/MCP-SETUP-RUNBOOK.md), step by step from a fresh clone
+- **Connect a project to it:** [docs/MCP-CLIENT-RUNBOOK.md](docs/MCP-CLIENT-RUNBOOK.md), with examples and a prompt for a coding agent
+- **Inputs and outputs:** [docs/mcp-connector.schema.json](docs/mcp-connector.schema.json)
+- **Design and security:** [docs/MCP-GUIDE.md](docs/MCP-GUIDE.md)
+
+## Guides
+
+| Guide | What it covers |
+| --- | --- |
+| [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md) | How it is built, and why |
+| [Operations](docs/OPERATIONS-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
+| [Tracing](docs/TRACING-GUIDE.md), [Evals](docs/EVALS-GUIDE.md), [Eval runbook](docs/AI-EVAL-RUNBOOK.md) | Following each AI step, and measuring the answers |
+| [Clicks and reviews](docs/CLICKSTREAM-GUIDE.md), [Notifications](docs/NOTIFICATIONS-GUIDE.md), [Online search](docs/ONLINE-SEARCH-GUIDE.md) | How these features work |
+
 ## Commands
 
 | Command | What it does |
