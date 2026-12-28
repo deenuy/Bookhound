@@ -7,7 +7,8 @@ import { Problem, useApi } from "@/components/ui";
 import { api } from "@/lib";
 import css from "./account.module.css";
 
-type Mine = { questions: number; searches: number; books: number; collections: number; since: string | null; computer: string; zone: string | null };
+type Mine = { questions: number; searches: number; books: number; collections: number; since: string | null; computer: string };
+type Profile = { login: string; name: string; location: string; zone: string | null; photo: boolean };
 type Device = { device: string; started: string; current: boolean };
 
 /** Cuts the middle square out of a picture and shrinks it, so the original never leaves the page. */
@@ -23,9 +24,9 @@ async function square(file: File, size = 256) {
 const zoneNames = () => (typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["UTC"]);
 const date = (iso: string, opts: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleDateString(undefined, opts);
 
-const Card = ({ id, icon, title, about, children }: { id: string; icon?: IconName; title: string; about?: string; children: React.ReactNode }) => (
+const Card = ({ id, icon, title, about, action, children }: { id: string; icon?: IconName; title: string; about?: string; action?: React.ReactNode; children: React.ReactNode }) => (
   <section id={id} className={css.card} aria-labelledby={`${id}-title`}>
-    <h2 id={`${id}-title`}>{icon && <Icon name={icon} />}{title}</h2>
+    <header><h2 id={`${id}-title`}>{icon && <Icon name={icon} />}{title}</h2>{action}</header>
     {about && <p className={css.about}>{about}</p>}
     {children}
   </section>
@@ -35,53 +36,80 @@ const Fact = ({ icon, name, children, action }: { icon: IconName; name: string; 
 );
 const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 
+/** What is stored, and nothing that can be changed by accident. Edit opens the form, Save keeps every change together and Cancel keeps none. */
+function ProfileCard() {
+  const { me, reload } = useMe();
+  const { data: p, error, reload: again, setData } = useApi<Profile>("/account/profile");
+  const picker = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [saved, setSaved] = useState(false);
+  const [jpeg, setJpeg] = useState<string | null | undefined>(); // undefined: the picture stays, null: it goes
+  const [zone, setZone] = useState(""), [here, setHere] = useState(""); // here: this computer's time zone, read after the page has loaded
+  useEffect(() => setHere(Intl.DateTimeFormat().resolvedOptions().timeZone), []);
+  const login = me.user === "local" ? "This computer" : me.user;
+  const open = () => { setZone(p?.zone ?? here); setJpeg(undefined); setProblem(""); setSaved(false); setEditing(true); };
+  const save = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true); setProblem("");
+    api<Profile>("/account/profile", { body: { ...Object.fromEntries(new FormData(e.currentTarget)), jpeg } })
+      .then((now) => { setData(now); setEditing(false); setSaved(true); reload(); }, (x) => setProblem(x.message)).finally(() => setBusy(false));
+  };
+  const picture = jpeg === undefined ? me.photo : jpeg !== null;
+  if (!p) return <Card id="profile" title="Profile">{error ? <><Problem text="Could not load your profile." /><button onClick={() => again()}>Try again</button></> : <p className="quiet">Loading your profile.</p>}</Card>;
+  return (
+    <Card id="profile" title="Profile" about="Your name and picture, as they appear in this library." action={!editing && <button onClick={open}><Icon name="notes" />Edit</button>}>
+      <div className={css.person}>
+        {jpeg ? <img className={css.preview} src={`data:image/jpeg;base64,${jpeg}`} alt="The new picture" /> : <Avatar size={56} blank={jpeg === null} />}
+        <p><b>{p.name}</b><small>{login}</small></p>
+        {editing && <div className={css.buttons}>
+          <button onClick={() => picker.current?.click()}>{picture ? "Change picture" : "Add a picture"}</button>
+          {picture && <button onClick={() => setJpeg(me.photo ? null : undefined)}>Remove</button>}
+        </div>}
+        <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) square(f).then((j) => { setJpeg(j); setProblem(""); }, () => setProblem("That picture could not be read.")); }} />
+      </div>
+      {!editing ? <>
+        <dl className={css.facts}>
+          <Fact icon="user" name="Full name">{p.name}</Fact>
+          <Fact icon="lock" name="Login">{login}</Fact>
+          <Fact icon="place" name="Location">{p.location || <span className="quiet">Not set</span>}</Fact>
+          <Fact icon="recent" name="Time zone">{p.zone?.replace(/_/g, " ") ?? <span className="quiet">Not set</span>}</Fact>
+        </dl>
+        {saved && <p className={css.note} role="status">Profile saved.</p>}
+      </> : <form onSubmit={save}>
+        <div className={css.fields}>
+          <label>Full name<input name="name" defaultValue={p.name} required maxLength={80} autoComplete="name" autoFocus /></label>
+          <label>Login<input value={login} readOnly aria-describedby="login-note" /></label>
+          <label>Location<input name="location" defaultValue={p.location} maxLength={80} autoComplete="address-level2" placeholder="City, country" /></label>
+          <label>Time zone
+            <select name="zone" value={zone} onChange={(e) => setZone(e.target.value)}>
+              {[...new Set([zone, ...zoneNames()])].filter(Boolean).map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+            </select>
+          </label>
+        </div>
+        <p id="login-note" className={css.note}>The login comes from Tailscale or this computer and can not be changed here. Your history belongs to it.
+          {here && here !== zone && <> <button type="button" className="link" onClick={() => setZone(here)}>Use this computer's time zone</button></>}</p>
+        <Problem text={problem} />
+        <div className={css.save}><button className="main" disabled={busy}>{busy ? "Saving" : "Save"}</button><button type="button" disabled={busy} onClick={() => { setJpeg(undefined); setProblem(""); setEditing(false); }}>Cancel</button></div>
+      </form>}
+    </Card>
+  );
+}
+
 export default function Page() {
   const { me, reload } = useMe();
   const { data: mine, error: mineError, reload: reloadMine } = useApi<Mine>("/account");
   const { data: devices, error: devicesError, reload: reloadDevices } = useApi<{ sessions: Device[] }>(me.password ? "/account/sessions" : null);
-  const picker = useRef<HTMLInputElement>(null);
   const [said, setSaid] = useState({ where: "", text: "", bad: false });
-  const [picked, setPicked] = useState<string | null>(null); // a time zone chosen in the list, until it is saved
-  const [changed, setChanged] = useState(false), [asking, setAsking] = useState(false); // asking: the password form is open
-  const [here, setHere] = useState(""); // this computer's time zone, read after the page has loaded
-  useEffect(() => setHere(Intl.DateTimeFormat().resolvedOptions().timeZone), []);
+  const [asking, setAsking] = useState(false); // asking: the password form is open
   useEffect(() => { if (location.hash) document.querySelector(location.hash)?.scrollIntoView(); }, []);
-  const zone = picked ?? mine?.zone ?? here;
-  const run = (where: string, work: Promise<unknown>, text: string) => work.then(() => { setSaid({ where, text, bad: false }); setPicked(null); setChanged(false); reload(); reloadMine(); reloadDevices(); return true; }, (e) => { setSaid({ where, text: e.message, bad: true }); return false; });
+  const run = (where: string, work: Promise<unknown>, text: string) => work.then(() => { setSaid({ where, text, bad: false }); reload(); reloadMine(); reloadDevices(); return true; }, (e) => { setSaid({ where, text: e.message, bad: true }); return false; });
   const Said = ({ at }: { at: string }) => said.where !== at ? null : said.bad ? <Problem text={said.text} /> : <p className="quiet" role="status">{said.text}</p>;
   const others = devices?.sessions.filter((s) => !s.current).length ?? 0;
-  const login = me.user === "local" ? "This computer" : me.user;
   return (
     <div className={css.page}>
       <h1>Account</h1>
       <p className="quiet">Your profile, your library and how you sign in.</p>
 
-      <Card id="profile" title="Profile" about="Your name and picture, as they appear in this library.">
-        <div className={css.person}>
-          <Avatar size={56} />
-          <p><b>{me.name}</b><small>{login}</small></p>
-          <div className={css.buttons}>
-            <button onClick={() => picker.current?.click()}>{me.photo ? "Change picture" : "Add a picture"}</button>
-            {me.photo && <button onClick={() => run("profile", api("/account/photo", { method: "DELETE" }), "Picture removed.")}>Remove</button>}
-          </div>
-          <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run("profile", square(f).then((jpeg) => api("/account/photo", { method: "PUT", body: { jpeg } }), () => { throw new Error("That picture could not be read."); }), "Picture saved."); }} />
-        </div>
-        <form onChange={() => setChanged(true)} onSubmit={(e) => { e.preventDefault(); void run("profile", api("/account", { method: "PATCH", body: Object.fromEntries(new FormData(e.currentTarget)) }), "Profile saved."); }}>
-          <div className={css.fields}>
-            <label>Full name<input name="name" key={me.name} defaultValue={me.name} required maxLength={80} autoComplete="name" /></label>
-            <label>Login<input value={login} readOnly aria-describedby="login-note" /></label>
-            <label>Location<input name="location" key={me.location} defaultValue={me.location} maxLength={80} autoComplete="address-level2" placeholder="City, country" /></label>
-            <label>Time zone
-              <select name="zone" value={zone} disabled={!mine} onChange={(e) => setPicked(e.target.value)}>
-                {[...new Set([zone, ...zoneNames()])].filter(Boolean).map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
-              </select>
-            </label>
-          </div>
-          <p id="login-note" className={css.note}>The login comes from Tailscale or this computer and can not be changed here. Your history belongs to it.
-            {mine && here && here !== zone && <> <button type="button" className="link" onClick={() => { setPicked(here); setChanged(true); }}>Use this computer's time zone</button></>}</p>
-          <div className={css.save}><button className="main" disabled={!changed}>Save changes</button><Said at="profile" /></div>
-        </form>
-      </Card>
+      <ProfileCard />
 
       <Card id="library" icon="library" title="Library">
         {mine ? <dl className={css.facts}>

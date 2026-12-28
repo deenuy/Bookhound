@@ -141,9 +141,10 @@ export function RecentItem({ r, on, detail }: { r: Recent; on?: boolean; detail?
 /** The first letters of the first and the last name. An e-mail address gives one letter. */
 const initials = (name: string) => { const w = name.trim().split(/\s+/); return (w.length > 1 ? [w[0], w[w.length - 1]] : w).map((x) => [...x][0] ?? "").join("").toUpperCase(); };
 
-export function Avatar({ size = 36 }: { size?: number }) {
+/** The picture, or the initials. `blank` shows the initials before a removed picture is saved. */
+export function Avatar({ size = 36, blank = false }: { size?: number; blank?: boolean }) {
   const { me, stamp } = useMe();
-  return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }}>{me.photo ? <img src={`/api/account/photo?${stamp}`} alt="" /> : initials(me.name)}</span>;
+  return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }}>{me.photo && !blank ? <img src={`/api/account/photo?${stamp}`} alt="" /> : initials(me.name)}</span>;
 }
 
 export function Appearance() {

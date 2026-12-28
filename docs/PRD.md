@@ -221,6 +221,7 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | P14 | The Security part shows how the reader signs in, the password, and the devices that are signed in. The reader can sign out every other device. A session token never leaves the server |
 | P15 | Each reader sees and changes only their own profile, zone and devices. Another reader's are never shown |
 | P16 | The page is made of cards with one row for each fact, and long forms stay closed until they are asked for. The menu at the lower left leads to the account, preferences, notifications and help, and signs out |
+| P17 | The profile can only be read until the reader presses **Edit**. Then **Save** keeps every change together, the picture too, and **Cancel** keeps none |
 
 ### Sign in with Google, when it is built
 
@@ -240,7 +241,7 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | `notification_prefs` | Holds the time zone, with the notification settings |
 | `identities` | Who that reader is at another sign-in service. Empty until Sign in with Google exists |
 
-The page uses `GET /api/me`, `GET /api/account`, `PATCH /api/account` (name, location and zone), `/api/account/photo`, and `GET` and `DELETE /api/account/sessions` for the devices. The notification settings take the browser's zone only as a first guess (`zone_guess`).
+The page uses `GET /api/me`, `GET /api/account`, `GET` and `POST /api/account/profile` (name, location, zone and picture), `GET /api/account/photo`, and `GET` and `DELETE /api/account/sessions` for the devices. The notification settings take the browser's zone only as a first guess (`zone_guess`).
 
 ### Privacy
 
