@@ -333,6 +333,22 @@ CREATE TABLE IF NOT EXISTS reviews (
   CHECK (NOT good OR (step IS NULL AND mode IS NULL))
 );
 
+-- Thumbs up or down on an answer, pressed while reading it. One row for each answer and reader, and a changed mind replaces it.
+-- `agent_runs.feedback` holds the same verdict as 1 or -1, written in the same statement. Taking a vote back removes the row.
+CREATE TABLE IF NOT EXISTS answer_feedback (
+  run_id      uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
+  user_id     text NOT NULL,
+  page        text NOT NULL CHECK (page IN ('ask', 'reader')), -- the Ask page, or the panel beside an open book
+  workflow    text NOT NULL,                      -- the LangGraph workflow that wrote the answer, by its trace name: ask
+  good        boolean NOT NULL,
+  reasons     text[] NOT NULL DEFAULT '{}' CHECK (reasons <@ ARRAY['out_of_date', 'inaccurate', 'wrong_sources', 'too_long', 'too_short']),
+  comment     text NOT NULL DEFAULT '' CHECK (char_length(comment) <= 1000), -- the reader's own words. They stay in this table
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, user_id),
+  CHECK (NOT good OR (reasons = '{}' AND comment = ''))
+);
+
 -- Notifications. One row for each thing the reader is told about, with ids and codes only: the text is made when it is read,
 -- so a title the reader may no longer open is never written into a message. Uploads share one row per batch.
 CREATE TABLE IF NOT EXISTS notices (

@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api, askStream, changed, readHref, shorten, type Checks, type Run, type Source, type Step } from "@/lib";
+import { Feedback } from "./Feedback";
 import { Icon, type IconName } from "./Icon";
 import { Copy, Prose } from "./Prose";
 import { Problem, Type } from "./ui";
 import look from "./Ask.module.css";
 
-type Turn = { question: string; answer: string; draft: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number };
+type Turn = { question: string; answer: string; draft: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean };
 
 /** The agent, used on the search page and beside the reader. `scope` limits it to one open document, `notebook` to a selection. `run` opens a saved conversation. */
 export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { initial?: string; run?: string; scope?: number; notebook?: number | null; page?: number; onCite?: (s: Source) => void; onSaved?: (first: string) => void }) {
@@ -33,8 +34,8 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
       await askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history }, (e) => {
         if (e.type === "step") patch((t) => ({ steps: [...t.steps, e] })); // the suggestions come as a step after "done"
         else if (e.type === "sources") patch(() => ({ sources: e.sources }));
-        else if (e.type === "reset") patch(() => ({ answer: "" }));
-        else if (e.type === "token") patch((t) => ({ answer: t.answer + e.text }));
+        else if (e.type === "reset") patch(() => ({ again: true })); // a second draft follows, and the first stays readable until it starts
+        else if (e.type === "token") patch((t) => ({ answer: t.again ? e.text : t.answer + e.text, again: false }));
         else if (e.type === "error") setError(e.text);
         else if (e.type === "done") { const r = e as Run; patch(() => ({ answer: r.answer, sources: r.sources, checks: r.checks, steps: r.steps, id: r.id, ms: r.latency_ms, draft: false })); free(); changed(); onSaved?.(thread ?? r.id); }
       }, mine.signal);
@@ -78,7 +79,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
 }
 
 function Answer({ t, onCite, compact }: { t: Turn; onCite?: (s: Source) => void; compact: boolean }) {
-  const [vote, setVote] = useState(t.vote ?? 0), [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const cite = (n: number, key: string) => {
     const s = t.sources.find((x) => x.n === n);
     if (!s) return <span key={key} className="cite bad">{n}</span>;
@@ -97,7 +98,7 @@ function Answer({ t, onCite, compact }: { t: Turn; onCite?: (s: Source) => void;
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
       {t.id && <div className={look.actions}>
         <Copy text={whole} label="Copy answer" />
-        {([[1, "Yes"], [-1, "No"]] as const).map(([v, l]) => <button key={v} aria-pressed={vote === v} onClick={() => { setVote(v); api(`/runs/${t.id}/feedback`, { body: { feedback: v } }).catch(() => setVote(0)); }}>{l}</button>)}
+        <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
         {cited.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />{cited.length} {cited.length === 1 ? "source" : "sources"}</button>}
         {fine && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
       </div>}

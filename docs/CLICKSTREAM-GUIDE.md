@@ -80,7 +80,29 @@ When recording is off, no new books are added, and the page says so. A book open
 
 **Quality**, then **Review answers**, shows one of the reader's own answers at a time, in a fixed random order, with its passages and steps. The reader says good or not good and, if not, which step went wrong first: `library`, `plan`, `act`, `reflect`, `write` or `verify`. The page then counts the kinds of mistake and where they began. Verdicts are in the table `reviews`, one for each answer. The method is in [EVALS-GUIDE.md](EVALS-GUIDE.md).
 
-Clicks and reviews answer different questions. A click says that something looked worth opening. A review says whether an answer was right.
+### How the thumbs work
+
+Under each answer are a thumb up and a thumb down. A press is saved at once, in two places with two jobs:
+
+- **As a click**, like every other button: `feedback.good`, `feedback.bad`, `feedback.reason`, `feedback.send` or `feedback.close`, on the surface `feedback`. It says that something was pressed and when.
+- **As a verdict**, in the table `answer_feedback`, through `POST /api/runs/:id/feedback`. It says which answer was good or bad.
+
+A thumb down opens a small panel with five reasons and a comment. Both are optional, and closing the panel keeps the thumb. Pressing the chosen thumb again takes it back.
+
+| Column in `answer_feedback` | Holds |
+|---|---|
+| `run_id`, `user_id` | The answer and the reader. Together they are the key, so a changed mind replaces the row |
+| `page` | `ask`, or `reader` for the panel beside an open book |
+| `workflow` | The LangGraph workflow that wrote the answer: `ask` |
+| `good` | True or false |
+| `reasons` | Any of `out_of_date`, `inaccurate`, `wrong_sources`, `too_long`, `too_short` |
+| `comment` | The reader's own words, up to 1,000 characters |
+
+`agent_runs.feedback` holds the same verdict as 1 or -1, written in the same statement. An answer with a thumb down is not used again as a source for later questions.
+
+A verdict belongs to the answer and not to the activity. So it is saved when recording is off, it stays when the activity is deleted, and it goes when the conversation is removed.
+
+A click, a thumb and a review answer different questions. A click says that something looked worth opening. A thumb is a quick opinion while reading. A review is a careful verdict that also names the step that failed.
 
 ## Part 2. For the developer
 
@@ -117,6 +139,12 @@ SELECT created_at, results, clicked_rank FROM searches ORDER BY created_at DESC 
 
 -- What went wrong first, in reviewed answers
 SELECT step, mode, count(*) FROM reviews WHERE NOT good GROUP BY 1, 2 ORDER BY 3 DESC;
+
+-- Thumbs for each page and workflow
+SELECT page, workflow, count(*) FILTER (WHERE good) AS good, count(*) FILTER (WHERE NOT good) AS bad FROM answer_feedback GROUP BY 1, 2;
+
+-- Why answers were not good
+SELECT reason, count(*) FROM answer_feedback, unnest(reasons) AS reason GROUP BY 1 ORDER BY 2 DESC;
 ```
 
 ### The routes
@@ -132,6 +160,7 @@ SELECT step, mode, count(*) FROM reviews WHERE NOT good GROUP BY 1, 2 ORDER BY 3
 | `DELETE /api/activity` | Deletes it. With `?reading=1`, reading progress too |
 | `GET /api/reviews` | The next answer to review, and the counts |
 | `PUT /api/reviews/:id` | Saves one verdict |
+| `POST /api/runs/:id/feedback` | Saves a thumb: `{ "good": false, "page": "ask", "reasons": ["too_long"], "comment": "" }`. `"good": null` takes it back |
 
 ### Add to it
 
@@ -148,7 +177,7 @@ Codes are lower case, start with a letter, and have at most 40 characters. The A
 
 ### Test it
 
-`make test` runs everything. The tests for this are `api/test/activity.test.ts` and `ai/tests/test_trending.py`. They cover a click that arrives twice, a broker that is away, a typed query that tries to get in, one reader looking for another's clicks, a document whose permission is withdrawn, recording turned off, and deletion. The test with a real broker is skipped when `nats-server` is not installed.
+`make test` runs everything. The tests for this are `api/test/activity.test.ts`, `api/test/feedback.test.ts` and `ai/tests/test_trending.py`. They cover a click that arrives twice, a broker that is away, a typed query that tries to get in, one reader looking for another's clicks, a document whose permission is withdrawn, recording turned off, and deletion. The test with a real broker is skipped when `nats-server` is not installed.
 
 ### Follow it in Langfuse
 
@@ -186,7 +215,7 @@ With `infra/services.sh`, the logs are in `~/Library/Logs/bookhound/`.
 - Turning recording off is enforced by a trigger in the database, so no program can forget it. The place in each book is still kept.
 - Deleting is permanent. A click that was still on its way when the reader deleted is refused.
 - Clicks are removed after 400 days.
-- A review note is free text and stays in Postgres. It is not sent to Langfuse.
+- A review note and the comment under a thumb are free text and stay in Postgres. They are not in the clicks, the logs or Langfuse, which get only the verdict and the codes.
 
 ## Part 3. For the interviewer
 

@@ -173,6 +173,16 @@ def review_to_trace(run: uuid.UUID, x_user: str = Header()):
     return {"ok": bool(r)}
 
 
+@app.post("/runs/{run}/feedback/trace")
+def feedback_to_trace(run: uuid.UUID, x_user: str = Header()):
+    """Puts a reader's thumb on the trace of that answer, with the codes of the reasons. The comment stays in Postgres."""
+    if r := db.one("""SELECT f.good, f.reasons FROM agent_runs a LEFT JOIN answer_feedback f ON f.run_id=a.id AND f.user_id=a.user_id
+                      WHERE a.id=%s AND a.user_id=%s""", (run, x_user)):
+        tracing.score("reader: thumb", {True: "up", False: "down", None: "taken back"}[r["good"]], str(run), once=True)
+        tracing.score("reader: reasons", ", ".join(sorted(r["reasons"] or [])) or "nothing", str(run), once=True)
+    return {"ok": bool(r)}
+
+
 @app.post("/ask")
 def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The graph runs in its own thread so tracing context stays intact across yields."""

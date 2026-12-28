@@ -1,0 +1,20 @@
+/* Two thumbs under an answer, and the small panel that asks why. */
+.feedback { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.thumb { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; color: var(--bh-ink-secondary); }
+.thumb :global(.icon) { width: 19px; height: 19px; }
+.thumb[aria-pressed="true"] { background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); }
+.said { margin-left: 6px; font-size: 13px; color: var(--bh-ink-muted); }
+.why { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 12; display: grid; gap: 12px; width: min(320px, calc(100vw - 16px)); padding: 12px 16px 16px; border: 1px solid var(--bh-border-card); border-radius: 18px; background: var(--bh-bg-card); box-shadow: 0 6px 24px #0000002e; text-align: left; outline: 0; scroll-margin: 64px 0 96px; }
+.why[data-below] { top: calc(100% + 8px); bottom: auto; }
+.why header { display: flex; align-items: center; gap: 5px; font-size: 14px; }
+.why header b { font-weight: 550; }
+.why header span { color: var(--bh-ink-muted); }
+.why header button { width: 32px; height: 32px; margin: 0 -8px 0 auto; }
+.why header :global(.icon) { width: 16px; }
+.reasons { display: flex; flex-wrap: wrap; gap: 8px; }
+.reasons button { padding: 5px 12px; font-size: 14px; }
+.reasons button[aria-pressed="true"] { border-color: var(--bh-accent-link); background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); }
+.feedback .why textarea { width: 100%; min-width: 0; padding: 8px 12px; border-radius: 12px; font-size: 14px; resize: vertical; }
+.why > button { justify-self: end; padding: 6px 18px; font-size: 14px; }
+.why :global(.problem) { margin: 0; font-size: 14px; }
+@media (hover: none) { .thumb { width: 42px; height: 42px; } .reasons button { padding-block: 9px; } }
