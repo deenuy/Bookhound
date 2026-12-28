@@ -8,7 +8,7 @@ extraResources:
 mac:
   category: public.app-category.productivity
   target: [{ target: dmg }, { target: zip }]
-  icon: build/icon.png
+  icon: build/icon.icns
   minimumSystemVersion: "14.0"
   hardenedRuntime: true
   gatekeeperAssess: false
