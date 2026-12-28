@@ -1,7 +1,6 @@
-"""What the Ingestion page shows: the graph as the code has it, the step that runs now, and what became of each book."""
+"""What the Ingestion page shows beside the picture in flow.py: the size of the library, the step that runs now, and what became of each book."""
 from .. import db
 from ..config import settings
-from . import identify, ingest
 from .folders import get_state
 
 PAGE = 25
@@ -12,16 +11,6 @@ STATES = {"working": WORKING, "waiting": f"d.stage IN ('added','identified','ext
 METADATA = {"authors": "d.authors <> '{}'", "year": "d.year IS NOT NULL", "publisher": "coalesce(d.publisher, '') <> ''", "identifier": "d.identifiers <> '{}'",
             "summary": "coalesce(d.summary, '') <> ''", "topics": "d.topics <> '{}'", "contents": "d.outline <> '[]'"}
 SEEN = "d.collection IN (SELECT name FROM collections WHERE members='{}' OR %(u)s = ANY(members))"
-
-
-def graphs() -> list[dict]:
-    """Nodes and edges read from the compiled graphs, so the picture can not differ from what runs."""
-    out = []
-    for name, module in (("ingestion", ingest), ("identification", identify)):
-        g = module.GRAPH.get_graph()
-        out.append({"name": name, "file": "ai/" + module.__name__.replace(".", "/") + ".py", "nodes": list(g.nodes),
-                    "edges": [{"from": e.source, "to": e.target, "conditional": e.conditional} for e in g.edges]})
-    return out
 
 
 def stats(user: str, storage: bool) -> dict:
@@ -42,16 +31,16 @@ def stats(user: str, storage: bool) -> dict:
 
 
 def books(user: str, state: str = "", q: str = "", offset: int = 0) -> dict:
-    """The books this reader may open, the ones in work first and then the last changed."""
+    """The books this reader may open: the one in work, then those that are done with the last processed first, and those that wait at the end."""
     p = {"u": user, "q": "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", "offset": offset, "page": PAGE}
     where = f"{SEEN} AND d.title ILIKE %(q)s" + (f" AND {STATES[state]}" if state in STATES else "")
-    found = db.rows(f"""SELECT d.id, d.title, d.doc_type, d.file_ext, d.collection, d.stage, d.failed_stage, d.error, d.page_count AS pages, d.extractor, d.catalogue_model, d.embed_model, d.cover_kind AS cover, d.faults, d.updated_at AS at, d.ready_at,
+    found = db.rows(f"""SELECT d.id, d.title, d.authors, d.year, d.stage, d.failed_stage, d.error, d.page_count AS pages, d.extractor, d.catalogue_model, d.embed_model, d.cover_kind AS cover, d.faults, d.updated_at AS at, d.ready_at,
           coalesce({WORKING}, false) AS working, k.ai_enabled AS ai, d.front_embedding IS NOT NULL AS book_vector,
           (SELECT count(*) FROM chunks c WHERE c.document_id = d.id)::int AS passages,
           (SELECT count(*) FROM chunks c WHERE c.document_id = d.id AND c.embedding IS NOT NULL)::int AS vectors,
           array_remove(ARRAY[{", ".join(f"CASE WHEN NOT ({test}) THEN '{name}' END" for name, test in METADATA.items())}], NULL) AS missing
         FROM documents d JOIN collections k ON k.name = d.collection WHERE {where}
-        ORDER BY coalesce({WORKING}, false) DESC, d.updated_at DESC, d.id DESC LIMIT %(page)s OFFSET %(offset)s""", p)
+        ORDER BY coalesce({WORKING}, false) DESC, d.stage IN ('ready','failed') DESC, d.updated_at DESC, d.id DESC LIMIT %(page)s OFFSET %(offset)s""", p)
     counts = db.one(f"SELECT count(*)::int AS all, {', '.join(f'(count(*) FILTER (WHERE {test}))::int AS {name}' for name, test in STATES.items())} FROM documents d WHERE {SEEN} AND d.title ILIKE %(q)s", p)
     step = get_state("step", {})
     return {"books": found, "counts": counts, "page": PAGE, "metadata": list(METADATA), "step": step if any(b["working"] and b["id"] == step.get("document") for b in found) else None}

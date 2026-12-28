@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from bookhound import db
-from bookhound.ingestion import ingest, pipeline
+from bookhound.ingestion import flow, ingest, pipeline
 from bookhound.ingestion.extract import Front
 
 
@@ -25,12 +25,20 @@ def shelf():
     db.rows("DELETE FROM app_state WHERE key='step'")
 
 
-def test_the_picture_is_the_graph_that_runs():
-    found = {g["name"]: g for g in pipeline.graphs()}
-    assert set(found) == {"ingestion", "identification"} and found["ingestion"]["file"] == "ai/bookhound/ingestion/ingest.py"
-    edges = {(e["from"], e["to"]): e["conditional"] for e in found["ingestion"]["edges"]}
-    assert edges["__start__", "read_all_pages"] and edges["read_all_pages", "split_passages"] is False and edges["embed_passages", "embed_passages"]
-    assert {n for n in found["ingestion"]["nodes"] if not n.startswith("__")} == {n for n in ingest.GRAPH.nodes if not n.startswith("__")}
+def test_the_picture_is_the_graph_that_runs(monkeypatch):
+    assert flow.check() == set()
+    ids = {n["id"] for n in flow.picture()["nodes"]}
+    assert all(a in ids and b in ids for a, b, *_ in flow.WAYS)
+    assert all(len([w for w in flow.WAYS if w[0] == k]) >= 2 for k, n in flow.NODES.items() if n[0] == "choice")  # a decision has more than one way out
+    without = [w for w in flow.WAYS if w[:2] != ("scanned", "split_passages")]
+    monkeypatch.setattr(flow, "WAYS", without)
+    assert flow.check() == {("read_text_layer", "split_passages")}  # a way that is not drawn is found
+
+
+def test_the_ways_out_of_each_decision():
+    assert ingest.after_text({"scans": [3]}) == "read_scanned_pages" and ingest.after_text({"scans": []}) == "split_passages"
+    assert ingest.after_batch({"batch": ingest.EMBED_BATCH}) == "embed_passages" and ingest.after_batch({"batch": 0}) == "check_book"
+    assert ingest.after_identity({"ai": False}) == "save_catalogue" and ingest.first_step({"stage": "embed", "ai": False}) == "check_book"
 
 
 def test_history_says_what_became_of_each_book(shelf):
@@ -41,10 +49,17 @@ def test_history_says_what_became_of_each_book(shelf):
     assert (by[shelf["ready"]]["passages"], by[shelf["ready"]]["vectors"], by[shelf["ready"]]["cover"]) == (2, 1, None)
     assert "no passage" not in by[shelf["silent"]]["faults"] and [b["id"] for b in pipeline.books("bob", "incomplete", "pipe")["books"]] == [shelf["silent"], shelf["gaps"]]  # ready with no text is a gap, checked or not
     assert by[shelf["ready"]]["missing"] == list(pipeline.METADATA)
+    assert (by[shelf["ready"]]["authors"], by[shelf["ready"]]["year"]) == ([], None) and "collection" not in by[shelf["ready"]]
     assert r["counts"] == {"all": 5, "working": 1, "waiting": 1, "ready": 3, "incomplete": 2, "failed": 0}
     assert [b["id"] for b in pipeline.books("bob", "waiting", "pipe")["books"]] == [shelf["waits"]]
     assert [b["id"] for b in pipeline.books("bob", q="100% ready")["books"]] == [shelf["ready"]] and not pipeline.books("bob", q="Pipe _ gaps")["books"]
     assert pipeline.books("bob", "'; DROP TABLE x", "pipe")["counts"]["all"] == 5 and pipeline.books("bob", q="pipe", offset=5)["books"] == []
+
+
+def test_the_last_processed_book_comes_first_and_waiting_ones_last(shelf):
+    for name, hours in (("ready", 3), ("gaps", 1), ("silent", 2), ("waits", 0), ("works", 9)):
+        db.rows("UPDATE documents SET updated_at=now() - %s * interval '1 hour' WHERE id=%s", (hours, shelf[name]))
+    assert [b["id"] for b in pipeline.books("bob", q="pipe")["books"]] == [shelf[n] for n in ("works", "gaps", "silent", "ready", "waits")]
 
 
 def test_the_step_shows_only_while_its_book_is_in_work(shelf):

@@ -234,26 +234,33 @@ def _read_text_file(path: Path) -> tuple[list[str], list[dict], str, str]:
     return pages, outline, title, author
 
 
-def read_pages(path: Path, ai: bool = False, kept: dict[int, str] | None = None, reader: str = "",
-               save: Callable[[int, str, str], None] = lambda i, text, by: None) -> tuple[list[str], str]:
-    """All page texts plus the name of the extractor that produced them.
-
-    `kept` holds pages, from 0, that were stored earlier, and `reader` is what read them. A scanned page found there is
-    not read again. `save` is called after each scanned page, so a long scan resumes where it stopped.
-    """
+def read_text(path: Path, reader: str = "") -> tuple[list[str], list[int], str]:
+    """The text that is in the file itself, the pages (from 0) that are pictures and have to be read, and the name of the extractor.
+    `reader` is what read scanned pages of this document earlier."""
     if path.suffix.lower() == ".epub":
-        return [t for _, t in epub.load(path).pages], "epub"
+        return [t for _, t in epub.load(path).pages], [], "epub"
     if path.suffix.lower() != ".pdf":
-        return _read_text_file(path)[0], "text"
+        return _read_text_file(path)[0], [], "text"
     pdf = pdfium.PdfDocument(path)
     try:
         texts = [_page_text(pdf, i) for i in range(len(pdf))]
         scans = _scans(pdf, texts)
     finally:
         pdf.close()
+    # With scans, the running lines go later, when every page has its text
+    return texts if scans else _strip_running_lines(texts), scans, reader if reader.startswith("vision:") else "pdfium"
+
+
+def read_scans(path: Path, texts: list[str], scans: list[int], ai: bool = False, kept: dict[int, str] | None = None, reader: str = "",
+               save: Callable[[int, str, str], None] = lambda i, text, by: None) -> tuple[list[str], str]:
+    """Reads the pages that are pictures, and returns every page and the name of the extractor.
+
+    `kept` holds pages, from 0, that were stored earlier, and `reader` is what read them. A scanned page found there is
+    not read again. `save` is called after each scanned page, so a long scan resumes where it stopped.
+    """
+    texts, kept = list(texts), kept or {}
     mostly = len(scans) > len(texts) / 2
     names = [reader] if reader else []
-    kept = kept or {}
     todo = [i for i in scans if i not in kept]
     for i in set(scans) - set(todo):
         texts[i] = kept[i]

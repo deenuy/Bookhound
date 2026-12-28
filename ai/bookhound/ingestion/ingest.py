@@ -9,7 +9,7 @@ Identify runs across the whole library first, which makes the catalogue browsabl
 One LangGraph graph does the work of every stage. The queue decides which document and where the graph starts:
 
     identify   read_first_pages -> identify_document -> embed_summary -> save_catalogue -> set_aside_copy
-    extract    read_all_pages -> split_passages
+    extract    read_text_layer -> read_scanned_pages, only when some pages are pictures -> split_passages
     embed      embed_passages, again and again until none is left -> check_book
 """
 import filecmp
@@ -33,7 +33,7 @@ from ..config import settings
 from ..llm import models
 from . import covers, duplicates, epub, passages
 from .check import check
-from .extract import SUPPORTED, Front, read_front, read_pages
+from .extract import SUPPORTED, Front, read_front, read_scans, read_text
 from .identify import identify
 
 _log = log.get()
@@ -324,6 +324,7 @@ class Work(TypedDict, total=False):
     vector: np.ndarray
     copy: bool
     pages: list[str]
+    scans: list[int]      # pages, from 0, that are pictures and have no text of their own
     extractor: str
     batch: int            # passages embedded in the last round
     faults: list[str]
@@ -380,14 +381,21 @@ def set_aside_copy(s: Work) -> dict:
     return {"copy": duplicates.check(s["doc"]["id"], s["front"].texts)}
 
 
-def read_all_pages(s: Work) -> dict:
+def read_text_layer(s: Work) -> dict:
+    """The text that the file holds. It costs next to nothing, so it is always tried before a model."""
+    pages, scans, extractor = read_text(s["path"], s["doc"]["extractor"] or "")
+    return {"pages": pages, "scans": scans, "extractor": extractor}
+
+
+def read_scanned_pages(s: Work) -> dict:
+    """Only the pages that are pictures. What a vision model reads counts only when classical text recognition agrees with it."""
     doc = s["doc"]
     kept = {r["page_no"] - 1: r["text"] for r in db.rows("SELECT page_no, text FROM pages WHERE document_id=%s AND btrim(text) <> ''", (doc["id"],))}  # a blank one may be a page that nothing could read
     def save(i, text, by):
         db.rows(SAVE_PAGE, (doc["id"], i + 1, text))
         db.rows("UPDATE documents SET extractor=%s WHERE id=%s", (by, doc["id"]))
         _between(doc)
-    pages, extractor = read_pages(s["path"], s["ai"], kept, doc["extractor"] or "", save)
+    pages, extractor = read_scans(s["path"], s["pages"], s["scans"], s["ai"], kept, doc["extractor"] or "", save)
     return {"pages": pages, "extractor": extractor}
 
 
@@ -435,7 +443,21 @@ def check_book(s: Work) -> dict:
 
 
 def first_step(s: Work) -> str:
-    return {"identify": "read_first_pages", "extract": "read_all_pages", "embed": "embed_passages" if s["ai"] else "check_book"}[s["stage"]]
+    """Where the queue lets a document in again. Each phase ends at the queue, so a restart repeats one phase at most."""
+    return {"identify": "read_first_pages", "extract": "read_text_layer", "embed": "embed_passages" if s["ai"] else "check_book"}[s["stage"]]
+
+
+def after_identity(s: Work) -> str:
+    return "embed_summary" if s["ai"] else "save_catalogue"
+
+
+def after_text(s: Work) -> str:
+    return "read_scanned_pages" if s["scans"] else "split_passages"
+
+
+def after_batch(s: Work) -> str:
+    """A full batch means that there may be more. The loop ends in the graph and not in a node, so each round has a trace and can be stopped."""
+    return "embed_passages" if s["batch"] == EMBED_BATCH else "check_book"
 
 
 def _alive(node: Callable) -> Callable:
@@ -450,17 +472,18 @@ def _alive(node: Callable) -> Callable:
 
 def build():
     g = StateGraph(Work)
-    for node in (read_first_pages, identify_document, embed_summary, save_catalogue, set_aside_copy, read_all_pages, split_passages, embed_passages, check_book):
+    for node in (read_first_pages, identify_document, embed_summary, save_catalogue, set_aside_copy, read_text_layer, read_scanned_pages, split_passages, embed_passages, check_book):
         g.add_node(node.__name__, tracing.step(_alive(node)))
-    g.add_conditional_edges(START, first_step, ["read_first_pages", "read_all_pages", "embed_passages", "check_book"])
+    g.add_conditional_edges(START, first_step, ["read_first_pages", "read_text_layer", "embed_passages", "check_book"])
     g.add_edge("read_first_pages", "identify_document")
-    g.add_conditional_edges("identify_document", lambda s: "embed_summary" if s["ai"] else "save_catalogue", ["embed_summary", "save_catalogue"])
+    g.add_conditional_edges("identify_document", after_identity, ["embed_summary", "save_catalogue"])
     g.add_edge("embed_summary", "save_catalogue")
     g.add_edge("save_catalogue", "set_aside_copy")
     g.add_edge("set_aside_copy", END)
-    g.add_edge("read_all_pages", "split_passages")
+    g.add_conditional_edges("read_text_layer", after_text, ["read_scanned_pages", "split_passages"])
+    g.add_edge("read_scanned_pages", "split_passages")
     g.add_edge("split_passages", END)
-    g.add_conditional_edges("embed_passages", lambda s: "embed_passages" if s["batch"] == EMBED_BATCH else "check_book", ["embed_passages", "check_book"])
+    g.add_conditional_edges("embed_passages", after_batch, ["embed_passages", "check_book"])
     g.add_edge("check_book", END)
     return g.compile(name="ingestion")
 

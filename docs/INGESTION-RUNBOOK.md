@@ -70,7 +70,7 @@ To read one folder once, without watching it: `uv run bookhound add-documents "/
 
 ## Watch it live
 
-The page **Ingestion** in the app shows it best: big numbers, the graph with the step that runs now, and a table with each book. What follows works without a browser.
+The page **Ingestion** in the app shows it best: big numbers, the pipeline as one flow with its decisions and the step that runs now, and a table with each book. What follows works without a browser.
 
 | In the table | Means |
 |---|---|

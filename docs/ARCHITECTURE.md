@@ -222,7 +222,7 @@ New to LangGraph or Langfuse? Start with [TRACING-GUIDE.md](TRACING-GUIDE.md).
 
 | Feature | Graph | Trace |
 |---|---|---|
-| Ingestion | `ingestion/ingest.py`: one graph with a start for each stage, and a loop over batches of passages | `ingest: identify`, `ingest: extract`, `ingest: embed`. One session holds all stages of a document |
+| Ingestion | `ingestion/ingest.py`: one graph with a start for each stage, a branch for scanned pages, and a loop over batches of passages. `ingestion/flow.py` is its picture, and a test compares the two | `ingest: identify`, `ingest: extract`, `ingest: embed`. One session holds all stages of a document |
 | Identification | `ingestion/identify.py`: rules, a decision model, vision | Inside `ingest: identify` |
 | Search | `retrieval/search.py`: words and meaning side by side, then fusion, an optional reranker and the explanation | `search page`, or a step of an answer |
 | Recommendations | `retrieval/recommend.py`: interests, five generators side by side, ranking, diversity | `recommend` |
