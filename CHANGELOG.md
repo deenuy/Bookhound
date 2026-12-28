@@ -4,7 +4,9 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
-## Unreleased
+## What's New in Bookhound 0.5.3 - 2026-12-28
+
+A Quality page that shows what to fix next, and a privacy fix for libraries that more than one person uses.
 
 ### UX Improvements
 
@@ -21,11 +23,12 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 ### Changed
 
+- Changed the build of the Mac app on GitHub to start by hand only, so a release never starts one unasked.
 - Changed the Quality page so it shows the commands for evaluations under "For developers" and does not run them, so a long evaluation never ties up the model that search and answers share.
 
 ## What's New in Bookhound 0.5.2 - 2026-12-28
 
-The first release on GitHub, with a starter setup for macOS, Linux and Windows.
+A starter setup for macOS, Linux and Windows.
 
 ### New Features
 
