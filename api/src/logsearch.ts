@@ -1,6 +1,7 @@
 // The Logs page: a search of the service logs held in OpenSearch. Owner only, like the Services page.
 // The api reads the shipper's status file for how far behind the logs are, and asks OpenSearch for every answer.
 // Off unless LOG_SEARCH is on. When OpenSearch or the shipper is not answering, the answer says so, and nothing is guessed.
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -9,7 +10,8 @@ import { buildAround, buildSearch, encodeCursor, parseQuery, QueryError, RANGES,
 
 export type LogSearchOptions = { fetch?: typeof fetch; now?: () => number; dataDir?: string; enabled?: boolean; url?: string; days?: number };
 
-export const INDEX = "bookhound-logs"; // the alias that every daily index joins
+// The one prefix that Bookhound writes, shared with the shipper. The alias of the daily indices has the same name.
+export const INDEX: string = JSON.parse(readFileSync(new URL("../../ai/bookhound/logsearch/contract.json", import.meta.url), "utf8")).prefix;
 const TIMEOUT_MS = 5000, PROBE_MS = 1500;
 const STALE_MS = 60_000; // the shipper writes its status every few seconds, so an older one means it has stopped
 const BEHIND_MS = 60_000; // lines that wait longer than this are shown as behind
@@ -153,7 +155,8 @@ export function logSearchPlugin(opts: LogSearchOptions = {}) {
 function toLine(hit: Hit) {
   const s = hit._source;
   return {
-    id: hit._id, ts: s.ts, level: s.level ?? "", service: s.service ?? "", event: s.event ?? "", detail: s.detail ?? "",
+    id: hit._id, ts: s.ts, level: s.level ?? "", service: s.service ?? "", event: s.event ?? "", detail: s.detail ?? "", text: s.text ?? "",
+    source: s.source ?? "", approx: s.approx ?? false, method: s.method ?? null, status: s.status ?? null,
     code: s.code ?? null, request_id: s.request_id ?? null, run_id: s.run_id ?? null, document_id: s.document_id ?? null, route: s.route ?? null,
     highlight: hit.highlight ?? {}, score: hit._score, sort: hit.sort ?? [],
   };

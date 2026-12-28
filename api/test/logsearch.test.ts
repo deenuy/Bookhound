@@ -63,9 +63,9 @@ test("the time window is a preset, or the time after the last line the page has"
   assert.throws(() => windowOf("3y", NOW, 45), QueryError);
 });
 
-test("newest first sorts on time and then on the unique id, and best match sorts on score first", () => {
-  assert.deepEqual(buildSearch({ q: "", range: "1h", sort: "newest" }, NOW, 45).body.sort, [{ ts: { order: "desc" } }, { id: { order: "desc" } }]);
-  assert.deepEqual(buildSearch({ q: "", range: "1h", sort: "oldest" }, NOW, 45).body.sort, [{ ts: { order: "asc" } }, { id: { order: "asc" } }]);
+test("newest first sorts on time and then on seq, which is unique, and best match sorts on score first", () => {
+  assert.deepEqual(buildSearch({ q: "", range: "1h", sort: "newest" }, NOW, 45).body.sort, [{ ts: { order: "desc" } }, { seq: { unmapped_type: "long", missing: 0, order: "desc" } }]);
+  assert.deepEqual(buildSearch({ q: "", range: "1h", sort: "oldest" }, NOW, 45).body.sort, [{ ts: { order: "asc" } }, { seq: { unmapped_type: "long", missing: 0, order: "asc" } }]);
   assert.deepEqual(buildSearch({ q: "", range: "1h", sort: "best" }, NOW, 45).body.sort[0], { _score: { order: "desc" } });
 });
 

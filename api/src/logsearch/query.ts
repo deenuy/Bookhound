@@ -3,7 +3,7 @@
 // Filters such as `level:error` are whitelisted by name, so a word the box does not know stays a word.
 
 /** The keyword and text fields the request may name. The index template lists the same fields, and a test checks that. */
-export const TEXT_FIELDS = ["event^3", "detail^2", "err.message^2", "code.text^2", "err.type", "route.text", "err.stack"] as const;
+export const TEXT_FIELDS = ["event^3", "detail^2", "text", "err.message^2", "code.text^2", "err.type", "route.text", "err.stack"] as const;
 
 /** How much an exact keyword counts against a text match. Chosen by the relevance test, which reports both versions. */
 export const KEYWORD_BOOST = 3;
@@ -15,7 +15,7 @@ export const KEYWORDS = ["request_id", "run_id", "trace_id", "document_id", "cod
 export const FILTERS: Record<string, string> = {
   level: "level", service: "service", event: "event.raw", code: "code", route: "route", component: "component",
   request: "request_id", run: "run_id", trace: "trace_id", document: "document_id", doc: "document_id",
-  client: "client", outcome: "outcome", method: "method", stage: "stage",
+  client: "client", outcome: "outcome", method: "method", stage: "stage", source: "source",
 };
 
 export const RANGES: Record<string, number | null> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000, all: null };
@@ -105,15 +105,19 @@ export function decodeCursor(text: string, length: number): (number | string)[] 
 
 export type SearchInput = { q: string; range: string; sort: Sort; after?: string; size?: number; since?: string };
 
-/** The request for `_search`. The sort ends with the id, which is unique, so paging never skips or repeats a line. */
+/** seq is missing from indices made before it was added, and OpenSearch would fail a sort on it there. This tells it the type,
+ *  and gives those lines 0, so a page cursor never holds a null. */
+const SEQ = { unmapped_type: "long", missing: 0 } as const;
+
+/** The request for `_search`. The sort ends with seq, which is unique for each line, so paging never skips or repeats a line. */
 export function buildSearch(input: SearchInput, now: number, days: number) {
   const parsed = parseQuery(input.q);
   const window = windowOf(input.range, now, days, input.since);
   const filter: object[] = [{ range: { ts: window } }, ...parsed.filters.map((f) => ({ term: { [f.field]: f.value } }))];
   const must = [...parsed.words.map(wordClause), ...parsed.phrases.map(phraseClause)];
   const sortKeys = input.sort === "best"
-    ? [{ _score: { order: "desc" } }, { ts: { order: "desc" } }, { id: { order: "desc" } }]
-    : input.sort === "oldest" ? [{ ts: { order: "asc" } }, { id: { order: "asc" } }] : [{ ts: { order: "desc" } }, { id: { order: "desc" } }];
+    ? [{ _score: { order: "desc" } }, { ts: { order: "desc" } }, { seq: { ...SEQ, order: "desc" } }]
+    : input.sort === "oldest" ? [{ ts: { order: "asc" } }, { seq: { ...SEQ, order: "asc" } }] : [{ ts: { order: "desc" } }, { seq: { ...SEQ, order: "desc" } }];
   const size = Math.min(Math.max(Number(input.size) || DEFAULT_SIZE, 1), MAX_SIZE);
   const body = {
     size,
@@ -144,6 +148,6 @@ export function buildAround(ts: string) {
   return {
     size: 80,
     query: { bool: { filter: [{ range: { ts: { gte: new Date(at - 30_000).toISOString(), lte: new Date(at + 30_000).toISOString() } } }] } },
-    sort: [{ ts: { order: "asc" } }, { id: { order: "asc" } }],
+    sort: [{ ts: { order: "asc" } }, { seq: { ...SEQ, order: "asc" } }],
   };
 }
