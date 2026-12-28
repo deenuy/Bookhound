@@ -43,7 +43,6 @@
 
 /* The workflow */
 .box { padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow); }
-.now { margin: var(--space-3) 0; font: var(--type-body); }
 .box .foot { margin: var(--space-3) 0; }
 .page code { padding: var(--ring) var(--radius-chip); border-radius: var(--radius-xs); background: var(--surface-hover); box-shadow: inset 0 0 0 var(--hair) var(--separator); font: var(--type-code); }
 .box summary { width: fit-content; cursor: pointer; border-radius: var(--radius-xs); font: var(--type-label); }

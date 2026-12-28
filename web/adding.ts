@@ -49,8 +49,8 @@ export async function addDropped(data: DataTransfer) {
 export async function upload(items: Item[]) {
   const kinds = items.map((i) => KINDS.some((k) => i.name.toLowerCase().endsWith(k)));
   const wanted = kinds.filter(Boolean).length;
-  // One batch for the whole drop, so the bell shows one summary. A file that is not supported is sent with no content, so it is recorded and not copied.
-  const batch = crypto.randomUUID(), of = items.length;
+  // The batch and the place in it name each file. A file that is not supported is sent with no content, so it is recorded and not copied.
+  const batch = crypto.randomUUID();
   let s: Upload = { total: wanted, done: 0, name: "", skipped: items.length - wanted, error: "" };
   set(s);
   const failed: string[] = [];
@@ -58,7 +58,7 @@ export async function upload(items: Item[]) {
     const supported = kinds[i];
     if (supported) set((s = { ...s, name: file.name }));
     try {
-      const res = await fetch(`/api/uploads?name=${encodeURIComponent(name)}&batch=${batch}&n=${i + 1}&of=${of}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: supported ? file : new Blob([]) });
+      const res = await fetch(`/api/uploads?name=${encodeURIComponent(name)}&batch=${batch}&n=${i + 1}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: supported ? file : new Blob([]) });
       if (!res.ok && supported) throw new Error((await res.json().catch(() => null))?.error ?? "The upload stopped");
     } catch (e) {
       if (supported) failed.push(`${file.name}. ${(e as Error).message}`);
@@ -66,8 +66,8 @@ export async function upload(items: Item[]) {
     if (!supported) continue;
     set((s = { ...s, done: s.done + 1 }));
     // Start processing early on, instead of after the last of ten thousand files.
-    if (s.done % 50 === 0) api("/uploads/done", { method: "POST", body: { batch, last: false } }).catch(() => {});
+    if (s.done % 50 === 0) api("/uploads/done", { method: "POST", body: {} }).catch(() => {});
   }
-  if (wanted > failed.length) await api("/uploads/done", { method: "POST", body: { batch, last: true } }).catch((e) => failed.push(e.message));
+  if (wanted > failed.length) await api("/uploads/done", { method: "POST", body: {} }).catch((e) => failed.push(e.message));
   set({ ...s, name: "", error: failed.length ? `${failed.length} could not be added. ${failed.slice(0, 3).join(" ")}` : "" });
 }

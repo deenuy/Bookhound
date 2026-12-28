@@ -7,7 +7,7 @@ import { readPref, savePref, type Theme } from "@/prefs";
 import { capture } from "@/clicks";
 import { Banner, Bell, UnreadStatus } from "./Bell";
 import { Connection } from "./Connection";
-import { DropAnywhere, Working } from "./Drop";
+import { DropAnywhere } from "./Drop";
 import { Icon, Logo, Wordmark, type IconName } from "./Icon";
 import { NotebookDialog } from "./Notebooks";
 import { Problem, useApi } from "./ui";
@@ -36,7 +36,6 @@ export function Shell({ children }: { children: ReactNode }) {
 
 const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: URLSearchParams) => boolean }[] = [
   { href: "/", label: "New search", icon: "search", on: (p) => p === "/" },
-  { href: "/notes", label: "Notes", icon: "notes", on: (p) => p === "/notes" },
   { href: "/add", label: "Add documents", icon: "add", on: (p) => p === "/add" },
   { href: "/ingestion", label: "Ingestion", icon: "flow", on: (p) => p === "/ingestion" },
   { href: "/online", label: "Find books online", icon: "globe", on: (p) => p === "/online" },
@@ -102,21 +101,21 @@ function Sidebar() {
             {recent.data?.map((r) => <RecentItem key={`${r.kind}${r.id}/${r.notebook_id}`} r={r} on={here === recentHref(r)} />)}
           </div>
         </nav>
-        <div className="foot"><Working /><AccountMenu /></div>
+        <div className="foot"><AccountMenu /></div>
       </aside>
       {creating && <NotebookDialog onClose={() => setCreating(false)} onSaved={(n) => router.push(`/notebooks/${n.id}`)} />}
     </>
   );
 }
 
-/** A menu item with a submenu. While it is folded it takes over the highlight, so it stays clear where you are. */
+/** A menu item with a submenu, folded until the reader opens it. While it is folded it takes over the highlight, so it stays clear where you are. */
 function Branch({ id, label, icon, href, on, children }: { id: string; label: string; icon: IconName; href?: string; on: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(() => readPref(id) !== "folded");
-  const fold = (o: boolean) => { setOpen(o); savePref(id, o ? "open" : "folded"); };
+  const [open, setOpen] = useState(() => readPref(`menu_${id}`) === "open");
+  const fold = (o: boolean) => { setOpen(o); savePref(`menu_${id}`, o ? "open" : "folded"); };
   const inside = <><Icon name={icon} /><span className="label">{label}</span></>;
   return (
     <div className={href ? "branch" : "branch wide"} data-on={on || undefined} data-open={open || undefined}>
-      {href ? <Link href={href} className="item" aria-label={label} title={label} onClick={() => fold(true)}>{inside}</Link> : <button className="item" aria-expanded={open} onClick={() => fold(!open)}>{inside}</button>}
+      {href ? <Link href={href} className="item" aria-label={label} title={label}>{inside}</Link> : <button className="item" aria-expanded={open} onClick={() => fold(!open)}>{inside}</button>}
       <button className="plain fold" aria-expanded={open} aria-label={`${open ? "Fold" : "Unfold"} ${label}`} title={open ? "Fold" : "Unfold"} onClick={() => fold(!open)}><Icon name="next" /></button>
       {open && <div className="twigs" role="group" aria-label={label}>{children}</div>}
     </div>

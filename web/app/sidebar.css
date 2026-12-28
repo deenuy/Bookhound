@@ -14,8 +14,6 @@
 .sidebar nav h2, .sidebar nav .hint { padding: 0 var(--space-2); color: var(--label-secondary); font: var(--type-label); }
 .sidebar nav .heading { align-items: center; margin: var(--space-4) 0 0; }
 .sidebar nav .heading h2 { margin: 0; }
-.sidebar .working { color: var(--accent); font: var(--type-caption); text-decoration: none; }
-.sidebar .working:is(:hover, :focus-visible) { text-decoration: underline; }
 @media (min-width: 901px) { [data-nav="rail"] .sidebar nav .item { padding: var(--space-1) 0; } [data-nav="rail"] .sidebar nav > * + * { margin-top: var(--space-1); } }
 
 /* Every "font" rule sets this back to normal, so it has to win from here. */

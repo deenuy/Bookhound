@@ -211,7 +211,7 @@ def _failed(doc: dict, stage: str, e: Exception) -> None:
     else:
         _log.warning("document.attempt_failed", exc=cause, code=err.code, attempt=doc["attempts"])
     db.rows("""UPDATE documents SET error=%s, failed_stage=%s, lease_until = CASE WHEN %s THEN NULL ELSE now() + interval '20 seconds' END,
-               stage = CASE WHEN %s THEN 'failed' ELSE stage END WHERE id=%s""", (str(err)[:1000], stage, final, final, doc["id"]))
+               stage = CASE WHEN %s THEN 'failed' ELSE stage END, updated_at = CASE WHEN %s THEN now() ELSE updated_at END WHERE id=%s""", (str(err)[:1000], stage, final, final, final, doc["id"]))
     if final:
         _cover_anyway(doc["id"])
 

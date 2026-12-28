@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import pg from "pg";
 import { instantOf, wallAt, nextOccurrence, inQuiet, quietEnd, knownZone } from "../src/clock.ts";
-import { addNotice, announceBook, batchOf, CAP_PER_HOUR, dismiss, fileArrived, fileFailed, FOLD_GAP_MINUTES, listNotices, markRead, NoticeError, remindable, sealBatch, setReminder } from "../src/notify.ts";
-import { announceBooks, fireReminders, pipelinePass, sweepUploads, IMPORT_MIN, STALL_AFTER, UPLOAD_STOP_AFTER } from "../src/notify-jobs.ts";
+import { addNotice, announceBook, batchOf, CAP_PER_HOUR, fileArrived, fileFailed, listNotices, NoticeError, remindable, setReminder, splitShared } from "../src/notify.ts";
+import { announceBooks, announceFailures, fireReminders, pipelinePass, sweepUploads, STALL_AFTER, UPLOAD_LOST_AFTER } from "../src/notify-jobs.ts";
 import { describe } from "../src/notify-text.ts";
 
 const url = process.env.DATABASE_URL ?? "";
@@ -155,7 +155,7 @@ test("a single file gives one notice that becomes ready to search, with a link",
   const reader = `one-${tag}`, sha = createHash("sha256").update(`one ${tag}`).digest("hex"), b = batchOf({});
   await fileArrived(db, reader, b, "one.txt", sha);
   const before = await listNotices(db, reader);
-  assert.equal(before.items[0].title, "Adding a file");
+  assert.equal(before.items[0].title, "Adding: one.txt");
   await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title, stage) VALUES ($1, '/x', $2, '.txt', 1, 0, 'The Ready Book', 'added')`, [sha, open]);
   await q(`UPDATE documents SET stage = 'ready' WHERE sha256 = $1`, [sha]);
   const after = (await listNotices(db, reader)).items[0];
@@ -164,22 +164,22 @@ test("a single file gives one notice that becomes ready to search, with a link",
   assert.equal(after.unread, true);
 });
 
-test("a batch with a duplicate and a failure is one notice that updates in place", async () => {
-  const reader = `batch-${tag}`, batch = randomUUID(), of = 3;
+test("each file of a drop has a notice of its own, and files of other kinds share one", async () => {
+  const reader = `batch-${tag}`, batch = randomUUID();
   const sameBytes = createHash("sha256").update(`dup ${tag}`).digest("hex");
-  const b = (n: number) => batchOf({ batch, n: String(n), of: String(of) });
+  const b = (n: number) => batchOf({ batch, n: String(n) });
   await fileArrived(db, reader, b(1), "first.txt", sameBytes);
+  await fileArrived(db, reader, b(1), "first.txt", sameBytes); // sent again, which changes the same notice
   await fileArrived(db, reader, b(2), "copy.txt", sameBytes);
-  await fileFailed(db, reader, b(3), "broken.pdf", "identify");
-  await sealBatch(db, reader, batch);
+  await fileFailed(db, reader, b(3), "broken.pdf", "interrupted");
+  await fileFailed(db, reader, b(4), "one.jpg", "unsupported");
+  await fileFailed(db, reader, b(5), "two.jpg", "unsupported");
   await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title, stage) VALUES ($1, '/y', $2, '.txt', 1, 0, 'Dup Book', 'added')`, [sameBytes, open]);
   await q(`UPDATE documents SET stage = 'ready' WHERE sha256 = $1`, [sameBytes]);
-  const [item] = (await listNotices(db, reader)).items;
-  assert.equal(item.title, "3 files added, with problems");
-  assert.match(item.body, /1 ready, 1 already in your library, 1 failed/);
-  assert.equal(item.files.find((f) => f.name === "broken.pdf")?.failed, true);
-  assert.equal(item.unread, true, "finished batches are news again");
-  assert.equal((await q(`SELECT count(*)::int AS n FROM notices WHERE user_id = $1 AND kind = 'upload'`, [reader]))[0].n, 1);
+  const { items } = await listNotices(db, reader);
+  assert.deepEqual(items.map((i) => i.title).sort(), ["2 files could not be added", "Already in your library: copy.txt", "Could not be added: broken.pdf", "Ready to search: Dup Book"]);
+  assert.deepEqual(items.filter((i) => i.problem).length, 2);
+  assert.match(items.find((i) => i.title.startsWith("2 files"))!.body, /not supported/);
 });
 
 test("a copy the reader may not open is failed, never reported as already in the library", async () => {
@@ -187,23 +187,18 @@ test("a copy the reader may not open is failed, never reported as already in the
   await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title, stage) VALUES ($1, '/z', $2, '.txt', 1, 0, 'Private copy', 'ready')`, [sha, closed]);
   await fileArrived(db, reader, batchOf({}), "same.txt", sha);
   const [item] = (await listNotices(db, reader)).items;
-  assert.equal(item.title, "Could not add the file");
+  assert.equal(item.title, "Could not be added: same.txt");
   assert.match(item.body, /could not be added/);
   assert.equal(item.body.includes("Private copy"), false);
 });
 
-test("a batch that stops midway says how many arrived, and a file that never arrives is reported after a day", async () => {
-  const reader = `stop-${tag}`, batch = randomUUID(), of = 5;
-  for (let n = 1; n <= 3; n++) await fileArrived(db, reader, batchOf({ batch, n: String(n), of: String(of) }), `part-${n}.txt`, createHash("sha256").update(`stop ${tag} ${n}`).digest("hex"));
-  // The browser closed. Nothing is sealed, so the batch is quiet for a while, then marked stopped.
-  await sweepUploads(log, Date.now() + UPLOAD_STOP_AFTER + 60_000);
-  const [stopped] = (await listNotices(db, reader)).items;
-  assert.equal(stopped.title, "Upload stopped");
-  assert.match(stopped.body, /3 of 5 files arrived/);
-  // The three files are in the library's folder, so they are processed when the next scan finds them. A day later, any still not taken in is reported.
-  await sweepUploads(log, Date.now() + 25 * 3600_000);
-  const files = (await listNotices(db, reader)).items[0].files;
-  assert.equal(files.filter((f) => f.failed).length, 3);
+test("a file that never arrives in the library is reported after a day", async () => {
+  const reader = `stop-${tag}`;
+  await fileArrived(db, reader, batchOf({}), "lost.txt", createHash("sha256").update(`stop ${tag}`).digest("hex"));
+  await sweepUploads(Date.now() + UPLOAD_LOST_AFTER - 60_000);
+  assert.equal((await listNotices(db, reader)).items[0].title, "Adding: lost.txt");
+  await sweepUploads(Date.now() + UPLOAD_LOST_AFTER + 60_000);
+  assert.equal((await listNotices(db, reader)).items[0].title, "Could not be added: lost.txt");
 });
 
 test("a second send of the same event changes nothing", async () => {
@@ -213,26 +208,6 @@ test("a second send of the same event changes nothing", async () => {
   assert.ok(typeof first === "number");
   assert.equal(second, null);
   assert.equal((await noticesOf(reader, "disk")).length, 1);
-});
-
-test("500 books in the background make one import message, not hundreds", async () => {
-  const owner = `owner-${tag}`;
-  // Documents that an earlier test left waiting would keep the queue busy, so no import would ever end. This is the scratch test database, so they are marked ready first.
-  await q(`UPDATE documents SET stage = 'ready' WHERE stage IN ('added','identified','extracted')`);
-  const t0 = Date.now();
-  await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title, stage)
-    SELECT md5(g::text) || md5((g * 7)::text), '/bulk/' || g, $1, '.pdf', 1, 0, 'Bulk ' || g, 'added' FROM generate_series(1, 500) g`, [open]);
-  const fakeDisk = async () => ({ bavail: 500_000_000, bsize: 4096, blocks: 1_000_000_000 });
-  await pipelinePass(owner, log, "/nowhere", t0, fakeDisk as any);
-  await q(`UPDATE documents SET stage = CASE WHEN id % 100 = 0 THEN 'failed' ELSE 'ready' END WHERE title LIKE 'Bulk %' AND stage = 'added'`);
-  await pipelinePass(owner, log, "/nowhere", Date.now(), fakeDisk as any);
-  const all = await q(`SELECT kind FROM notices WHERE user_id = $1`, [owner]);
-  assert.ok(all.length <= 2, `sent ${all.length} notices for one import`);
-  const [imp] = await noticesOf(owner, "import");
-  assert.equal(imp.facts.total, 500);
-  assert.ok(imp.facts.total >= IMPORT_MIN);
-  assert.equal(imp.facts.incomplete, 0);
-  await q(`DELETE FROM documents WHERE title LIKE 'Bulk %'`);
 });
 
 test("the message that processing has stopped is read once work goes on again, and only that message", async () => {
@@ -257,28 +232,20 @@ test("the message that processing has stopped is read once work goes on again, a
   await q(`DELETE FROM documents WHERE id = $1`, [d.id]);
 });
 
-test("an import says how many books are ready with something missing", () => {
-  const notice = (facts: object) => describe({ id: 1, kind: "import", facts, document_id: null, sealed: false } as any, { zone: "UTC" } as any).body;
-  assert.match(notice({ total: 30, ready: 30, failed: 0, incomplete: 2 }), /2 documents can be searched but something is missing\. Open the Add page/);
-  assert.doesNotMatch(notice({ total: 30, ready: 30, failed: 0, incomplete: 0 }), /missing|Open the Add page/);
-});
+// ---- Books
 
-// ---- Books that are ready
-
-const MIN = 60_000;
 const shelf = async (name: string, members: string[]) => { await q(`INSERT INTO collections (name, members) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET members = excluded.members`, [name, members]); return name; };
-const addedOf = (user: string) => q(`SELECT id, facts, read_at, dismissed_at FROM notices WHERE user_id = $1 AND kind = 'added' ORDER BY id`, [user]);
+const addedOf = (user: string) => q(`SELECT id, document_id, facts, read_at, dismissed_at FROM notices WHERE user_id = $1 AND kind = 'added' ORDER BY id`, [user]);
 const addedShown = async (user: string) => (await listNotices(db, user)).items.filter((i) => i.kind === "added");
-const told = (user: string, id: number) => addedOf(user).then((rows) => rows.filter((n) => n.facts.docs.includes(id)).length);
+const told = (user: string, id: number) => addedOf(user).then((rows) => rows.filter((n) => Number(n.document_id) === Number(id)).length);
 const clearBacklog = () => q(`UPDATE documents SET announced = true WHERE announced = false`);
 
 test("a book that becomes ready is told once to each reader who may open it", async () => {
   const coll = await shelf(`added-a-${tag}`, [ann, ben]), cy = `cy-${tag}`;
   await clearBacklog();
   const book = await doc(`Alpha ${tag}`, coll);
-  const now = Date.now();
-  await announceBooks(log, [ann, ben, cy], now);
-  await announceBooks(log, [ann, ben, cy], now); // a second scheduler, or a retry after a restart
+  await announceBooks(log, [ann, ben, cy]);
+  await announceBooks(log, [ann, ben, cy]); // a second scheduler, or a retry after a restart
   assert.equal((await addedOf(ann)).length, 1);
   assert.equal((await addedOf(ben)).length, 1);
   assert.equal((await addedOf(cy)).length, 0, "a reader who may not open the book hears nothing");
@@ -332,7 +299,7 @@ test("a transaction that does not commit leaves the book to be told next time, e
   const c = await db.connect();
   try {
     await c.query("BEGIN");
-    await announceBook(c, { id: book.id, faults: [] }, [reader]);
+    await announceBook(c, book.id, [reader]);
     await c.query("ROLLBACK"); // the process stopped before the commit
   } finally { c.release(); }
   assert.equal((await addedOf(reader)).length, 0);
@@ -349,115 +316,72 @@ test("two schedulers at once tell a reader once", async () => {
   assert.equal((await addedOf(reader)).length, 1);
 });
 
-test("books that arrive close together fold into one entry that updates; a later book is its own entry", async () => {
-  const fo = `fold-${tag}`, coll = await shelf(`added-f-${tag}`, [fo]);
+test("books that arrive together are one notice each, however many, and leave room for other messages", async () => {
+  const reader = `many-${tag}`, coll = await shelf(`added-m-${tag}`, [reader]), n = CAP_PER_HOUR + 5;
   await clearBacklog();
-  const t0 = Date.now();
-  const titles: string[] = [];
-  for (let i = 1; i <= 12; i++) {
-    titles.push(`Fold ${i} ${tag}`);
-    await doc(titles[i - 1], coll);
-    await announceBooks(log, [fo], t0 + i * MIN); // one minute apart
-  }
-  let entries = await addedOf(fo);
-  assert.equal(entries.length, 1, "twelve books in a row make one entry");
-  assert.equal(entries[0].facts.docs.length, 12);
-  let [shown] = await addedShown(fo);
-  assert.equal(shown.title, "12 books were added");
-  assert.ok(shown.body.includes(titles[11]) && shown.body.includes(titles[10]) && shown.body.includes(titles[9]), "the newest three are named");
-  assert.ok(shown.body.endsWith("and 9 more."));
-  assert.equal(shown.href, "/library?sort=newest");
-  await markRead(db, fo, null);
-  await doc(`Thirteen ${tag}`, coll);
-  await announceBooks(log, [fo], t0 + 13 * MIN);
-  assert.equal((await addedShown(fo))[0].unread, true, "a book that joins is news again");
-  // A gap longer than the fold gap starts a new entry. The first entry stays open, so only the gap separates them.
-  await doc(`Later ${tag}`, coll);
-  await announceBooks(log, [fo], t0 + (13 + FOLD_GAP_MINUTES + 1) * MIN);
-  entries = await addedOf(fo);
-  assert.equal(entries.length, 2);
-  await doc(`Next ${tag}`, coll);
-  await announceBooks(log, [fo], t0 + (13 + FOLD_GAP_MINUTES + 2) * MIN);
-  assert.equal((await addedOf(fo)).length, 2, "a book soon after joins the newer entry");
-  // A dismissed entry is never joined: the next book goes to the open one if it is near enough, or starts a new one.
-  await dismiss(db, fo, [entries[1].id]);
-  await doc(`Last ${tag}`, coll);
-  await announceBooks(log, [fo], t0 + (13 + FOLD_GAP_MINUTES + 3) * MIN);
-  entries = await addedOf(fo);
-  assert.equal(entries.length, 3, "the first entry is more than the gap away, so this one is new");
-  assert.equal(entries[1].facts.docs.length, 2, "the dismissed entry was not joined");
-  assert.equal(entries[2].facts.docs.length, 1);
-});
-
-test("the hourly cap holds back a new entry, and the book is logged as skipped, not sent", async () => {
-  const reader = `cap-${tag}`, coll = await shelf(`added-cap-${tag}`, [reader]);
-  await clearBacklog();
-  for (let i = 0; i < CAP_PER_HOUR; i++) await addNotice(db, { user: reader, kind: "disk", key: `cap:${tag}:${i}`, facts: { free_gb: 1 } });
-  const book = await doc(`Capped ${tag}`, coll);
+  for (let i = 1; i <= n; i++) await doc(`Many ${i} ${tag}`, coll);
   await announceBooks(log, [reader]);
-  assert.equal((await addedOf(reader)).length, 0);
-  assert.equal(await told(reader, book.id), 0);
-  assert.equal((await q(`SELECT announced FROM documents WHERE id = $1`, [book.id]))[0].announced, true, "held back once, not retried every tick");
-  assert.ok(logs.some((l) => (l as { event?: string; outcome?: string }).event === "notification.skipped" && (l as { outcome?: string }).outcome === "capped"));
+  const shown = await addedShown(reader);
+  assert.equal(shown.length, n);
+  assert.equal(new Set(shown.map((i) => i.title)).size, n);
+  assert.ok(shown.every((i) => i.title.startsWith("Ready to search: Many ") && i.href?.startsWith("/doc/")));
+  assert.equal(typeof (await addNotice(db, { user: reader, kind: "reminder", key: `room:${tag}`, cap: CAP_PER_HOUR })), "number", "books do not use up the hour");
 });
 
-test("a book with something missing is told so, and a failed book is never announced", async () => {
+test("a book with something missing says so, for as long as it is so", async () => {
   const reader = `gap-${tag}`, coll = await shelf(`added-g-${tag}`, [reader]);
   await clearBacklog();
   const book = await doc(`Gappy ${tag}`, coll);
   await q(`UPDATE documents SET faults = ARRAY['no passage']::text[] WHERE id = $1`, [book.id]);
   await announceBooks(log, [reader]);
-  const [shown] = await addedShown(reader);
-  assert.equal(shown.body, "This book can be searched but something is missing.");
-  await doc(`Broken ${tag}`, coll, "failed");
+  assert.match((await addedShown(reader))[0].body, /something is missing/);
+  await q(`UPDATE documents SET faults = '{}' WHERE id = $1`, [book.id]);
+  assert.equal((await addedShown(reader))[0].body, "");
+});
+
+test("each failed book is one notice for the owner, again only when it fails again, and old failures are not news", async () => {
+  const owner = `own-${tag}`, up = `ownup-${tag}`, coll = await shelf(`added-x-${tag}`, []);
+  await q(`UPDATE documents SET updated_at = now() - interval '3 days' WHERE stage = 'failed'`);
+  const fail = (id: number, ago = 0) => q(`UPDATE documents SET stage = 'failed', failed_stage = 'extract', updated_at = now() - make_interval(secs => $2) WHERE id = $1`, [id, ago]);
+  const [a, b, old] = [await doc(`Bad A ${tag}`, coll), await doc(`Bad B ${tag}`, coll), await doc(`Bad old ${tag}`, coll)];
+  await fail(a.id, 60); await fail(b.id, 60); await fail(old.id, 3 * 86_400);
+  await announceFailures(log, owner);
+  await announceFailures(log, owner);
+  const shown = await addedShown(owner);
+  assert.deepEqual(shown.map((i) => i.title).sort(), [`Could not be added: Bad A ${tag}`, `Could not be added: Bad B ${tag}`]);
+  assert.ok(shown.every((i) => i.problem && /could not read its text/.test(i.body)));
+  await fail(a.id);
+  await announceFailures(log, owner);
+  assert.equal(await told(owner, a.id), 2);
+  // The owner who uploaded the file has the notice of the upload, which says it.
+  await fileArrived(db, up, batchOf({}), "mine.pdf", b.sha256);
+  await q(`UPDATE upload_files SET document_id = $1 WHERE sha256 = $2`, [b.id, b.sha256]);
+  await announceFailures(log, up);
+  assert.equal(await told(up, b.id), 0);
+  await q(`DELETE FROM documents WHERE id = ANY($1)`, [[a.id, b.id, old.id]]);
+});
+
+test("a notice that several books shared becomes one for each, once, and a removed book gets none", async () => {
+  const reader = `split-${tag}`, coll = await shelf(`added-s-${tag}`, [reader]);
+  await clearBacklog();
+  const books = [await doc(`Split 1 ${tag}`, coll), await doc(`Split 2 ${tag}`, coll), await doc(`Split 3 ${tag}`, coll)];
+  await addNotice(db, { user: reader, kind: "added", key: `added:${books[0].id}`, facts: { docs: books.map((b) => Number(b.id)).reverse(), faults: [], last: new Date().toISOString() } });
+  await q(`DELETE FROM documents WHERE id = $1`, [books[2].id]);
+  await splitShared(db);
+  await splitShared(db);
+  assert.deepEqual((await addedShown(reader)).map((i) => i.title).sort(), [`Ready to search: Split 1 ${tag}`, `Ready to search: Split 2 ${tag}`]);
+});
+
+test("a withdrawn book leaves no name", async () => {
+  const reader = `wd-${tag}`, coll = await shelf(`added-w-${tag}`, [reader, ben]), gone = `Vanished ${tag}`;
+  await clearBacklog();
+  const hidden = await doc(gone, coll);
   await announceBooks(log, [reader]);
-  assert.equal((await addedOf(reader)).length, 1);
-});
-
-test("a withdrawn book leaves no name and no count in a folded entry", async () => {
-  const reader = `wd-${tag}`, coll = await shelf(`added-w-${tag}`, [reader, ben]), other = await shelf(`added-w2-${tag}`, [reader, ben]);
-  await clearBacklog();
-  const t0 = Date.now(), gone = `Vanished ${tag}`;
-  await doc(`Kept ${tag}`, coll);
-  await announceBooks(log, [reader], t0);
-  const hidden = await doc(gone, other);
-  await announceBooks(log, [reader], t0 + MIN);
-  await q(`UPDATE collections SET members = $2 WHERE name = $1`, [other, [ben]]);
-  try {
-    const text = (await addedShown(reader)).map((i) => `${i.title} ${i.body} ${i.href ?? ""}`).join(" ");
-    assert.equal(text.includes(gone), false);
-    assert.equal(text.includes(String(hidden.id)), false);
-    assert.match(text, /^1 book was added/);
-    assert.ok(text.includes(`Kept ${tag}`));
-  } finally {
-    await q(`UPDATE collections SET members = $2 WHERE name = $1`, [other, [reader, ben]]);
-  }
+  await q(`UPDATE collections SET members = $2 WHERE name = $1`, [coll, [ben]]);
+  const [i] = await addedShown(reader);
+  assert.equal(`${i.title} ${i.body} ${i.href ?? ""}`, "A book is ready to search It is no longer open to you. ");
+  assert.equal(JSON.stringify(i).includes(`/doc/${hidden.id}`), false);
   assert.equal(titleInLogs(gone), false);
-});
-
-test("the import message wins for the owner, and the owner's entries of that import are set aside; readers keep theirs", async () => {
-  const owner = `own-${tag}`, reader = `rdr-${tag}`, coll = await shelf(`added-i-${tag}`, [owner, reader]);
-  const fakeDisk = async () => ({ bavail: 500_000_000, bsize: 4096, blocks: 1_000_000_000 });
-  await clearBacklog();
-  await q(`UPDATE documents SET stage = 'ready' WHERE stage IN ('added','identified','extracted')`);
-  await q(`DELETE FROM app_state WHERE key LIKE 'notify.%'`);
-  await q(`UPDATE documents SET announced = true WHERE announced = false`);
-  const t0 = Date.now();
-  await doc(`Queued ${tag}`, coll, "added");
-  await pipelinePass(owner, log, "/nowhere", t0, fakeDisk as any); // the queue is busy, so the import starts
-  for (let i = 1; i <= IMPORT_MIN + 2; i++) {
-    await doc(`Import ${i} ${tag}`, coll, "ready");
-    await announceBooks(log, [owner, reader], t0 + i * MIN);
-  }
-  assert.equal((await addedOf(owner)).filter((n) => !n.dismissed_at).length, 1, "the owner has one entry while the import runs");
-  await q(`UPDATE documents SET stage = 'ready' WHERE title = $1`, [`Queued ${tag}`]);
-  await announceBooks(log, [owner, reader], t0 + 30 * MIN);
-  await pipelinePass(owner, log, "/nowhere", t0 + 31 * MIN, fakeDisk as any);
-  const ownerEntries = await addedOf(owner);
-  assert.ok(ownerEntries.every((n) => n.dismissed_at !== null), "the owner's entries of the import are set aside");
-  const [imp] = await q(`SELECT kind FROM notices WHERE user_id = $1 AND kind = 'import'`, [owner]);
-  assert.ok(imp, "the owner gets the import message");
-  assert.equal((await addedOf(reader)).filter((n) => !n.dismissed_at).length, 1, "a reader who is not the owner keeps the entry");
 });
 
 test("the log names what happened, never a title", async () => {

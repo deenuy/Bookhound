@@ -3,12 +3,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { KIND_ICONS, PROBLEMS, ago, markRead, setOnlyUnread, start, useNotices, useOnlyUnread, when, type Notice } from "@/notices";
+import { KIND_ICONS, ago, markRead, setOnlyUnread, start, useNotices, useOnlyUnread, when, type Notice } from "@/notices";
 
 const RECENT = 8;
 
 /** A round picture of what the notice is about. The words beside it say the same, so it is hidden from a screen reader. */
-export const NoticeIcon = ({ kind }: { kind: string }) => <span className={PROBLEMS.includes(kind) ? "notice-icon problem-kind" : "notice-icon"} aria-hidden="true"><Icon name={KIND_ICONS[kind] ?? "bell"} /></span>;
+export const NoticeIcon = ({ n }: { n: Notice }) => <span className={n.problem ? "notice-icon problem-kind" : "notice-icon"} aria-hidden="true"><Icon name={KIND_ICONS[n.kind] ?? "bell"} /></span>;
 
 /** The switch above the list, in the panel and on the page. */
 export function OnlyUnread() {
@@ -47,7 +47,7 @@ export function Bell() {
             {items.map((x) => (
               <li key={x.id} className={x.unread ? "unread" : undefined}>
                 <Link href={x.href ?? "/notices"} onClick={() => { setOpen(false); if (x.unread) quietly(markRead([x.id])); }}>
-                  <NoticeIcon kind={x.kind} />
+                  <NoticeIcon n={x} />
                   <span className="words">
                     <b>{x.title}</b>{x.unread && <span className="sr-only"> New.</span>}
                     {x.body && <span>{x.body}</span>}
@@ -73,9 +73,8 @@ export function UnreadStatus() {
 }
 
 const SHOWN_FOR = 10_000;
-// An upload keeps its notice and changes the title, which is news too. A folded book entry grows under the same id, and
-// must not pop up again for each book that joins it.
-const key = (n: Notice) => (n.kind === "added" ? `${n.id}` : `${n.id} ${n.title}`);
+// An upload keeps its notice and changes the title, which is news too.
+const key = (n: Notice) => `${n.id} ${n.title}`;
 
 /** Shows a new notice under the bell for a moment. Closing it does not mark it read, so it still waits in the list. */
 export function Banner() {
@@ -88,7 +87,7 @@ export function Banner() {
     seen.current = new Set([...(before ?? []), ...unread.map(key)]);
     const fresh = before ? unread.find((n) => !before.has(key(n))) : undefined; // what was waiting when the page opened is not news
     if (fresh) setNow(fresh);
-    else setNow((n) => unread.find((u) => n && u.id === n.id) ?? null); // read or dismissed elsewhere; otherwise the newest words, as a folded entry grows
+    else setNow((n) => unread.find((u) => n && u.id === n.id) ?? null); // read or dismissed elsewhere; otherwise the newest words
   }, [listing]);
   useEffect(() => {
     if (!now || held) return;

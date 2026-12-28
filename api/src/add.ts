@@ -9,7 +9,7 @@ import { pipeline } from "node:stream/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { aiJson, forward } from "./ai.ts";
 import { pool } from "./db.ts";
-import { batchOf, fileArrived, fileFailed, sealBatch, type Batch } from "./notify.ts";
+import { batchOf, fileArrived, fileFailed, type Batch } from "./notify.ts";
 
 const SUPPORTED = new Set([".pdf", ".epub", ".txt", ".md", ".html", ".htm", ".eml"]);
 const MAX_FILE = 2 * 1024 ** 3;
@@ -34,7 +34,7 @@ export async function add(app: FastifyInstance) {
     return req.owner ? data : { ...data, folders: [] }; // paths on the owner's disk are nobody else's business
   });
 
-  // Each file is recorded with its batch, so the bell can show one summary for the whole drop. A failure to record never fails the upload.
+  // Each file is recorded and has a notice of its own. A failure to record never fails the upload.
   const record = async (what: string, run: () => Promise<unknown>) => {
     try { await run(); } catch (e) { app.log.warn({ event: "notification.failed", job: what, code: (e as { code?: string }).code ?? "" }); }
   };
@@ -47,7 +47,7 @@ export async function add(app: FastifyInstance) {
 
   // Uploads arrive as a raw stream and go straight to disk, so a large book never sits in memory.
   app.addContentTypeParser("application/octet-stream", (_req, payload, done) => done(null, payload));
-  app.put<{ Querystring: { name?: string; batch?: string; n?: string; of?: string }; Body: Readable }>("/uploads", { onRequest: ownerOnly, bodyLimit: MAX_FILE }, async (req, reply) => {
+  app.put<{ Querystring: { name?: string; batch?: string; n?: string }; Body: Readable }>("/uploads", { onRequest: ownerOnly, bodyLimit: MAX_FILE }, async (req, reply) => {
     const batch: Batch = batchOf(req.query), name = req.query.name ?? "", shown = name.split(/[\\/]/).pop() || name;
     const fail = (reason: string) => record("upload", () => fileFailed(pool, req.user, batch, shown, reason));
     const safe = safePath(name);
@@ -72,12 +72,8 @@ export async function add(app: FastifyInstance) {
     return { ok: true, batch: batch.id };
   });
 
-  // The last file of a batch says so. Interim calls only start processing early.
-  app.post<{ Body: { batch?: string; last?: boolean } }>("/uploads/done", { onRequest: ownerOnly }, async (req, reply) => {
-    const b = req.body ?? {};
-    if (b.last && typeof b.batch === "string") await record("upload", () => sealBatch(pool, req.user, b.batch!));
-    return forward(() => "/folders/uploads")(req, reply);
-  });
+  // Files have arrived, so processing can start.
+  app.post("/uploads/done", { onRequest: ownerOnly }, forward(() => "/folders/uploads"));
 
   const change = (path: string, to = path) => app.post(path, { onRequest: ownerOnly }, forward(() => to));
   change("/folders");

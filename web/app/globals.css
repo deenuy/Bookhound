@@ -97,7 +97,7 @@ mark { background: var(--bh-highlight-user); color: inherit; padding: 0 2px; bor
 .recent-item { position: relative; } .recent-item .item { padding-right: 13px; } .recent-item .plain { position: absolute; top: 5px; right: 6px; width: 32px; height: 32px; opacity: 0; } .recent-item .plain + .plain { right: 6px; } .recent-item .item + .plain { right: 38px; } .recent-item .icon { width: 17px; }
 .recent-item:is(:hover, :focus-within) .plain { opacity: 1; } .recent-item:is(:hover, :focus-within) .item { padding-right: 76px; background: var(--bh-bg-hover); } .recent-item:is(:hover, :focus-within) .item[aria-current] { background: var(--bh-bg-active); } .recent-item .plain:hover:not(:disabled) { background: color-mix(in srgb, var(--bh-ink-primary) 12%, transparent); }
 .recent-item.pinned .item { padding-right: 46px; } .recent-item.pinned .item + .plain { opacity: 1; right: 6px; background: none; } .recent-item.pinned:is(:hover, :focus-within) .item + .plain { right: 38px; }
-.foot { border-top: 1px solid var(--bh-border-subtle); padding: 8px 12px; } .working { display: block; padding: 6px 13px; font-size: 14px; }
+.foot { border-top: 1px solid var(--bh-border-subtle); padding: 8px 12px; }
 /* Only shown when the library is kept on another computer. Quiet while connected, plain red text when not. */
 .link-state { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 50; margin: 0; padding: 4px 12px; border-radius: 999px; font-size: 13px; background: var(--bh-bg-card); border: 1px solid var(--bh-border-subtle); color: var(--bh-ink-secondary); white-space: nowrap; }
 .link-state.down { color: var(--bh-problem); border-color: var(--bh-problem); }
@@ -108,7 +108,7 @@ mark { background: var(--bh-highlight-user); color: inherit; padding: 0 2px; bor
 .segmented { display: flex; width: fit-content; max-width: 100%; border: 1px solid var(--bh-border-card); border-radius: 999px; padding: 3px; gap: 2px; } .segmented button { border: 0; padding: 5px 12px; font-size: 14px; }
 .topbar, .scrim, .shut { display: none; }
 @media (min-width: 901px) {
-  [data-nav="rail"] :is(.sidebar .label, .sidebar .wide, .twigs, .fold, .foot .working) { display: none; }
+  [data-nav="rail"] :is(.sidebar .label, .sidebar .wide, .twigs, .fold) { display: none; }
   [data-nav="rail"] .head { flex-direction: column; gap: 6px; padding: 14px 0 6px; } [data-nav="rail"] .item { width: 48px; justify-content: center; padding: 8px 0; } [data-nav="rail"] .branch[data-on] > .item { background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); } [data-nav="rail"] .foot { padding: 8px 12px; } [data-nav="rail"] .item.me { flex: none; }
 }
 

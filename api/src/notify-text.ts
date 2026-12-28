@@ -6,11 +6,12 @@ export type NoticeRow = {
   created_at: Date; read_at: Date | null; dismissed_at: Date | null; updated_at: Date;
 };
 export type FileRow = { n: number; name: string; state: string; reason: string | null; document_id: number | null };
-export type Context = { visible: Map<number, string>; files: FileRow[]; zone: string };
+export type Context = { visible: Map<number, string>; incomplete: Set<number>; files: FileRow[]; zone: string }; // incomplete: books that are ready with something missing
 export type Described = {
   title: string; body: string; href: string | null;
   files: { n: number; name: string; label: string; href: string | null; failed: boolean }[];
   actions: ("snooze" | "done")[];
+  problem?: boolean; // a person should look
 };
 
 /** Why a file failed, and what to do next. Codes come from the pipeline and the upload route, never from raw errors. */
@@ -44,7 +45,7 @@ export function describe(n: NoticeRow, ctx: Context): Described {
 
   switch (n.kind) {
     case "upload": return describeUpload(n, ctx, docHref);
-    case "added": return describeAdded(n, ctx);
+    case "added": return describeBook(n, ctx, docTitle, docHref);
     case "reminder": {
       const actions: Described["actions"] = ["snooze", "done"];
       if (docTitle === undefined) return { ...base, title: "Time to read a book", body: join([`The reminder was due at ${when(f.due, ctx.zone)}, and the book is no longer open to you`]), actions: [] };
@@ -63,36 +64,27 @@ export function describe(n: NoticeRow, ctx: Context): Described {
       body: join([`${plural(f.total ?? 0, "document")} were added: ${f.ready ?? 0} ready and ${f.failed ?? 0} failed`, f.incomplete ? `${plural(f.incomplete, "document")} can be searched but something is missing` : "", f.failed || f.incomplete ? "Open the Add page to see which" : ""]),
     };
     case "stalled": return {
-      ...base, title: "Processing has stopped", href: "/add",
+      ...base, problem: true, title: "Processing has stopped", href: "/add",
       body: join([f.reason === "models" ? "The models are not downloaded, so new documents wait" : "No document has moved for fifteen minutes", `${plural(f.waiting ?? 0, "document")} waiting`, "Open the Add page to see what is happening"]),
     };
     case "paused": return { ...base, title: "Processing is paused", href: "/add", body: join(["Documents are waiting and nothing is moving", "Resume from the Add page when you are ready"]) };
     case "failures": {
       const stage = { identify: "being identified", extract: "being read", embed: "being indexed" }[String(f.stage ?? "")] ?? "in the pipeline";
-      return { ...base, title: `${plural(f.failed ?? 0, "document")} failed in the last half hour`, href: "/add", body: join([`Most failed while ${stage}`, "Open the Add page to see why, then retry"]) };
+      return { ...base, problem: true, title: `${plural(f.failed ?? 0, "document")} failed in the last half hour`, href: "/add", body: join([`Most failed while ${stage}`, "Open the Add page to see why, then retry"]) };
     }
-    case "disk": return { ...base, title: "Little space is left on this computer", href: "/add", body: join([`About ${f.free_gb ?? 0} GB is free`, "Bookhound needs room for new documents and their indexes. Free some space or move the library"]) };
+    case "disk": return { ...base, problem: true, title: "Little space is left on this computer", href: "/add", body: join([`About ${f.free_gb ?? 0} GB is free`, "Bookhound needs room for new documents and their indexes. Free some space or move the library"]) };
   }
   return { ...base, title: "Notice", body: "" };
 }
 
-/**
- * One book that became ready, or an entry that folds several. Only the books the reader may open now are named or counted,
- * newest first, so a book that was withdrawn leaves no name and no count behind.
- */
-function describeAdded(n: NoticeRow, ctx: Context): Described {
-  const f = n.facts ?? {};
-  const base = { href: null as string | null, files: [] as Described["files"], actions: [] as Described["actions"] };
-  const docs: number[] = f.docs ?? [], missing = new Set<number>(f.faults ?? []);
-  const seen = docs.filter((id) => ctx.visible.has(id));
-  const title = (id: number) => ctx.visible.get(id) ?? "";
-  if (!seen.length) return { ...base, title: docs.length === 1 ? "A book is ready to search" : "Books are ready to search", body: join([docs.length === 1 ? "It is no longer open to you" : "Some of them are no longer open to you"]) };
-  if (docs.length === 1) return { ...base, title: `Ready to search: ${title(seen[0])}`, href: `/doc/${seen[0]}`, body: missing.has(seen[0]) ? join(["This book can be searched but something is missing"]) : "" };
-  const incomplete = seen.filter((id) => missing.has(id)).length, names = seen.slice(0, 3).map(title), more = seen.length - names.length;
-  return {
-    ...base, title: `${plural(seen.length, "book")} ${seen.length === 1 ? "was" : "were"} added`, href: "/library?sort=newest",
-    body: join([`The newest: ${names.join(", ")}${more ? `, and ${more} more` : ""}`, incomplete ? `${plural(incomplete, "book")} can be searched but something is missing` : ""]),
-  };
+const MISSING = "It can be searched, but something is missing";
+
+/** One book and what became of it. Its title is shown only while the reader may open it. */
+function describeBook(n: NoticeRow, ctx: Context, title: string | undefined, href: string | null): Described {
+  const failed = n.facts?.failed as string | undefined, base = { href, files: [], actions: [], problem: !!failed };
+  if (title === undefined) return { ...base, title: failed ? "A book could not be added" : "A book is ready to search", body: join(["It is no longer open to you"]) };
+  if (failed) return { ...base, title: `Could not be added: ${title}`, body: REASONS[failed] ?? REASONS.other };
+  return { ...base, title: `Ready to search: ${title}`, body: ctx.incomplete.has(n.document_id!) ? join([MISSING]) : "" };
 }
 
 function describeUpload(n: NoticeRow, ctx: Context, docHref: string | null): Described {
@@ -113,12 +105,13 @@ function describeUpload(n: NoticeRow, ctx: Context, docHref: string | null): Des
   if (total === 1 && files.length === 1) {
     const x = files[0], bookTitle = x.document_id != null ? ctx.visible.get(x.document_id) : undefined;
     const one = {
-      ready: { title: bookTitle ? `Ready to search: ${bookTitle}` : "Ready to search", body: "", href: bookTitle ? `/doc/${x.document_id}` : null },
-      already: { title: "Already in your library", body: "This file matches a book the library already has.", href: null },
-      failed: { title: "Could not add the file", body: REASONS[x.reason ?? "other"] ?? REASONS.other, href: null },
-    }[x.state] ?? { title: stopped ? "Upload stopped" : "Adding a file", body: stopped ? tail : STATE_LABEL[x.state] ?? "", href: null };
-    return { ...one, files: described, actions: [] };
+      ready: { title: bookTitle ? `Ready to search: ${bookTitle}` : "Ready to search", body: x.document_id != null && ctx.incomplete.has(x.document_id) ? join([MISSING]) : "", href: bookTitle ? `/doc/${x.document_id}` : null },
+      already: { title: `Already in your library: ${x.name}`, body: "This file matches a book the library already has.", href: null },
+      failed: { title: `Could not be added: ${x.name}`, body: REASONS[x.reason ?? "other"] ?? REASONS.other, href: null },
+    }[x.state] ?? { title: stopped ? "Upload stopped" : `Adding: ${x.name}`, body: stopped ? tail : STATE_LABEL[x.state] ?? "", href: null };
+    return { ...one, files: [], actions: [], problem: x.state === "failed" };
   }
+  if (failed === files.length) return { title: `${plural(failed, "file")} could not be added`, body: files.every((x) => x.reason === files[0].reason) ? REASONS[files[0].reason ?? "other"] ?? REASONS.other : "", href: null, files: described, actions: [], problem: true };
   const title = stopped ? "Upload stopped" : open ? `Adding ${plural(total, "file")}` : failed ? `${plural(total, "file")} added, with problems` : `${plural(total, "file")} added`;
   return { title, body: join([summary, tail]), href: null, files: described, actions: [] };
 }
