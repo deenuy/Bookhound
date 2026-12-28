@@ -301,7 +301,7 @@ The automated tests are in `ai/tests/test_usage.py` and `api/test/usage.test.ts`
 
 ## The Ingestion page
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
