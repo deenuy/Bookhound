@@ -1,19 +1,25 @@
 "use client";
 // The pipeline as one flow with its decisions. The words, the ways and the places come from ai/bookhound/ingestion/flow.py, which is compared with the graph that runs.
 import css from "./Flow.module.css";
+import { Icon, type IconName } from "./Icon";
 
-type Kind = "start" | "step" | "model" | "choice" | "queue" | "ready" | "gaps" | "failed";
-type Node = { id: string; kind: Kind; x: number; y: number; words: string; about: string; model: string | null };
+type Kind = "start" | "step" | "model" | "choice" | "queue" | "ready" | "gaps" | "failed" | "person";
+type Tech = "langgraph" | "postgres" | "pgvector" | "model" | "langfuse" | "library" | "code" | "files";
+type Node = { id: string; kind: Kind; x: number; y: number; words: string; about: string; model: string | null; graph: boolean; uses: [Tech, string][] };
 type Way = { from: string; to: string; words: string; corners: [number, number][] };
-export type Flow = { size: [number, number]; nodes: Node[]; ways: Way[]; frames: { name: string; asks: string; top: number; bottom: number }[];
-  inner: { id: string; words: string; left: number; top: number; right: number; bottom: number }; around: { words: string; facts: string[]; x: number; y: number }; files: string[] };
+export type Flow = { size: [number, number]; nodes: Node[]; ways: Way[]; frames: { name: string; asks: string; top: number; bottom: number; tech: Tech; runs: string }[];
+  inner: { id: string; words: string; left: number; top: number; right: number; bottom: number }; notes: { words: string; facts: string[]; x: number; y: number }[]; tech: Record<Tech, string>; files: string[] };
 
-const SIZES: Record<Kind, [number, number]> = { start: [104, 46], step: [136, 54], model: [136, 68], choice: [124, 80], queue: [112, 58], ready: [136, 46], gaps: [136, 46], failed: [136, 46] };
-const short = (model: string | null) => model?.replace(/^.*\/|:.*$/g, "") ?? "off";
+const SIZES: Record<Kind, [number, number]> = { start: [104, 46], step: [186, 50], model: [186, 50], person: [186, 34], choice: [124, 80], queue: [148, 44], ready: [186, 32], gaps: [186, 32], failed: [186, 32] }, ROW = 19;
+/** A box is as high as what it says: its name, the name of its node, the books in it, and a row for each thing it uses. */
+const sizeOf = (n: Node): [number, number] => { const [w, h] = SIZES[n.kind]; return [w, h + n.uses.length * ROW + (["ready", "gaps", "failed"].includes(n.kind) ? 18 : 0) + (n.kind === "step" && !n.graph ? -16 : 0)]; };
+const MARKS: Record<Tech, IconName> = { langgraph: "flow", postgres: "database", pgvector: "vector", model: "chip", langfuse: "trace", library: "container", code: "braces", files: "page" };
+const Mark = ({ of, x, y, size = 13 }: { of: Tech; x: number; y: number; size?: number }) => <svg x={x} y={y} width={size} height={size} viewBox="0 0 24 24" className={`${css.mark} ${css[`t_${of}`]}`}><Icon name={MARKS[of]} /></svg>;
+const stores = (tech: Tech) => tech === "postgres" || tech === "pgvector";
 
 /** Where a line that comes from (or goes to) `p` meets the edge of a shape. Lines are only level or upright. */
 function edge(n: Node, [px, py]: [number, number]): [number, number] {
-  const [w, h] = SIZES[n.kind];
+  const [w, h] = sizeOf(n);
   return Math.abs(px - n.x) > Math.abs(py - n.y) ? [n.x + (Math.sign(px - n.x) * w) / 2, n.y] : [n.x, n.y + (Math.sign(py - n.y) * h) / 2];
 }
 
@@ -31,38 +37,44 @@ function route(a: Node, b: Node, corners: [number, number][]) {
 }
 
 function Shape({ n }: { n: Node }) {
-  const [w, h] = SIZES[n.kind], x = n.x - w / 2, y = n.y - h / 2;
+  const [w, h] = sizeOf(n), x = n.x - w / 2, y = n.y - h / 2;
   if (n.kind === "choice") return <path d={`M${n.x} ${y}L${x + w} ${n.y}L${n.x} ${y + h}L${x} ${n.y}Z`} strokeLinejoin="round" />;
   if (n.kind === "queue") return <><path d={`M${x} ${y + 7}v${h - 14}a${w / 2} 7 0 0 0 ${w} 0v${14 - h}`} /><ellipse cx={n.x} cy={y + 7} rx={w / 2} ry={7} /></>;
-  return <rect x={x} y={y} width={w} height={h} rx={n.kind === "step" ? 10 : h / 2} />;
+  return <rect x={x} y={y} width={w} height={h} rx={n.kind === "start" ? h / 2 : n.kind === "step" ? 10 : 16} />;
 }
 
 function Label({ n, count }: { n: Node; count?: number }) {
-  const lines = [...n.words.split("\n"), ...(count === undefined ? [] : [count.toLocaleString()])], step = n.kind === "step" || n.kind === "model", top = n.y + 4.5 - (lines.length - 1) * 8 + (n.kind === "queue" ? 5 : 0) - (n.kind === "model" ? 13 : step ? 8 : 0);
+  const lines = n.words.split("\n"), [w, h] = sizeOf(n), left = n.x - w / 2, top = n.y - h / 2;
+  if (n.kind === "choice" || n.kind === "start") return <>{lines.map((l, i) => <text key={l} x={n.x} y={n.y + 4.5 - (lines.length - 1) * 8 + i * 16}>{l}</text>)}</>;
+  const name = top + (n.kind === "queue" ? 31 : 21), rows = top + h - n.uses.length * ROW - 6;
   return <>
-    {lines.map((l, i) => <text key={l} x={n.x} y={top + i * 16} className={count !== undefined && i ? css.model : undefined}>{l}</text>)}
-    {step && <text x={n.x} y={top + 16} className={css.code}>{n.id}</text>}
-    {n.kind === "model" && <text x={n.x} y={top + 32} className={css.model}>{short(n.model)}</text>}
+    <text x={n.x} y={name}>{lines[0]}</text>
+    {n.graph && <><text x={n.x} y={name + 16} className={css.code}>{n.id}</text><Mark of="langgraph" x={left + w - 22} y={top + 7} size={15} /></>}
+    {count !== undefined && <text x={n.x} y={name + 17} className={css.count}>{count.toLocaleString()}</text>}
+    {n.uses.map(([tech, words], i) => <g key={words} className={css[`t_${tech}`]}><rect x={left + 6} y={rows + i * ROW} width={w - 12} height={ROW - 2} rx={5} className={css.chip} />
+      <Mark of={tech} x={left + 10} y={rows + i * ROW + 2} /><text x={left + 27} y={rows + i * ROW + 12.5} className={stores(tech) ? css.table : css.use}>{words}</text></g>)}
   </>;
 }
 
-const LEGEND: [Kind, string][] = [["step", "Code"], ["model", "Calls a model"], ["choice", "Decision"], ["queue", "Queue in Postgres"]];
+const LEGEND: [Kind, string][] = [["step", "Code"], ["model", "Calls a model"], ["choice", "Decision"], ["queue", "Queue"], ["person", "A person"]];
 
 export function FlowPicture({ flow, now, counts }: { flow: Flow; now?: string; counts?: Record<string, number> }) {
   const at = new Map(flow.nodes.map((n) => [n.id, n])), [w, h] = flow.size, { inner } = flow;
   return (
     <>
       <ul className={css.legend} aria-hidden="true">{LEGEND.map(([k, name]) => <li key={k}><svg viewBox="-1 -1 30 20" width="30" height="20" className={css[k]}>
-        {k === "choice" ? <path d="M14 0L28 9L14 18L0 9Z" /> : k === "queue" ? <><path d="M3 3v12a11 3 0 0 0 22 0V3" /><ellipse cx="14" cy="3" rx="11" ry="3" /></> : <rect width="28" height="18" rx={k === "model" ? 9 : 4} />}</svg>{name}</li>)}
+        {k === "choice" ? <path d="M14 0L28 9L14 18L0 9Z" /> : k === "queue" ? <><path d="M3 3v12a11 3 0 0 0 22 0V3" /><ellipse cx="14" cy="3" rx="11" ry="3" /></> : <rect width="28" height="18" rx={k === "model" || k === "person" ? 9 : 4} />}</svg>{name}</li>)}
         {now && <li><svg viewBox="-2 -2 32 22" width="30" height="20" className={css.now}><rect width="28" height="18" rx="4" /></svg>Running now</li>}</ul>
+      <ul className={css.legend} aria-hidden="true"><li>What a step uses and writes to:</li>{(Object.keys(MARKS) as Tech[]).map((k) => <li key={k}><span className={`${css.badge} ${css[`t_${k}`]}`}><Icon name={MARKS[k]} /></span>{flow.tech[k]}{k === "langgraph" && " node"}{k === "postgres" && " table"}{k === "pgvector" && " column"}</li>)}</ul>
       <div className={css.scroll}>
         <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="The pipeline as one flow with its decisions. The list below says the same in words." className={css.flow}>
           <defs><marker id="flow-tip" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0.6L7.4 4L0 7.4z" className={css.tip} /></marker></defs>
           {flow.frames.map((f) => <g key={f.name}><rect x={1} y={f.top + 1} width={w - 2} height={f.bottom - f.top - 2} rx={16} className={css.frame} />
-            <text x={20} y={f.top + 32} className={css.title}>{f.name}<tspan dx={12} className={css.asks}>{f.asks}</tspan></text></g>)}
+            <text x={20} y={f.top + 32} className={css.title}>{f.name}<tspan dx={12} className={css.asks}>{f.asks}</tspan></text>
+            <text x={w - 42} y={f.top + 32} className={css.runs}>{f.runs}</text><Mark of={f.tech} x={w - 36} y={f.top + 19} size={17} /></g>)}
           <g className={inner.id === now ? `${css.inner} ${css.now}` : css.inner}><rect x={inner.left} y={inner.top} width={inner.right - inner.left} height={inner.bottom - inner.top} rx={14} />
             <text x={inner.left + 12} y={inner.top + 20}>{inner.words}</text><text x={inner.left + 12} y={inner.top + 36} className={css.code}>{inner.id}</text></g>
-          <text x={flow.around.x} y={flow.around.y}>{flow.around.words}{flow.around.facts.map((f) => <tspan key={f} x={flow.around.x} dy={26} className={css.fact}>{f}</tspan>)}</text>
+          {flow.notes.map((n) => <text key={n.words} x={n.x} y={n.y}>{n.words}{n.facts.map((f) => <tspan key={f} x={n.x} dy={22} className={css.fact}>{f}</tspan>)}</text>)}
           {flow.ways.map((v) => { const a = at.get(v.from)!, b = at.get(v.to)!, r = route(a, b, v.corners); return <g key={`${v.from} ${v.to}`}><path d={r.d} className={css.way} markerEnd="url(#flow-tip)" />
             {v.words && <text x={r.say.x} y={r.say.y} className={css.word} textAnchor={r.say.end ? "end" : "start"}>{v.words}</text>}</g>; })}
           {flow.nodes.map((n) => <g key={n.id} className={`${css.node} ${css[n.kind]} ${n.kind === "model" && !n.model ? css.off : ""} ${n.id === now ? css.now : ""}`}><title>{n.about}</title><Shape n={n} /><Label n={n} count={counts?.[n.id]} /></g>)}
@@ -76,5 +88,6 @@ export function FlowPicture({ flow, now, counts }: { flow: Flow; now?: string; c
 export function FlowList({ flow }: { flow: Flow }) {
   const name = (id: string) => flow.nodes.find((n) => n.id === id)!.words.replace("\n", " ");
   return <ol>{flow.nodes.map((n) => { const ways = flow.ways.filter((v) => v.from === n.id); return <li key={n.id}><b>{name(n.id)}</b>{(n.kind === "step" || n.kind === "model") && <> <code>{n.id}</code></>}: {n.about}{" "}
+    {n.uses.length > 0 && <span>{n.uses.map(([tech, words]) => `${stores(tech) ? "Writes to" : flow.tech[tech]}${stores(tech) ? "" : ":"} ${words}`).join(". ")}. </span>}
     {ways.length > 0 && <span>{ways.map((v) => `${v.words ? `${v.words[0].toUpperCase()}${v.words.slice(1)}` : "Then"}: ${name(v.to)}`).join(". ")}.</span>}</li>; })}</ol>;
 }

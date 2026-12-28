@@ -1,55 +1,59 @@
 #!/bin/bash
-# Puts the light app that was just built in Applications, over the one that is there, and sets up the launch agent that keeps it up to date.
-# An open app is closed first, and opened again.
+# Puts the light app that was just built in Applications, over the one that is there. An open app is closed first, and opened again.
 #   install.sh [https://address-of-the-library]     without an address, the app keeps the one it has, or asks for it
-#   install.sh remove-updates                       stops the automatic updates. The app stays
+#   install.sh rollback                             go back to the app before this one
+#   install.sh status                               which build is installed, and whether an earlier one is kept
 set -euo pipefail
 cd "$(dirname "$0")/.."
-LABEL="com.bookhound.mac-app-update"; AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"; APP="/Applications/Bookhound.app"
-DATA="$HOME/Library/Application Support/Bookhound"; LOG="$HOME/Library/Logs/Bookhound"
+ID="com.deenugengiti.bookhound"; NEW="${BOOKHOUND_NEW:-dist/light/mac-arm64/Bookhound.app}"
+APP="${BOOKHOUND_APP:-/Applications/Bookhound.app}"; DATA="${BOOKHOUND_HOME:-$HOME/Library/Application Support/Bookhound}"
+# There is one Bookhound.app on this Mac, ever. macOS lists every folder that ends in .app as an application, so the earlier build is kept as a zip file.
+# Only the inside of Bookhound.app changes and not the folder itself, so the Dock and Launchpad keep one icon.
+EARLIER="$DATA/earlier.zip"; SIDE="$(dirname "$APP")/.Bookhound-update" # beside the app, because a move inside one disk can not stop halfway
 
-if [ "${1:-}" = remove-updates ]; then
-  launchctl bootout "gui/$UID/$LABEL" 2>/dev/null || true
-  rm -f "$AGENT"; echo "Updates are off. Bookhound stays installed."; exit
-fi
-command -v gh >/dev/null && gh auth status >/dev/null 2>&1 || { echo "The updates need the GitHub command, signed in: brew install gh && gh auth login"; exit 1; }
-case "${1:-}" in "" | https://*) ;; *) echo "The address must start with https://"; exit 1 ;; esac
-NEW="dist/light/mac-arm64/Bookhound.app"
-[ -d "$NEW" ] || { echo "Build it first: make mac-app-deploy"; exit 1; }
-[ ! -d "$APP/Contents/Resources/runtime" ] || { echo "$APP is the full app, with a library of its own. Move it away first."; exit 1; }
+number() { /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$1/Contents/Info.plist" 2>/dev/null || echo none; }
 running() { pgrep -f "^$APP/Contents/MacOS/" >/dev/null; }
 again=""
-if running; then
+close() {
+  running || return 0
   again=yes; echo "Closing Bookhound"
-  osascript -e 'tell application id "com.deenugengiti.bookhound" to quit' >/dev/null || true
-  for _ in $(seq 40); do running || break; sleep 0.5; done
-  if running; then echo "Bookhound did not close. Nothing was changed."; exit 1; fi
-fi
-launchctl bootout "gui/$UID/$LABEL" 2>/dev/null || true # so that no update runs at the same time
+  osascript -e "tell application id \"$ID\" to quit" >/dev/null || true
+  for _ in $(seq 40); do running || return 0; sleep 0.5; done
+  echo "Bookhound did not close. Nothing was changed."; exit 1
+}
+restore() { # after a power cut in the middle of a swap, the old build is still beside the app
+  if [ ! -d "$APP/Contents" ] && [ -d "$SIDE/old" ]; then mkdir -p "$APP"; mv "$SIDE/old" "$APP/Contents"; fi
+  rm -rf "$SIDE"
+}
+swap() { # puts SIDE/new in place, and keeps what was there. If that fails, the old one is put back
+  [ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$SIDE/new/Contents/Info.plist" 2>/dev/null)" = "$ID" ] && codesign --verify --deep --strict "$SIDE/new" \
+    || { rm -rf "$SIDE"; echo "The new app is damaged. Nothing was changed."; exit 1; }
+  mkdir -p "$APP" "$DATA"
+  if [ -d "$APP/Contents" ]; then
+    ditto -c -k --keepParent "$APP" "$EARLIER.part"
+    mv "$APP/Contents" "$SIDE/old"
+  fi
+  mv "$SIDE/new/Contents" "$APP/Contents" || { restore; echo "The new app could not be put in place. The old one is back."; exit 1; }
+  [ ! -f "$EARLIER.part" ] || mv "$EARLIER.part" "$EARLIER"
+  rm -rf "$SIDE"; touch "$APP" # macOS reads the version and the icon again
+}
+finish() { echo "Bookhound build $(number "$APP") is in Applications."; [ -z "$again" ] || open "$APP"; }
 
-# Only the inside of Bookhound.app changes, so an app that is there already keeps its place in the Dock. The built copy is moved, not copied: macOS would list two.
-codesign --verify --deep --strict "$NEW"
-SIDE="/Applications/.Bookhound-update"; rm -rf "$SIDE"; mkdir "$SIDE"; ditto "$NEW/Contents" "$SIDE/Contents"
-mkdir -p "$APP"; [ ! -d "$APP/Contents" ] || mv "$APP/Contents" "$SIDE/old"
-mv "$SIDE/Contents" "$APP/Contents"; rm -rf "$SIDE" "$NEW"; touch "$APP"
-LS=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-"$LS" -u "$PWD/$NEW" >/dev/null 2>&1 || true; "$LS" -f "$APP"
-mkdir -p "$DATA" "$LOG" "$(dirname "$AGENT")"
-rm -f "$DATA"/update/{keep,previous,ready}.zip "$DATA"/update/{ready.json,skip} # they belong to the app that was here before
-[ -z "${1:-}" ] || { printf '{"url": "%s"}\n' "${1%/}" > "$DATA/server.json"; chmod 600 "$DATA/server.json"; }
-cat > "$AGENT" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$APP/Contents/Resources/update.sh</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>StartInterval</key><integer>900</integer>
-  <key>WatchPaths</key><array><string>$DATA/update/request</string></array>
-  <key>StandardOutPath</key><string>$LOG/update.log</string>
-  <key>StandardErrorPath</key><string>$LOG/update.log</string>
-</dict></plist>
-PLIST
-launchctl bootstrap "gui/$UID" "$AGENT"
-echo "Bookhound is in Applications, and looks for a new build every 15 minutes. Log: $LOG/update.log"
-[ -z "$again" ] || open "$APP"
+case "${1:-}" in
+  status) echo "installed: build $(number "$APP"), earlier build kept: $([ -f "$EARLIER" ] && echo yes || echo no)" ;;
+  rollback)
+    [ -f "$EARLIER" ] || { echo "There is no earlier build."; exit 1; }
+    close; restore; mkdir "$SIDE"; ditto -x -k "$EARLIER" "$SIDE"; mv "$SIDE/Bookhound.app" "$SIDE/new"; swap; finish ;;
+  "" | https://*)
+    [ -d "$NEW" ] || { echo "Build it first: make mac-app-deploy"; exit 1; }
+    [ ! -d "$APP/Contents/Resources/runtime" ] || { echo "$APP is the full app, with a library of its own. Move it away first."; exit 1; }
+    close; restore; mkdir "$SIDE"; ditto "$NEW" "$SIDE/new"; swap
+    rm -rf "$NEW" # macOS would list two
+    LS=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [ "$APP" = /Applications/Bookhound.app ]; then "$LS" -u "$PWD/$NEW" >/dev/null 2>&1 || true; "$LS" -f "$APP"; fi
+    AGENT="$HOME/Library/LaunchAgents/com.bookhound.mac-app-update.plist" # from the time when the app looked for new builds on GitHub
+    if [ "$APP" = /Applications/Bookhound.app ] && [ -f "$AGENT" ]; then launchctl bootout "gui/$UID/com.bookhound.mac-app-update" 2>/dev/null || true; rm -f "$AGENT"; fi
+    [ -z "${1:-}" ] || { printf '{"url": "%s"}\n' "${1%/}" > "$DATA/server.json"; chmod 600 "$DATA/server.json"; }
+    finish ;;
+  *) echo "Use: install.sh [https://address], install.sh rollback, install.sh status"; exit 2 ;;
+esac

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
+import { Fold } from "@/components/Fold";
 import { useMe } from "@/components/Shell";
 import { Age, Tip } from "@/components/Tip";
 import { Problem, useApi } from "@/components/ui";
@@ -39,7 +40,7 @@ function Numbers() {
   if (!s) return <Problem text={error} />;
   const all = Object.values(s.types).reduce((a, n) => a + n, 0);
   return (
-    <section><h2>The library in numbers</h2>
+    <Fold name="The library in numbers" id="numbers">
       <div className={css.stats}><dl>
         <Tile n={all.toLocaleString()} name="Documents" note={`${short(s.pages)} pages`} href="/library" />
         {KINDS.filter(([k], i) => i < 4 || s.types[k]).map(([k, name]) => <Tile key={k} n={(s.types[k] ?? 0).toLocaleString()} name={name} href={`/library?type=${k}`} />)}
@@ -55,7 +56,7 @@ function Numbers() {
           <Tile n={size(s.storage.files + s.storage.database + s.storage.pictures)} name="Total storage" about={`Your files, the database and ${size(s.storage.pictures)} of cover pictures.`} />
         </>}
       </dl></div>
-    </section>
+    </Fold>
   );
 }
 
@@ -112,17 +113,15 @@ export default function Page() {
       <h1>Ingestion</h1>
       <p className={css.note}>How a file becomes a book that you can search and ask, and what became of each one.{me.owner && <> <Link href="/add">Add documents</Link></>}</p>
       <Numbers />
-      <section>
-        <h2>Workflow</h2>
+      <Fold name="Workflow" id="workflow">
         <Problem text={flowError} />
         {flow && <div className={css.box}>
           <FlowPicture flow={flow} now={step?.name} counts={data && !q ? { ready: data.counts.ready - data.counts.incomplete, gaps: data.counts.incomplete, failed: data.counts.failed } : undefined} />
-          <p className={css.foot}>Two LangGraph graphs, <code>{flow.files[0]}</code> and <code>{flow.files[1]}</code>. A test compares this picture with the graphs that run.</p>
+          <p className={css.foot}>Two LangGraph graphs, <code>{flow.files[0]}</code> and <code>{flow.files[1]}</code>. A test compares this picture with the graphs that run, and the tables with the database. Results of the evals are on <Link href="/quality">Quality</Link>, answers to label on <Link href="/review">Review answers</Link>, and tokens on <Link href="/usage">AI usage</Link>.</p>
           <details><summary>Show the flow in words</summary><FlowList flow={flow} /></details>
         </div>}
-      </section>
-      <section>
-        <h2>History</h2>
+      </Fold>
+      <Fold name="History" id="history">
         <div className={css.controls}>
           <div className={css.pills} role="group" aria-label="State">{FILTERS.map(([k, name, n]) => <button key={k} aria-pressed={filter === k} onClick={() => { setFilter(k); setOffset(0); }}>{k && <StateIcon of={k} />}{name}{data && <span className={css.count}>{` ${(data.counts[n] ?? 0).toLocaleString()}`}</span>}</button>)}</div>
           <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Find a title" aria-label="Find a title" />
@@ -144,7 +143,7 @@ export default function Page() {
             <td>{b.working ? "Now" : b.stage === "ready" || b.stage === "failed" ? <Age at={b.at} /> : "Not yet"}</td></tr>; })}</tbody></table></div>
           : <p className="empty">{q ? "No title matches." : filter ? "None at the moment." : "No books yet."}</p>)}
         {data && total > data.page && <p className={css.pager}><button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - data.page))}>Newer</button><span>{(offset + 1).toLocaleString()} to {Math.min(offset + data.page, total).toLocaleString()} of {total.toLocaleString()}</span><button disabled={offset + data.page >= total} onClick={() => setOffset(offset + data.page)}>Older</button></p>}
-      </section>
+      </Fold>
     </div>
   );
 }

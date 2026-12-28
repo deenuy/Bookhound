@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerSaveBlocker, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, screen, session, shell } from "electron";
 
 const here = import.meta.dirname, quiet = Boolean(process.env.BOOKHOUND_QUIET); // the tests: no window and no icon in the Dock
 if (quiet) app.setActivationPolicy?.("accessory");
@@ -103,8 +103,6 @@ async function start() {
     const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { properties: ["openDirectory"], buttonLabel: "Add folder", message: "Choose a folder of PDFs, EPUBs or notes" });
     return r.canceled ? null : r.filePaths[0];
   });
-  offerUpdate();
-  setInterval(offerUpdate, 30_000);
   if (server || !existsSync(runtime)) {
     show();
     return server ? connectRemote() : undefined;
@@ -150,29 +148,6 @@ async function choose(typed) {
   return "";
 }
 
-/** The update script has a newer app ready, and puts it in place as soon as this one has quit. */
-let offered = 0, notice = null; // kept, or the message is forgotten before it is clicked
-function offerUpdate() {
-  const build = Number(readJson("update/ready.json").build);
-  if (!(build > Number(about.number ?? 0)) || build === offered) return;
-  offered = build;
-  menu();
-  if (quiet) return;
-  notice = new Notification({ title: "A new Bookhound is ready", body: "It is installed when you quit. Click to restart now." });
-  notice.on("click", restart);
-  notice.show();
-}
-let restarting = false;
-function restart() {
-  restarting = true;
-  askToInstall("reopen");
-  app.quit();
-}
-/** The updater watches this file, so a waiting update goes in at once and not at its next check. */
-function askToInstall(then) {
-  try { writeFileSync(data("update/request"), then); } catch { /* the next check installs it */ }
-}
-
 /** Waits until the server answers, then shows its library. Runs again when the window reports that the server has gone. */
 async function connectRemote() {
   if (connecting) return;
@@ -208,9 +183,9 @@ async function stayAwake() {
 }
 
 function menu() {
-  const mac = process.platform === "darwin", update = offered ? [{ label: "Restart to update", click: restart }, { type: "separator" }] : [];
+  const mac = process.platform === "darwin";
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(mac ? [{ role: "appMenu", submenu: [{ role: "about" }, { type: "separator" }, ...update, { role: "services" }, { type: "separator" },
+    ...(mac ? [{ role: "appMenu", submenu: [{ role: "about" }, { type: "separator" }, { role: "services" }, { type: "separator" },
       { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }] : []),
     { label: "File", submenu: [
       { label: "Add documents", accelerator: "CmdOrCtrl+O", click: () => { show(); if (ready) window.loadURL(`${home()}/add`); } },

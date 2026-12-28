@@ -317,6 +317,9 @@ The parts of the pipeline could be seen in five places: the Add page, `make prog
 | I2 | The owner also sees the storage: vectors, database, original files and the total. Another reader does not, because sizes on the disk are of the whole library |
 | I3 | A number that needs an explanation has a small "i" with one plain sentence. Nothing else stands under it |
 | I4 | A picture of the pipeline as one flow: what is code, what calls a model and which one, every decision with both ways out, the loop, the queue between the phases, and what happens after a failure. A test compares it with the LangGraph graphs that run, so it can not go out of date. It can be looked at and not changed, and the same is there in words |
+| I4a | Every box shows what it uses, with a mark and the name: the library, the model, and the table or column its result is written to. A box that is a node of LangGraph carries its mark, so it is plain what the graph does and what is done around it. A test looks up every table and column in the database |
+| I4b | The last part of the picture shows how quality is watched: the trace of each run, the scores, the answers that a person reads and labels, the golden questions, the evals and the change that follows. It shows only what exists, and which steps a person does |
+| I4c | Each part of the page can be hidden under its heading, and the browser remembers it |
 | I5 | The step that runs now is lit in the picture, and its book is the first in the history, marked Now. The page renews itself every five seconds while it is on the screen |
 | I6 | A history of the books: the one in work, marked Now, then the last processed first, and those that wait at the end. For each: state, pages, the models that worked on it, vectors, catalogue entry, cover, and how long ago it was processed, such as 3h or 2d, with the exact time in a note. An arrow in the heading shows the order. Correcting a title does not move a book |
 | I7 | The history can be cut down to one state and searched by title |
@@ -345,7 +348,7 @@ The automated tests are in `ai/tests/test_pipeline.py`. By hand: add a document 
 
 ### The need
 
-The library runs on a computer that is always on. The laptop should show it like an app of its own, keep no copy of the library, and never need to be updated by hand.
+The library runs on a computer that is always on. The laptop should show it like an app of its own, keep no copy of the library, and be rebuilt without anyone thinking of it.
 
 ### What it must do
 
@@ -354,17 +357,17 @@ The library runs on a computer that is always on. The laptop should show it like
 | M1 | The app shows the library kept on another computer. It installs no database, no models and no services |
 | M2 | The first start asks for the address, checks it, and keeps it |
 | M3 | It says when the library is away, and comes back by itself |
-| M4 | A change to the app that is merged to `main` is built, tested and published without anyone doing it by hand |
-| M5 | The Mac installs a new build by itself, only when the app is closed, and only if it is proved to come from this repository |
-| M6 | An open app says that a new build is ready, and one click restarts into it |
+| M4 | A push that changes the app builds, tests and installs it first, without anyone thinking of it. A push that does not change it is not slower |
+| M5 | If a test of the app fails, nothing is installed and nothing is pushed |
+| M6 | An open app is closed for the change and opened again |
 | M7 | **One app and one icon.** An update overwrites the app. It never leaves a second one in Applications, Launchpad, Spotlight or the Dock |
 | M8 | One command goes back to the build before |
 | M9 | One command builds the app from the code on this Mac and puts it in place |
 
 ### Left out
 
-An app for other people to download, because that needs an Apple Developer account. Intel Macs, Windows and Linux.
+An app for other people to download, because that needs an Apple Developer account. Builds on GitHub: its free Macs were often not to be had. Intel Macs, Windows and Linux.
 
 ### How to tell that it works
 
-The tests in `desktop/test/` run the built app and the update script. By hand: `make mac-app-status`, and the steps in [MAC-APP-RUNBOOK.md](MAC-APP-RUNBOOK.md).
+The tests in `desktop/test/` run the built app, the install script and the hook. By hand: `make mac-app-status`, and the steps in [MAC-APP-RUNBOOK.md](MAC-APP-RUNBOOK.md).

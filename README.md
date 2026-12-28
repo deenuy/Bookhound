@@ -15,7 +15,7 @@ Bookhound is a private search engine and research assistant for your own books a
 
 It is also built for learning. Search, an LLM agent, recommendations and evals work together here in code that is short enough to read, and you can change one part and measure what happened.
 
-**Status:** version 0.3.0, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
+**Status:** version 0.4.0, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
 
 [What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
 
@@ -265,13 +265,14 @@ Memory guide for the default models: about 6.6 GB for chat and vision and 1 GB f
 
 ## Build the Mac app
 
-**To show a library that runs on another computer**, such as the Mac mini above, use the light app. It holds no database and no models, and updates itself:
+**To show a library that runs on another computer**, such as the Mac mini above, use the light app. It holds no database and no models:
 
 ```bash
 make mac-app-deploy SERVER=https://<machine>.<tailnet>.ts.net
+make mac-app-on-push      # rebuild it before each push that changes it
 ```
 
-The [Mac app runbook](docs/MAC-APP-RUNBOOK.md) explains the updates, how to go back, and what is checked.
+The [Mac app runbook](docs/MAC-APP-RUNBOOK.md) explains how it is updated, how to go back, and what is checked.
 
 **To keep the library on this Mac**, build the full app. You need Xcode command line tools, Node 22.18 or later, and uv.
 
