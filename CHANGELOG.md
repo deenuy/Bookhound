@@ -4,12 +4,19 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
-## Unreleased
+## What's New in Bookhound 0.5.0 - 2026-12-28
+
+Bookhound's own logs can now be searched like its books.
 
 ### New Features
 
 - Added a Logs page that searches the logs of every service from the last 45 days, by words, exact codes and time, making it quick to follow one question or one book from start to end. It is off until you turn it on, and it needs OpenSearch.
 - Added separation from other projects on a shared OpenSearch server, preventing Bookhound from reading, changing or deleting anything that is not its own.
+
+### Known limitations
+
+- The words that people search for or ask are never in the logs, so you find the event, its time and its result, and not the text.
+- The server that holds the logs has to be installed and started by you, and it uses close to 1 GB of memory. Settings: `LOG_SEARCH`, `OPENSEARCH_URL` and `LOG_SEARCH_DAYS`. No database change.
 
 ## What's New in Bookhound 0.4.0 - 2026-12-28
 
