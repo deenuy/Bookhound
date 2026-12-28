@@ -81,6 +81,7 @@
 .facets .facet { min-width: 0; }
 @media (max-width: 760px) {
   .body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .main { order: -1; }  /* the results come first on a phone; the narrowing facets come after them */
   .facets { position: static; grid-template-columns: 1fr; }
   .facet ul { display: flex; flex-wrap: wrap; gap: 4px; }
   .facet li { flex: 0 1 auto; }
@@ -96,3 +97,10 @@
   .search { margin-inline: 0; }
   .took { margin-left: 0; }
 }
+.sources { margin: 0 0 14px; font-size: 13px; color: var(--bh-ink-secondary); }
+.sources summary { cursor: pointer; color: var(--bh-ink-muted); padding: 4px 0; }
+.tableWrap { overflow-x: auto; margin-top: 6px; }
+.sources table { border-collapse: collapse; width: 100%; min-width: 620px; }
+.sources th, .sources td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--bh-border-subtle); vertical-align: top; white-space: nowrap; }
+.sources td:last-child { white-space: normal; }
+.sources th[scope="row"] { font-weight: 600; color: var(--bh-ink-primary); font-family: var(--font-code); }

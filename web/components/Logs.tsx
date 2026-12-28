@@ -9,7 +9,7 @@ import { Problem, useApi } from "./ui";
 import css from "./Logs.module.css";
 
 type Bucket = { key: string; count: number };
-type Line = { id: string; ts: string; level: string; service: string; event: string; detail: string; code: string | null; request_id: string | null; run_id: string | null; document_id: string | null; route: string | null; highlight: Record<string, string[]>; score: number | null; sort: (number | string)[] };
+type Line = { id: string; ts: string; level: string; service: string; event: string; detail: string; text: string; source: string; approx: boolean; method: string | null; status: number | null; code: string | null; request_id: string | null; run_id: string | null; document_id: string | null; route: string | null; highlight: Record<string, string[]>; score: number | null; sort: (number | string)[] };
 type Result = {
   total: number; relation: string; took_ms: number; lines: Line[];
   facets: { levels: Bucket[]; services: Bucket[]; codes: Bucket[] };
@@ -17,7 +17,8 @@ type Result = {
   next: string | null; window: { gte: string; lte: string }; note?: string;
   query: { words: string[]; phrases: string[]; filters: { field: string; key: string; value: string }[] };
 };
-type Shipper = { state: "unknown" | "stopped" | "waiting" | "behind" | "current"; detail: string; behind_seconds: number | null; pending_bytes?: number; newest_shipped?: string; last_ok_at?: string };
+type Source = { sent: number; rejected: number; too_old: number; withheld: number; dropped: Record<string, number>; last_line: string; last_sent: string };
+type Shipper = { state: "unknown" | "stopped" | "waiting" | "behind" | "current"; detail: string; behind_seconds: number | null; pending_bytes?: number; newest_shipped?: string; last_ok_at?: string; sources?: Record<string, Source> };
 type Status = { enabled: boolean; days: number; opensearch: { state: "off" | "up" | "down"; version: string | null; detail: string; count: number | null }; shipper: Shipper | null; checked_at: string };
 type Detail = { line: Record<string, unknown> & { id: string }; around: Line[] };
 
@@ -154,6 +155,7 @@ export function LogSearch() {
         <h1>Logs</h1>
         <StatusLine s={s} error={status.error} />
       </header>
+      {s?.shipper?.sources && <SourcesTable sources={s.shipper.sources} />}
 
       {off ? (
         <p className={css.notice}>Log search is off. Set <code>LOG_SEARCH=on</code> in .env and start the ship-logs service. The services keep writing their logs to their files either way.</p>
@@ -227,7 +229,7 @@ export function LogSearch() {
                         <span className={css.time}>{t.day && <small>{t.day}</small>}{t.clock}</span>
                         <span className={`${css.level} ${css[LEVEL_TONE[l.level] ?? "info"]}`}>{l.level || "?"}</span>
                         <span className={css.service}>{l.service}</span>
-                        <span className={css.text}><span className={css.event}>{l.event}</span>{l.detail && <span className={css.detail}>{<Marked text={l.highlight.detail?.[0] ?? l.detail} />}</span>}{l.highlight["err.message"] && <span className={css.detail}><Marked text={l.highlight["err.message"][0]} /></span>}</span>
+                        <span className={css.text}><span className={css.event}>{l.event}</span>{(l.detail || l.text) && <span className={css.detail}><Marked text={l.highlight.text?.[0] ?? l.highlight.detail?.[0] ?? (l.text || l.detail)} /></span>}{l.highlight["err.message"] && <span className={css.detail}><Marked text={l.highlight["err.message"][0]} /></span>}</span>
                         {l.code && <span className={css.code}>{l.code}</span>}
                       </button>
                       {expanded && <div id={`line-${l.id}`} className={css.open}><LineView d={detail} error={detailError} onSearch={(next) => go(next)} /></div>}
@@ -290,6 +292,38 @@ function LineView({ d, error, onSearch }: { d: Detail | null; error: string; onS
 
 const ORDER = ["ts", "level", "service", "event", "detail", "code", "route", "request_id", "run_id", "trace_id", "document_id"];
 const order = (k: string) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);
+
+/** Per source: what was last read and sent, how much was sent, what was dropped and why. Dropped counts are lines that were read and not stored. */
+function SourcesTable({ sources }: { sources: Record<string, Source> }) {
+  const names = Object.keys(sources).sort();
+  return (
+    <details className={css.sources}>
+      <summary>Sources</summary>
+      <div className={css.tableWrap}>
+        <table>
+          <thead><tr><th>Source</th><th>Last line seen</th><th>Last line sent</th><th>Sent</th><th>Too old</th><th>Text kept back</th><th>Dropped, by reason</th></tr></thead>
+          <tbody>
+            {names.map((n) => {
+              const v = sources[n];
+              const dropped = Object.entries(v.dropped).filter(([, c]) => c > 0).map(([r, c]) => `${r} ${c.toLocaleString("en-GB")}`).join(", ");
+              return (
+                <tr key={n}>
+                  <th scope="row">{n}</th>
+                  <td>{v.last_line ? stamp(v.last_line) : "none yet"}</td>
+                  <td>{v.last_sent ? stamp(v.last_sent) : "none yet"}</td>
+                  <td>{v.sent.toLocaleString("en-GB")}</td>
+                  <td>{v.too_old.toLocaleString("en-GB")}</td>
+                  <td>{v.withheld.toLocaleString("en-GB")}</td>
+                  <td>{dropped || "none"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
 
 /** Whether the logs are being searched, and how far behind the newest lines are. Said in words, never as a bare number. */
 function StatusLine({ s, error }: { s: Status | null; error: string }) {
