@@ -226,7 +226,7 @@ export function LogSearch() {
                   return (
                     <li key={l.id} className={css.item}>
                       <button data-row aria-expanded={expanded} aria-controls={`line-${l.id}`} className={css.row} onClick={() => open(l.id)}>
-                        <span className={css.time}>{t.day && <small>{t.day}</small>}{t.clock}</span>
+                        <span className={css.time} title={l.approx ? "Approximate: the line has no time of its own, so this is the time of the line before it" : undefined}>{t.day && <small>{t.day}</small>}{l.approx ? "~" : ""}{t.clock}</span>
                         <span className={`${css.level} ${css[LEVEL_TONE[l.level] ?? "info"]}`}>{l.level || "?"}</span>
                         <span className={css.service}>{l.service}</span>
                         <span className={css.text}><span className={css.event}>{l.event}</span>{(l.detail || l.text) && <span className={css.detail}><Marked text={l.highlight.text?.[0] ?? l.highlight.detail?.[0] ?? (l.text || l.detail)} /></span>}{l.highlight["err.message"] && <span className={css.detail}><Marked text={l.highlight["err.message"][0]} /></span>}</span>
