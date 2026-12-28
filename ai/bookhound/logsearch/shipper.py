@@ -60,6 +60,8 @@ def json_doc(raw: bytes, first_day: date, source: str, seq: int):
         return "old", None
     # Only the fields the template lists are kept. Anything else is dropped here, so it is never stored.
     doc = {k: v for k, v in line.items() if k in S.PROPERTIES}
+    if doc.get("level") == "warn":  # the Node services write the short word, and one level must not be counted as two
+        doc["level"] = "warning"
     if "err" in doc:
         err = doc["err"] if isinstance(doc["err"], dict) else {}
         doc["err"] = {k: err[k] for k in ("type", "message", "stack") if k in err}
