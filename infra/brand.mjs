@@ -53,15 +53,16 @@ for (const [name, isDark] of [["light", false], ["dark", true]]) {
 const name = word("wordmark.svg", 470, 210, 98, "#000000"), line = word("tagline.svg", 472, 356, 27, MUTED), motto = word("motto.svg", 472, 408, 21, MUTED);
 save("docs/images/bookhound-social.png", png(svg(1280, 640, `<path fill="${CANVAS}" d="M0 0h1280v640H0z"/><g transform="translate(100 160) scale(.3125)">${badge(false)}</g>${name.svg}${line.svg}${motto.svg}`), 1280));
 
-// The Mac app: full squares. macOS cuts the corners, so nothing is rounded, inset or shaded here
+// The Mac app: the light badge on a full white square. macOS cuts the corners of the square, so nothing is rounded or shaded here
+const app = svg(1024, 1024, `<path fill="${WHITE}" d="M0 0h1024v1024H0z"/><g transform="translate(112.6 112.6) scale(.78)">${badge(false)}</g>`);
 for (const [name, text] of Object.entries(master)) save(`docs/brand/icon-${name}-1024.png`, png(text, 1024));
-save("desktop/build/icon.png", png(master.navy, 1024));
+save("desktop/build/icon.png", png(app, 1024));
 const page = readFileSync(join(root, "desktop/src/starting.html"), "utf8"), uri = (text) => `data:image/svg+xml;base64,${Buffer.from(text.trim()).toString("base64")}`;
 save("desktop/src/starting.html", page.replace(/<picture>.*<\/picture>/s, `<picture><source srcset="${uri(dark)}" media="(prefers-color-scheme: dark)"><img src="${uri(light)}" width="56" height="56" alt=""></picture>`));
 if (process.platform === "darwin") {
   const set = join(tmp, "icon.iconset"); mkdirSync(set);
   // Without the plain 16 and 32 pixel pictures: iconutil packs those two in an old form that macOS draws with a damaged edge on a grey plate.
-  for (const size of [16, 32, 128, 256, 512]) for (const [end, k] of [["", 1], ["@2x", 2]]) if (size * k > 16 && !(size === 32 && k === 1)) writeFileSync(join(set, `icon_${size}x${size}${end}.png`), png(master.navy, size * k));
+  for (const size of [16, 32, 128, 256, 512]) for (const [end, k] of [["", 1], ["@2x", 2]]) if (size * k > 16 && !(size === 32 && k === 1)) writeFileSync(join(set, `icon_${size}x${size}${end}.png`), png(app, size * k));
   execFileSync("iconutil", ["-c", "icns", set, "-o", join(root, "desktop/build/icon.icns")]);
 }
 rmSync(tmp, { recursive: true });

@@ -11,7 +11,7 @@ The mark is a scent hound over an open book. It is drawn in flat colours, withou
 | Header, sign-in, browser tab, installed web app | The round badge: `web/components/badge-light.svg` and `badge-dark.svg`, `web/app/icon.svg`, `web/app/favicon.ico`, `web/public/icons/` |
 | README and documents | The lockup: `docs/images/bookhound-light.svg` and `bookhound-dark.svg` |
 | A shared link | `docs/images/bookhound-social.png`. The owner uploads it under Settings, Social preview, on GitHub |
-| Mac app | `desktop/build/icon.icns`, a full navy square |
+| Mac app | `desktop/build/icon.icns`, the light badge on a full white square |
 | Phone home screen | `web/app/apple-icon.png`, a full navy square |
 
 The light badge goes on light pages and the dark one on dark pages. The browser tab and the README choose by the system's setting, and the app by the theme that is picked in it.
@@ -31,7 +31,7 @@ The name in the header is the same drawing, written into `Wordmark` in `web/comp
 
 ## The Mac icon and its looks
 
-The `.icns` holds one picture, and macOS cuts its corners. macOS 26 and later can also show an icon as Dark, Clear or Tinted. A `.icns` has no pictures of its own for these, so macOS works them out. To choose them, make a `.icon` file in Icon Composer, which needs Xcode 26: navy for Default and Dark, white for the light and tinted looks. Then set `mac.icon` to it in both `electron-builder` files. The computer that builds the app needs Xcode 26 as well. macOS 14 and 15 do not cut the corners, so the icon is a plain square there.
+The `.icns` holds one picture, and macOS cuts its corners. macOS 26 and later can also show an icon as Dark, Clear or Tinted. A `.icns` has no pictures of its own for these, so macOS works them out. To choose them, make a `.icon` file in Icon Composer, which needs Xcode 26: the badge on white for Default, navy for Dark. Then set `mac.icon` to it in both `electron-builder` files. The computer that builds the app needs Xcode 26 as well. macOS 14 and 15 do not cut the corners, so the icon is a plain square there.
 
 ## Colours in the light theme
 
