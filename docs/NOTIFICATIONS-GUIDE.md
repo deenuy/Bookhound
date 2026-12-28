@@ -105,6 +105,13 @@ Counts and names are read on each request and only for books the reader may open
 - Snooze moves the reminder by 10, 60 or 1440 minutes. Dismissing a notice can be undone for one hour.
 - Claiming is done with `SELECT ... FOR UPDATE SKIP LOCKED` in one transaction, so two schedulers never fire the same reminder twice. The key `reminder:<id>:<due>` also stops a repeat.
 
+## The panel under the bell
+
+- **One row for each notice:** a round picture of its kind (`KIND_ICONS` in `web/notices.ts`), the title, the text and its age. The exact time is in a tooltip. Kinds that ask a person to look (`PROBLEMS`) have the colour of a problem.
+- **The blue dot** means unread. It is also a button that marks this one notice as read without opening it. The number on the bell is red.
+- **Show only unread** is one choice for the panel and the Notifications page. It is kept in the browser (`bookhound.notices.unread`), not in the database.
+- A new kind needs a line in `KIND_ICONS`. Without one it gets the bell.
+
 ## Browser messages
 
 Bookhound asks for permission to show messages on the computer only when the reader presses "Allow messages on this computer". The page never asks on load. Messages are shown only while a Bookhound tab is open, and their text is generic: they never carry a title or a file name.

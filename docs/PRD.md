@@ -183,6 +183,8 @@ A folder fills, and the library is read for hours. The reader wants to know when
 | B6 | Books that were ready before this version give nothing |
 | B7 | The person who uploaded a file is not told twice, and the owner gets one summary at the end of a large import |
 | B8 | A failed book keeps its own message. A notification that can not be written never slows or fails a book |
+| B9 | The bell opens a list with a picture for each kind, the age, and a dot on what is unread. The dot marks one as read, and one button marks all |
+| B10 | Show only unread hides the rest. The choice is remembered in this browser and holds for the panel and the page |
 
 ### Privacy
 

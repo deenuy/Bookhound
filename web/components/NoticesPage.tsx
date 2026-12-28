@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { KIND_HELP, KIND_NAMES, OWNER_KINDS, cancel, dismiss, finish, load, loadPrefs, markRead, reminders, savePrefs, snooze, start, undo, useNotices, when, type Notice, type Prefs, type Reminder } from "@/notices";
+import { KIND_HELP, KIND_NAMES, OWNER_KINDS, ago, cancel, dismiss, finish, load, loadPrefs, markRead, reminders, savePrefs, snooze, start, undo, useNotices, useOnlyUnread, when, type Notice, type Prefs, type Reminder } from "@/notices";
+import { NoticeIcon, OnlyUnread } from "./Bell";
 import { Icon } from "./Icon";
 import { useMe } from "./Shell";
 import { Problem } from "./ui";
@@ -15,7 +16,7 @@ export function NoticesPage() {
   useEffect(() => { start(); reminders().then(setItems, () => {}); }, []);
   const refresh = () => { reminders().then(setItems, () => {}); return load().catch(() => {}); };
   const act = (job: Promise<unknown>) => job.then(() => { setProblem(""); return refresh(); }, (e) => setProblem((e as Error).message));
-  const list = listing?.items ?? [];
+  const all = listing?.items ?? [], only = useOnlyUnread(), list = all.filter((n) => !only || n.unread);
   const unread = listing?.unread ?? 0;
 
   return (
@@ -25,14 +26,16 @@ export function NoticesPage() {
         <p className="quiet">{live ? "Updates as they happen." : "Reconnecting. The list is up to date when the connection returns."}</p>
       </header>
       <div className="notices-tools">
-        <button onClick={() => act(markRead(null))} disabled={!unread}>Mark all as read</button>
+        <OnlyUnread />
+        <button onClick={() => act(markRead(null))} disabled={!unread}><Icon name="checks" />Mark all as read</button>
         <button onClick={() => load().catch(() => {})}>Refresh</button>
       </div>
       <Problem text={problem || (loaded && error && !listing ? error : "")} />
       {loaded && error && !listing && <button className="main" onClick={() => load().catch(() => {})}>Try again</button>}
       {gone && <p className="undo" role="status">{gone.text} <button onClick={() => undo(gone.ids).then(() => setGone(null), () => setGone(null))}>Undo</button></p>}
       {!loaded && <p className="quiet">Loading your notifications.</p>}
-      {loaded && !error && !list.length && (
+      {loaded && !!all.length && !list.length && <p className="empty">Nothing unread.</p>}
+      {loaded && !error && !all.length && (
         <p className="empty">Nothing new. Notices appear here when a book is ready to search, an upload is finished, a reminder is due, or processing needs you.</p>
       )}
       <ul className="notice-list" aria-label="Notifications">
@@ -85,9 +88,10 @@ function NoticeItem({ n, onRead, onSnooze, onDone, onDismiss }: { n: Notice; onR
   return (
     <li className={n.unread ? "notice unread" : "notice"}>
       <div className="notice-head">
-        {n.unread ? <span className="tag">New</span> : null}
+        <NoticeIcon kind={n.kind} />
         <h3>{n.href ? <Link href={n.href}>{n.title}</Link> : n.title}</h3>
-        <time dateTime={n.at}>{when(n.at)}</time>
+        {n.unread ? <span className="tag">New</span> : null}
+        <time dateTime={n.at} title={when(n.at)}>{ago(n.at)}</time>
       </div>
       {n.body && <p>{n.body}</p>}
       {!!n.files.length && (

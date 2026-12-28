@@ -1,6 +1,7 @@
 // Notices for the bell and the notifications page. One live connection serves every component: it asks again for the list
 // whenever the server says something changed, and again after any reconnect, so nothing stays stale after a sleep or a dropped network.
 import { useSyncExternalStore } from "react";
+import type { IconName } from "./components/Icon";
 import { api } from "./lib";
 
 export type Action = "snooze" | "done";
@@ -28,6 +29,12 @@ export const KIND_HELP: Record<string, string> = {
   added: "A book you may open is ready. Books that arrive close together are one entry that updates.",
 };
 export const OWNER_KINDS = ["import", "stalled", "paused", "failures", "disk"];
+
+// The picture beside a notice says what it is about. The kinds in PROBLEMS ask a person to look, so they have the colour of a problem.
+export const KIND_ICONS: Record<string, IconName> = {
+  upload: "add", reminder: "recent", digest: "list", import: "library", stalled: "alert", paused: "pause", failures: "alert", disk: "database", added: "book",
+};
+export const PROBLEMS = ["stalled", "failures", "disk"];
 
 type State = { listing: Listing | null; error: string; loaded: boolean; live: boolean; prefs: Prefs | null };
 let state: State = { listing: null, error: "", loaded: false, live: false, prefs: null };
@@ -99,6 +106,24 @@ export const finish = (id: number) => api(`/reminders/${id}/done`, { body: {} })
 export const cancel = (id: number) => api(`/reminders/${id}`, { method: "DELETE" });
 export const setReminder = (body: { document: number; repeat: string; time: string; date?: string }) =>
   api<Reminder>("/reminders", { body: { ...body, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+
+const AGES: [Intl.RelativeTimeFormatUnit, number][] = [["year", 31_536_000], ["month", 2_592_000], ["week", 604_800], ["day", 86_400], ["hour", 3600], ["minute", 60]];
+/** How long ago, in short: "6d ago". The exact time belongs in a tooltip. */
+export function ago(iso: string, now = Date.now()) {
+  const s = (now - Date.parse(iso)) / 1000, [unit, size] = AGES.find(([, n]) => s >= n) ?? [];
+  return unit && size ? new Intl.RelativeTimeFormat("en", { style: "narrow" }).format(-Math.floor(s / size), unit) : "Just now";
+}
+
+// The filter is one choice for the panel and the page, and this browser remembers it.
+const ONLY = "bookhound.notices.unread";
+let only: boolean | null = null;
+const onlyNow = () => { if (only === null) { try { only = localStorage.getItem(ONLY) === "1"; } catch { only = false; } } return only; };
+export const useOnlyUnread = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, onlyNow, () => false);
+export function setOnlyUnread(on: boolean) {
+  only = on;
+  try { localStorage.setItem(ONLY, on ? "1" : "0"); } catch { /* private window: the choice lasts until the page closes */ }
+  listeners.forEach((f) => f());
+}
 
 /** Local date and time of a stored instant, as the reader's own zone shows it. */
 export const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
