@@ -100,10 +100,10 @@ function Sidebar() {
             {notebooks.data?.slice(0, SHOWN).map((n) => <Item key={n.id} href={`/notebooks/${n.id}`} label={n.name} on={path === `/notebooks/${n.id}`} />)}
             {(notebooks.data?.length ?? 0) > SHOWN && <Item href="/notebooks" label="All notebooks" icon="more" on={path === "/notebooks"} />}
           </Branch>
-          <div className="wide">
-            {!!recent.data?.length && <div className="heading"><h2>Recent</h2><Link href="/recent" className="plain" aria-label="Filter and see all recent questions" title="Filter and see all"><Icon name="filter" /></Link></div>}
-            {recent.data?.map((r) => <RecentItem key={`${r.kind}${r.id}/${r.notebook_id}`} r={r} on={here === recentHref(r)} />)}
-          </div>
+          {!!recent.data?.length && <Branch id="recent" label="Recent" icon="recent" start="open" on={recent.data.some((r) => here === recentHref(r))}
+            beside={<Link href="/recent" className="plain beside" aria-label="Filter and see all recent questions" title="Filter and see all"><Icon name="filter" /></Link>}>
+            {recent.data.map((r) => <RecentItem key={`${r.kind}${r.id}/${r.notebook_id}`} r={r} on={here === recentHref(r)} />)}
+          </Branch>}
         </nav>
         <div className="foot"><AccountMenu /></div>
       </aside>
@@ -112,14 +112,15 @@ function Sidebar() {
   );
 }
 
-/** A menu item with a submenu, folded until the reader opens it. While it is folded it takes over the highlight, so it stays clear where you are. */
-function Branch({ id, label, icon, href, on, children }: { id: string; label: string; icon: IconName; href?: string; on: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(() => readPref(`menu_${id}`) === "open");
+/** A menu item with a submenu, as the reader left it. While it is folded it takes over the highlight, so it stays clear where you are. `beside` is one more button in its row. */
+function Branch({ id, label, icon, href, on, start = "folded", beside, children }: { id: string; label: string; icon: IconName; href?: string; on: boolean; start?: "open" | "folded"; beside?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(() => (readPref(`menu_${id}`) ?? start) === "open");
   const fold = (o: boolean) => { setOpen(o); savePref(`menu_${id}`, o ? "open" : "folded"); };
   const inside = <><Icon name={icon} /><span className="label">{label}</span></>;
   return (
     <div className={href ? "branch" : "branch wide"} data-on={on || undefined} data-open={open || undefined}>
       {href ? <Link href={href} className="item" aria-label={label} title={label}>{inside}</Link> : <button className="item" aria-expanded={open} onClick={() => fold(!open)}>{inside}</button>}
+      {beside}
       <button className="plain fold" aria-expanded={open} aria-label={`${open ? "Fold" : "Unfold"} ${label}`} title={open ? "Fold" : "Unfold"} onClick={() => fold(!open)}><Icon name="next" /></button>
       {open && <div className="twigs" role="group" aria-label={label}>{children}</div>}
     </div>
