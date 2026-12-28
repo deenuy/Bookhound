@@ -11,6 +11,7 @@ import { DropAnywhere } from "./Drop";
 import { Icon, Logo, Wordmark, type IconName } from "./Icon";
 import { NotebookDialog } from "./Notebooks";
 import { Problem, useApi } from "./ui";
+import { Version } from "./Version";
 
 export type Me = { user: string; owner: boolean; name: string; location: string; photo: boolean; password: boolean; signed_in: boolean };
 const Account = createContext<{ me: Me; reload: () => void; stamp: number }>(null!);
@@ -80,6 +81,7 @@ function Sidebar() {
       <aside className={drawer ? "sidebar drawn" : "sidebar"} aria-label="Main menu" data-surface="menu">
         <div className="head">
           <Link href="/" className="brand" title="Bookhound"><Logo size={32} /><span className="label"><Wordmark /></span></Link>
+          <Version />
           <button className="plain toggle" onClick={toggle} aria-label="Open or close the sidebar" title="Open or close the sidebar"><Icon name="panel" /></button>
           <button className="plain shut" onClick={() => setDrawer(false)} aria-label="Close menu"><Icon name="close" /></button>
         </div>
