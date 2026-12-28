@@ -1,6 +1,6 @@
 // What a notice says. The words are made here, when the notice is read, from codes, counts and the current title.
 // A title is only used when the reader may still open the document, so access withdrawn later hides it at once.
-export type Kind = "upload" | "reminder" | "digest" | "import" | "stalled" | "paused" | "failures" | "disk";
+export type Kind = "upload" | "reminder" | "digest" | "import" | "stalled" | "paused" | "failures" | "disk" | "added";
 export type NoticeRow = {
   id: number; kind: Kind; facts: Record<string, any>; document_id: number | null; sealed: boolean;
   created_at: Date; read_at: Date | null; dismissed_at: Date | null; updated_at: Date;
@@ -44,6 +44,7 @@ export function describe(n: NoticeRow, ctx: Context): Described {
 
   switch (n.kind) {
     case "upload": return describeUpload(n, ctx, docHref);
+    case "added": return describeAdded(n, ctx);
     case "reminder": {
       const actions: Described["actions"] = ["snooze", "done"];
       if (docTitle === undefined) return { ...base, title: "Time to read a book", body: join([`The reminder was due at ${when(f.due, ctx.zone)}, and the book is no longer open to you`]), actions: [] };
@@ -73,6 +74,25 @@ export function describe(n: NoticeRow, ctx: Context): Described {
     case "disk": return { ...base, title: "Little space is left on this computer", href: "/add", body: join([`About ${f.free_gb ?? 0} GB is free`, "Bookhound needs room for new documents and their indexes. Free some space or move the library"]) };
   }
   return { ...base, title: "Notice", body: "" };
+}
+
+/**
+ * One book that became ready, or an entry that folds several. Only the books the reader may open now are named or counted,
+ * newest first, so a book that was withdrawn leaves no name and no count behind.
+ */
+function describeAdded(n: NoticeRow, ctx: Context): Described {
+  const f = n.facts ?? {};
+  const base = { href: null as string | null, files: [] as Described["files"], actions: [] as Described["actions"] };
+  const docs: number[] = f.docs ?? [], missing = new Set<number>(f.faults ?? []);
+  const seen = docs.filter((id) => ctx.visible.has(id));
+  const title = (id: number) => ctx.visible.get(id) ?? "";
+  if (!seen.length) return { ...base, title: docs.length === 1 ? "A book is ready to search" : "Books are ready to search", body: join([docs.length === 1 ? "It is no longer open to you" : "Some of them are no longer open to you"]) };
+  if (docs.length === 1) return { ...base, title: `Ready to search: ${title(seen[0])}`, href: `/doc/${seen[0]}`, body: missing.has(seen[0]) ? join(["This book can be searched but something is missing"]) : "" };
+  const incomplete = seen.filter((id) => missing.has(id)).length, names = seen.slice(0, 3).map(title), more = seen.length - names.length;
+  return {
+    ...base, title: `${plural(seen.length, "book")} ${seen.length === 1 ? "was" : "were"} added`, href: "/library?sort=newest",
+    body: join([`The newest: ${names.join(", ")}${more ? `, and ${more} more` : ""}`, incomplete ? `${plural(incomplete, "book")} can be searched but something is missing` : ""]),
+  };
 }
 
 function describeUpload(n: NoticeRow, ctx: Context, docHref: string | null): Described {
