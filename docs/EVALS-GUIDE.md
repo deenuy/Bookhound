@@ -1,6 +1,6 @@
 # Is the AI any good? How Bookhound measures itself
 
-A demo shows that an answer can be good. An eval shows how often it is, and what to fix next. This guide explains the method and gives the steps. It assumes no background.
+A demo shows that an answer can be good. An eval shows how often it is, and what to fix next. This guide explains the method and gives the steps. It assumes no background. To get straight to work, use the steps in [AI-EVAL-RUNBOOK.md](AI-EVAL-RUNBOOK.md).
 
 ## The loop
 
@@ -37,6 +37,20 @@ Stop when new answers show no new kinds of mistake. The page then counts them, b
 
 The first pass has to be done by someone who knows the books. A model can suggest names for your notes, but it cannot tell you what you care about.
 
+### The first round, and what it taught
+
+The first thing read was not an answer. It was a random fifty of the catalogue entries, because the app had made about a thousand of them and nobody had looked at one. Most of the trouble was easy to see and needed no eval:
+
+| Seen by reading | Cause | Repair |
+|---|---|---|
+| A summary that thanked the author's family or listed the publisher's staff | The rule took the first long paragraph, whatever it said | It now looks for a sentence that describes the book, and leaves the summary empty when there is none |
+| No author, although the file name has one | Authors were optional in the format given to the model, so it left them out | They are required, and the file name is used when the first pages agree with it |
+| A whole cover as the title | The largest type on the page held everything | Such a title is refused |
+
+Only then came a measurement. `uv run bookhound eval identification` looks for these faults in every entry with plain code, in seconds and without a model, so that they can not come back unseen. The rules were changed while looking at some books and judged on others.
+
+That is the pattern to repeat: read, repair, and measure only what may return.
+
 ## Step 2. Measure
 
 | Command, run in `ai/` | Answers |
@@ -44,6 +58,7 @@ The first pass has to be done by someone who knows the books. A model can sugges
 | `uv run bookhound eval retrieval` | Is the right page found? |
 | `uv run bookhound eval answers` | Is it cited, and does the agent decline when it should? Which part broke first? |
 | `uv run bookhound eval checker` | Can the checker be trusted? |
+| `uv run bookhound eval identification` | Which catalogue entries have a fault that code can see? |
 | `uv run bookhound eval decisions` | Is the optional decision model sure when it says it is? |
 
 Simple things are checked by code: a citation that does not exist, a statement without one. A model judges only what code cannot, one narrow yes or no question at a time.
@@ -71,6 +86,14 @@ Disagreements are shown for one half of the labels only. Improve the prompt with
 
 Do this again after changing the model or the prompt. Both change the checker.
 
+A larger model is not a better judge by itself. To find the smallest one that agrees with you well enough, compare them on the half used for improving, then look at the held out half once, for the one you chose:
+
+```bash
+CHAT_MODEL=another-model uv run bookhound eval checker
+```
+
+Do not let a model rewrite the prompt until the numbers look good. It adds rules that make no sense. Read the disagreements, and change the one sentence that was unclear.
+
 ## Step 3 and 4. Fix one thing, then compare
 
 Correct an unclear instruction first. It needs no eval. For the rest, change one thing and run the same command again:
@@ -88,11 +111,16 @@ The automatic tests run on every change and hold search to a floor on the sample
 
 - Conversations are judged one answer at a time. Whether a follow-up question remembers the one before has no test.
 - One person labels. A second opinion on the same answers would show where the definition itself is unclear.
-- Reviews stay in Bookhound. They are not sent to Langfuse.
+- Claims are labelled in a file. A page for it would be quicker.
+- Catalogue entries are checked by code and by reading, but there is no page to mark them good or not.
 
 ## What you can say about it
 
 Say what was measured, on how many examples and with which range: "On 60 reviewed questions the right page was cited 85% of the time, likely between 74% and 92%." Those numbers are an example. Use yours, and say so when there are too few.
+
+## When not to build an eval
+
+For one reader, reading is most of the work. Build a measurement only when a mistake is common or costly, may come back, and can not simply be repaired. Never measure "helpfulness" or a mark out of ten: no one can act on it. A model's opinion is not the truth, whichever model it is. Someone who knows the books decides that.
 
 ## Read more
 

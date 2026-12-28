@@ -13,9 +13,9 @@ One LangGraph graph does the work of every stage. The queue decides which docume
     embed      embed_passages, again and again until none is left
 """
 import hashlib
-import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict
@@ -24,14 +24,14 @@ import numpy as np
 from langgraph.graph import END, START, StateGraph
 from psycopg.types.json import Jsonb
 
-from .. import db, tracing
+from .. import db, errors, lifecycle, log, tracing
 from ..config import settings
 from ..llm import models
 from . import covers, duplicates, epub
 from .extract import SUPPORTED, Front, read_front, read_pages
 from .identify import identify
 
-log = logging.getLogger("bookhound")
+_log = log.get()
 MAX_ATTEMPTS = 3
 CHUNK_WORDS, OVERLAP_WORDS = 260, 40   # about 350 and 55 tokens
 EMBED_BATCH = 32
@@ -83,7 +83,7 @@ def add_documents(root: Path, label: str = "", seen: Callable[[int], None] = lam
                     continue
                 sha = _sha(p)
             except OSError as e:
-                log.warning("cannot read %s: %s", p, e)
+                _log.warning("file.unreadable", exc=e, code="FILE_UNREADABLE", file_type=p.suffix.lower())
                 counts["unreadable"] += 1
                 continue
             rel = p.relative_to(root)
@@ -96,6 +96,7 @@ def add_documents(root: Path, label: str = "", seen: Callable[[int], None] = lam
                 db.rows("DELETE FROM documents WHERE path=%s AND sha256<>%s", (str(p), sha))
             old = db.one("SELECT id, path FROM documents WHERE sha256=%s", (sha,))
             if old:
+                db.rows("SELECT upload_duplicate(%s, %s)", (sha, old["id"]))  # an upload that is already in the library is answered at once
                 if not Path(old["path"]).exists():
                     db.rows("UPDATE documents SET path=%s, collection=%s, mtime=%s WHERE id=%s", (str(p), collection, mtime, old["id"]))
                 elif old["path"] != str(p) and duplicates.set_aside(p, old["path"]):
@@ -106,6 +107,7 @@ def add_documents(root: Path, label: str = "", seen: Callable[[int], None] = lam
                     (sha, str(p), collection, p.suffix.lower(), size, mtime, p.stem))
             counts["added"] += 1
     seen(files_seen)
+    _log.info("library.scanned", n=files_seen, added=counts["added"], unchanged=counts["unchanged"], unreadable=counts["unreadable"], set_aside=counts["set_aside"])
     return counts
 
 
@@ -127,25 +129,60 @@ def make_room() -> bool:
 def _between(doc: dict) -> None:
     """Called between batches of long work. Keeps the lease, so that a long scan is not taken for a crash, or stops to make room."""
     db.rows("UPDATE documents SET lease_until = now() + interval '30 minutes' WHERE id=%s", (doc["id"],))
-    if doc.get("background") and make_room():
+    if lifecycle.stopping() or (doc.get("background") and make_room()):
         raise Yielded
 
 
+_in_hand: int | None = None  # the document being worked on, for a stop that can not wait for it
+
+
+def give_back() -> None:
+    """Releases the document in hand, so that the next worker can take it at once. The try is not counted."""
+    if (id := _in_hand) is not None:
+        db.rows("UPDATE documents SET lease_until=NULL, attempts=greatest(attempts - 1, 0) WHERE id=%s AND lease_until IS NOT NULL", (id,))
+
+
 def run_stage(stage: str, doc: dict) -> None:
+    global _in_hand
+    _in_hand = doc["id"]
     try:
-        ai = doc["ai_enabled"]
-        with tracing.trace(f"ingest: {stage}", session=f"document {doc['id']}", input={"document": doc["id"], "title": doc["title"] if ai else None}):
-            # One round for each batch of passages, so a long book needs many
-            GRAPH.invoke({"doc": doc, "stage": stage, "ai": ai, "path": Path(doc["path"])}, config={"recursion_limit": 100_000})
-        db.rows("UPDATE documents SET stage=%s, lease_until=NULL, attempts=0, error=NULL, failed_stage=NULL, updated_at=now() WHERE id=%s",
-                (NEXT[stage][1], doc["id"]))
-    except Yielded:
-        db.rows("UPDATE documents SET lease_until=NULL, attempts=greatest(attempts - 1, 0) WHERE id=%s", (doc["id"],))
-    except Exception as e:  # one bad file must never stop the library
-        final = doc["attempts"] >= MAX_ATTEMPTS
-        log.warning("%s failed for %s (attempt %s): %s", stage, doc["path"], doc["attempts"], e)
-        db.rows("""UPDATE documents SET error=%s, failed_stage=%s, lease_until = CASE WHEN %s THEN NULL ELSE now() + interval '20 seconds' END,
-                   stage = CASE WHEN %s THEN 'failed' ELSE stage END WHERE id=%s""", (str(e)[:1000], stage, final, final, doc["id"]))
+        _run_stage(stage, doc)
+    finally:
+        _in_hand = None
+
+
+def _run_stage(stage: str, doc: dict) -> None:
+    start = time.monotonic()
+    with log.context(document_id=doc["id"], stage=stage):
+        try:
+            ai = doc["ai_enabled"]
+            with tracing.trace(f"ingest: {stage}", session=f"document {doc['id']}", input={"document": doc["id"], "title": doc["title"] if ai else None}):
+                # One round for each batch of passages, so a long book needs many
+                GRAPH.invoke({"doc": doc, "stage": stage, "ai": ai, "path": Path(doc["path"])}, config={"recursion_limit": 100_000})
+            db.rows("UPDATE documents SET stage=%s, lease_until=NULL, attempts=0, error=NULL, failed_stage=NULL, updated_at=now() WHERE id=%s",
+                    (NEXT[stage][1], doc["id"]))
+            _log.info("document.stage_done", ms=int((time.monotonic() - start) * 1000), outcome=NEXT[stage][1])
+        except Yielded:
+            db.rows("UPDATE documents SET lease_until=NULL, attempts=greatest(attempts - 1, 0) WHERE id=%s", (doc["id"],))
+        except Exception as e:  # one bad file must never stop the library
+            _failed(doc, stage, e)
+
+
+def _failed(doc: dict, stage: str, e: Exception) -> None:
+    """Records a failure in the document's row and in the log. The reader sees only the message for the code."""
+    err = errors.classify(e)
+    if err.code in errors.RETRY_LATER:  # the model or database is down, which is not the document's fault
+        _log.warning("document.retry_later", exc=e, code=err.code, attempt=doc["attempts"])
+        db.rows("UPDATE documents SET lease_until = now() + interval '60 seconds', attempts = greatest(attempts - 1, 0) WHERE id=%s", (doc["id"],))
+        return
+    final = doc["attempts"] >= MAX_ATTEMPTS
+    cause = err.__cause__ or e
+    if final:
+        (_log.error if err.code == "INTERNAL" else _log.warning)("document.failed", exc=cause, code=err.code, attempt=doc["attempts"])
+    else:
+        _log.warning("document.attempt_failed", exc=cause, code=err.code, attempt=doc["attempts"])
+    db.rows("""UPDATE documents SET error=%s, failed_stage=%s, lease_until = CASE WHEN %s THEN NULL ELSE now() + interval '20 seconds' END,
+               stage = CASE WHEN %s THEN 'failed' ELSE stage END WHERE id=%s""", (str(err)[:1000], stage, final, final, doc["id"]))
 
 
 def process_documents(limit: int | None = None, background: bool = False) -> int:
@@ -154,7 +191,7 @@ def process_documents(limit: int | None = None, background: bool = False) -> int
     done = 0
     while limit is None or done < limit:
         for stage in NEXT:
-            if background and make_room():
+            if lifecycle.stopping() or (background and make_room()):
                 return done
             if doc := claim(stage):
                 run_stage(stage, doc | {"background": background})
@@ -187,6 +224,7 @@ def write_cover(doc_id: int) -> None:
     front = settings().data_dir.expanduser() / "front" / f"{doc_id}-1.jpg"
     cover = cover_path(doc_id)
     part = cover.with_suffix(".part")
+    part.parent.mkdir(parents=True, exist_ok=True)
     part.write_bytes(covers.make(d, front.read_bytes() if front.exists() else None, d["text"] or ""))
     part.replace(cover)  # a reader never sees half a picture
 

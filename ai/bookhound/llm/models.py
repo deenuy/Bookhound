@@ -8,11 +8,14 @@ from functools import lru_cache
 import httpx
 import numpy as np
 from openai import APIStatusError, OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ..config import EMBED_DIMS, settings
 from ..tracing import model_call
 from . import offline
+
+EMBED_TIMEOUT = 60  # a batch of passages is quick; a model that has not answered in a minute is stuck, so the work is tried again
+CHAT_TIMEOUT = 300  # long answers and reading a page of a scan can take minutes on a Mac
 
 # Qwen3 embeddings are instruction aware on the query side only.
 QUERY_INSTRUCTION = "Instruct: Given a question, retrieve passages from technical books and papers that answer it\nQuery: "
@@ -23,8 +26,9 @@ def is_offline() -> bool:
 
 
 @lru_cache
-def _client(base_url: str) -> OpenAI:
-    return OpenAI(base_url=base_url, api_key=settings().model_api_key, timeout=300, max_retries=2)
+def _client(base_url: str, timeout: float = CHAT_TIMEOUT) -> OpenAI:
+    # Retries are bounded: two more tries with the SDK's backoff, then the error goes to the caller.
+    return OpenAI(base_url=base_url, api_key=settings().model_api_key, timeout=timeout, max_retries=2)
 
 
 def embed(texts: list[str], query: bool = False) -> np.ndarray:
@@ -35,7 +39,7 @@ def embed(texts: list[str], query: bool = False) -> np.ndarray:
             vecs = offline.embed(texts)
         else:
             inputs = [QUERY_INSTRUCTION + t for t in texts] if query else texts
-            r = _client(s.embed_base_url).embeddings.create(model=s.embed_model, input=inputs, encoding_format="float")
+            r = _client(s.embed_base_url, EMBED_TIMEOUT).embeddings.create(model=s.embed_model, input=inputs, encoding_format="float")
             vecs = np.array([d.embedding for d in r.data], dtype=np.float32)
             usage["in"] = r.usage.prompt_tokens if r.usage else 0
     if vecs.shape != (len(texts), EMBED_DIMS):
@@ -139,12 +143,14 @@ def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str
             text = usage["output"] = r.choices[0].message.content or ""
             if r.usage:
                 usage["in"], usage["out"] = r.usage.prompt_tokens, r.usage.completion_tokens
-        try:
-            return schema.model_validate_json(re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip())
-        except ValueError as e:
-            if attempt == 2:
-                raise
-            messages += [{"role": "assistant", "content": text}, {"role": "user", "content": f"That was not valid: {e}. Reply with corrected JSON only."}]
+            try:
+                return schema.model_validate_json(re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip())
+            except ValidationError as e:
+                wrong = e
+                usage["problem"] = "; ".join(f"{'.'.join(map(str, p['loc'])) or 'answer'}: {p['type']}" for p in e.errors(include_input=False)[:5])
+        if attempt == 2:
+            raise wrong
+        messages += [{"role": "assistant", "content": text}, {"role": "user", "content": f"That was not valid: {wrong}. Reply with corrected JSON only."}]
     raise AssertionError("unreachable")
 
 

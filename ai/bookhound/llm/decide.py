@@ -4,16 +4,21 @@ This is the fast half of the system. It answers questions with a closed set of a
 thresholds goes to the LLM, so accuracy depends on measured thresholds and not on trust in the model.
 Open models that speak this format: tev1 and nimble on Ollama, pplx-decider and others on Ollaya.
 """
-import logging
 from functools import lru_cache
 
 import httpx
 
-from .. import db
+from .. import db, log
 from ..config import DOC_TYPES, settings
 from ..tracing import model_call, run_id
 
-log = logging.getLogger("bookhound")
+_log = log.get()
+
+
+def _unavailable(e: Exception, using: str) -> None:
+    """Said once in five minutes. A decision model that is down would otherwise write a line for every claim."""
+    if log.once("decide.unavailable"):
+        _log.warning("decision.unavailable", exc=e, component="decide", detail=f"using {using}", code="MODEL_UNAVAILABLE")
 MAX_QUESTIONS = 32
 TYPE_HELP = {"book": "Cover, copyright page, contents, chapters", "paper": "Research paper with abstract, affiliations, references",
              "article": "Blog post, magazine or web article", "report": "Organisation's report, white paper or analysis",
@@ -83,7 +88,7 @@ def supported(claims: list[tuple[str, list[dict]]]) -> list[bool | None]:
                 verdict = _judge(p)
                 _record("support", claim, p, verdict)
             except (httpx.HTTPError, KeyError) as e:
-                log.warning("decision model unavailable, using the LLM: %s", e)
+                _unavailable(e, "the LLM")
         out.append(verdict)
     return out
 
@@ -98,7 +103,7 @@ def sufficient(question: str, parts: list[str], evidence: list[dict]) -> bool:
                           "criteria": {"true": "The passages answer this part", "false": "The answer to this part is missing"}} for i, p in enumerate(parts)})
         ps = [answers[f"part_{i}"]["noul"] for i in range(len(parts))]
     except (httpx.HTTPError, KeyError) as e:
-        log.warning("decision model unavailable, using the LLM: %s", e)
+        _unavailable(e, "the LLM")
         return False
     done = all(_judge(p) is True for p in ps)
     for part, p in zip(parts, ps):
@@ -115,7 +120,7 @@ def doc_type(name: str, pages: int, text: str) -> tuple[str, float] | None:
                 {"type": {"type": "choice", "instructions": "What kind of document is this?", "criteria": {t: TYPE_HELP[t] for t in DOC_TYPES}}})["type"]
         best, p = a["choice"], a["probabilities"][a["choice"]]
     except (httpx.HTTPError, KeyError) as e:
-        log.warning("decision model unavailable, using vision: %s", e)
+        _unavailable(e, "vision")
         return None
     verdict = _judge(p)
     _record("doc_type", f"{name}: {best}", p, verdict)

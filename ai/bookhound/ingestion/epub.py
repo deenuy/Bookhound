@@ -17,6 +17,8 @@ from urllib.parse import quote, unquote, urlsplit
 import nh3
 from bs4 import BeautifulSoup, NavigableString, XMLParsedAsHTMLWarning
 
+from .. import errors
+
 # The lenient parser is deliberate. Real EPUB files are often not valid XML.
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
@@ -106,8 +108,15 @@ def _open(path: Path) -> "zipfile.ZipFile | _Folder":
 
 
 def _read(z: "zipfile.ZipFile | _Folder", name: str) -> bytes:
+    try:
+        return _read_part(z, name)
+    except KeyError:  # a part the book points to is missing
+        raise errors.AppError("EPUB_DAMAGED") from None
+
+
+def _read_part(z: "zipfile.ZipFile | _Folder", name: str) -> bytes:
     if (z.size(name) if isinstance(z, _Folder) else z.getinfo(name).file_size) > MAX_MEMBER:
-        raise ValueError(f"{name} is too large to open")
+        raise errors.AppError("EPUB_DAMAGED", "This EPUB has a part that is too large to open.")
     return z.read(name)
 
 
@@ -122,13 +131,20 @@ def load(path: Path) -> Epub:
 @lru_cache(maxsize=4)
 def _load(path: str, _mtime: float) -> Epub:
     from .extract import clean
-    with _open(path) as z:
+    try:
+        z = _open(path)
+    except zipfile.BadZipFile as e:  # not a zip at all
+        raise errors.AppError("EPUB_DAMAGED", cause=e) from None
+    with z:
         names = set(z.namelist())
         if "META-INF/encryption.xml" in names:
             methods = set(re.findall(rb'EncryptionMethod[^>]*Algorithm="([^"]+)"', _read(z, "META-INF/encryption.xml")))
             if {m.decode() for m in methods} - FONT_SCRAMBLING:
-                raise ValueError("This EPUB is protected by DRM and can not be read")
-        opf_name = re.search(r"""full-path\s*=\s*["']([^"']+)""", _read(z, "META-INF/container.xml").decode("utf-8", "replace")).group(1)
+                raise errors.AppError("DRM")
+        container = re.search(r"""full-path\s*=\s*["']([^"']+)""", _read(z, "META-INF/container.xml").decode("utf-8", "replace"))
+        if not container:  # without this file there is no way to find the book's text
+            raise errors.AppError("EPUB_DAMAGED")
+        opf_name = container.group(1)
         opf = BeautifulSoup(_read(z, opf_name), "html.parser")
         def meta(tag): return clean(t.get_text(" ", strip=True)) if (t := opf.find("dc:" + tag)) else ""
         book = Epub(title=meta("title"), author="; ".join(clean(a.get_text(" ", strip=True)) for a in opf.find_all("dc:creator")), publisher=meta("publisher"))
@@ -157,7 +173,7 @@ def _load(path: str, _mtime: float) -> Epub:
         book.outline = _contents(z, opf, opf_name, items, book) or [
             {"level": 0, "title": h[:200], "page": p} for i, h in heads.items() if h and (p := book.first_page(i))]
     if not book.pages:
-        raise ValueError("No text found in this file")
+        raise errors.AppError("NO_TEXT")
     return book
 
 

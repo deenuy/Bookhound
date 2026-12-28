@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch --env-file=../.env src/server.ts",
     "start": "node --env-file=../.env src/server.ts",
-    "test": "node --test --test-force-exit test/*.test.ts",
+    "scan": "node --env-file=../.env src/services/scan-cli.ts",
+    "test": "node --test --test-concurrency=1 --test-force-exit test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

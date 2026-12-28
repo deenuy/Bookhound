@@ -18,7 +18,7 @@ from collections.abc import Callable
 from langgraph.graph import END, START, StateGraph
 from psycopg.types.json import Jsonb
 
-from .. import db, tracing
+from .. import db, log, tracing
 from ..llm import models
 from ..retrieval.search import Scope
 from . import nodes
@@ -28,6 +28,7 @@ from .state import State
 MAX_ROUNDS = 2      # extra research rounds after the first
 MAX_REVISIONS = 1
 MAX_SECONDS = 180
+_log = log.get()
 
 
 def _late(s: State) -> bool:
@@ -85,6 +86,9 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
         tracing.score("answered", bool(state["checks"]["answered"]))
         if state["checks"].get("claims"):
             tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
+    # The Langfuse trace of this run has the same id, without dashes.
+    _log.info("ask.finished", run_id=rid, trace_id=uuid.UUID(rid).hex, ms=int((time.monotonic() - start) * 1000), steps=len(steps),
+              outcome="answered" if state["checks"]["answered"] else "declined")
     cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}
     sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
     result = {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"],

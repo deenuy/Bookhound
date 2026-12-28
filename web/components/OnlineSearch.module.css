@@ -1,0 +1,29 @@
+/* Find books online. Colours come from the --bh-* variables, so both themes work without extra rules. */
+.page { max-width: 62rem; }
+.notice { border: 1px solid var(--bh-border-card); background: var(--bh-bg-card); color: var(--bh-ink-secondary); border-radius: 0.6rem; padding: 0.9rem 1.1rem; margin: 1rem 0; font-size: 0.95rem; }
+.notice strong { color: var(--bh-ink-primary); }
+.form { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 1rem 0; }
+.form input { flex: 1 1 16rem; min-width: 0; padding: 0.6rem 0.8rem; border-radius: 0.5rem; border: 1px solid var(--bh-border-input); background: var(--bh-bg-canvas); color: var(--bh-ink-primary); font: inherit; }
+.form input:focus-visible, .form button:focus-visible, .link:focus-visible { outline: 3px solid var(--bh-focus-ring); outline-offset: 2px; }
+.form button { padding: 0.6rem 1.1rem; border-radius: 0.5rem; border: 0; background: var(--bh-accent-link); color: var(--bh-on-accent); font: inherit; cursor: pointer; }
+.form button:disabled { opacity: 0.6; cursor: progress; }
+.status { color: var(--bh-ink-muted); margin: 0.5rem 0; }
+.sources { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin: 0.5rem 0 1rem; }
+.sources li { background: var(--bh-chip-bg); color: var(--bh-chip-ink); border-radius: 999px; padding: 0.2rem 0.7rem; font-size: 0.85rem; }
+.notes { background: var(--bh-partial-bg); color: var(--bh-partial-ink); border-radius: 0.5rem; padding: 0.6rem 0.9rem; margin: 0.5rem 0 1rem; }
+.notes p { margin: 0.2rem 0; }
+.list { list-style: none; padding: 0; display: grid; gap: 0.9rem; }
+.card { display: grid; grid-template-columns: 5.5rem 1fr; gap: 1rem; background: var(--bh-bg-card); border: 1px solid var(--bh-border-card); border-radius: 0.7rem; padding: 0.9rem; }
+.cover { width: 5.5rem; aspect-ratio: 2 / 3; border-radius: 0.3rem; background: var(--bh-chip-bg); color: var(--bh-chip-ink); display: grid; place-items: center; overflow: hidden; box-shadow: var(--bh-cover-shadow); font-size: 1.6rem; }
+.cover img { width: 100%; height: 100%; object-fit: cover; }
+.title { margin: 0 0 0.2rem; font-size: 1.05rem; }
+.meta { color: var(--bh-ink-secondary); margin: 0.1rem 0; font-size: 0.92rem; }
+.description { color: var(--bh-ink-primary); margin: 0.5rem 0; font-size: 0.93rem; }
+.owned { display: inline-block; background: var(--bh-chip-bg); color: var(--bh-chip-ink); border-radius: 0.4rem; padding: 0.2rem 0.5rem; font-size: 0.88rem; margin: 0.3rem 0; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.link { color: var(--bh-accent-link); }
+.found { color: var(--bh-ink-muted); font-size: 0.85rem; margin: 0.3rem 0 0; }
+@media (max-width: 560px) {
+  .card { grid-template-columns: 4rem 1fr; gap: 0.7rem; }
+  .cover { width: 4rem; font-size: 1.2rem; }
+}

@@ -38,10 +38,22 @@ export class Services {
     mkdirSync(o.logs, { recursive: true });
   }
 
+  /** A service's output. The file is moved to .old when it reaches 5 MB, while the app runs, not only when it starts. */
   log(name) {
-    const file = join(this.logs, `${name}.log`);
-    if (existsSync(file) && statSync(file).size > 5_000_000) renameSync(file, `${file}.old`);
-    return createWriteStream(file, { flags: "a" });
+    const file = join(this.logs, `${name}.log`), limit = 5_000_000;
+    let stream = createWriteStream(file, { flags: "a" }), size = existsSync(file) ? statSync(file).size : 0;
+    return {
+      write(chunk) {
+        if (size + chunk.length > limit) {
+          stream.end();
+          renameSync(file, `${file}.old`);
+          stream = createWriteStream(file, { flags: "a" });
+          size = 0;
+        }
+        size += chunk.length;
+        stream.write(chunk);
+      },
+    };
   }
 
   /** Keeps a process running. One that keeps stopping is reported, not restarted forever. */

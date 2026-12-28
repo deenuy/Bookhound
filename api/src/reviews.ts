@@ -1,5 +1,6 @@
 // Reading answers one at a time and saying what went wrong first. This is where the evals get their questions from.
 import type { FastifyInstance } from "fastify";
+import { AI_URL } from "./ai.ts";
 import { rows } from "./db.ts";
 
 const STEPS = ["library", "plan", "act", "reflect", "write", "verify"];
@@ -34,6 +35,9 @@ export async function reviews(app: FastifyInstance) {
     const saved = await rows(`INSERT INTO reviews (run_id, good, step, note, mode) SELECT id, $3, $4, $5, $6 FROM agent_runs WHERE id = $1 AND user_id = $2
       ON CONFLICT (run_id) DO UPDATE SET good = $3, step = $4, note = $5, mode = $6, reviewed_at = now() RETURNING run_id`,
       [req.params.id, req.user, good, good ? null : step ?? null, note?.trim() ?? "", good ? null : mode?.replace(/\s+/g, " ").trim() || null]);
+    // The verdict also goes on the trace in Langfuse. It is saved either way, so nothing waits for this.
+    if (saved.length) void fetch(`${AI_URL}/reviews/${req.params.id}/trace`, { method: "POST", headers: { "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "" }, signal: AbortSignal.timeout(5000) })
+      .catch((err) => req.log.warn({ event: "review.trace", err }));
     return saved.length ? { ok: true } : reply.code(404).send({ error: "No such answer" });
   });
 }

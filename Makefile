@@ -7,7 +7,19 @@ CLI := uv run --project ai bookhound
 
 # The ports are 3000, 4000 and 8000. Change them in .env, or for one run: make start WEB_PORT=3100 API_PORT=4100 AI_PORT=8100
 
-.PHONY: help tools doctor install start demo stop status db models add index test standards version check app pack dmg runtime server clean
+.PHONY: help tools doctor install start demo stop status db models add index test standards version check app pack dmg runtime server server-start server-stop server-restart server-status server-test logs clean
+
+# The Mac mini services are launchd agents, and the server-* commands control them with infra/ctl.sh.
+# From another computer, REMOTE=user@host runs the same command over ssh, in REMOTE_DIR on that computer.
+# Set BOOKHOUND_REMOTE in your shell to keep the host out of the command line. The repository never names a host.
+REMOTE ?= $(BOOKHOUND_REMOTE)
+REMOTE_DIR ?= bookhound
+JSON_FLAG = $(if $(JSON),--json)
+ifneq ($(REMOTE),)
+SRV = ssh -o BatchMode=yes $(REMOTE) 'cd $(REMOTE_DIR) && bash infra/ctl.sh'
+else
+SRV = bash infra/ctl.sh
+endif
 
 help: ## Show this list
 	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z-]+:.*## / {printf "  make %-9s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -19,10 +31,10 @@ start: doctor install .env ## Start everything and open it in the browser. Ctrl-
 demo: doctor install .env ## The same with a sample library and no models. Separate database
 	@$(DEV) demo
 
-stop: ## Stop whatever start or demo left running. Postgres is left alone
+stop: ## Stop what make start or demo left running in this terminal. Not the Mac mini services: see make server-stop
 	@$(DEV) stop
 
-status: install .env ## What is running, and how far the library has got
+status: install .env ## What is running here, and how far the library has got. Mac mini: make server-status
 	@$(DEV) status
 
 ## Set up
@@ -68,6 +80,7 @@ standards: ## Safety hook, one version everywhere, links and writing rules
 	@node infra/release.mjs check
 
 check: standards test ## Everything above, the production build and type checks, as in CI
+	bash infra/test_ctl.sh quick
 	npm run build
 	npm run typecheck
 
@@ -92,8 +105,27 @@ runtime: desktop/node_modules/.package-lock.json
 version: ## Raise the version everywhere: make version V=0.4.0
 	@node infra/release.mjs "$(V)"
 
-server: ## Install as background services on a Mac mini, published on your tailnet
+server: ## Install as background services on a Mac mini, published on your tailnet. Run once, in a terminal on the Mac
 	@$(DEV) server
+
+## Mac mini services (launchd). make server installs them. These start, stop and check them
+server-start: ## Start them in order, each checked before the next. SERVICE=api for one. Safe to repeat
+	@$(SRV) start $(SERVICE)
+
+server-stop: ## Stop them, and keep them stopped after a restart of the Mac. Postgres is left running
+	@$(SRV) stop $(SERVICE)
+
+server-restart: ## Restart them one at a time. SERVICE=ai for one
+	@$(SRV) restart $(SERVICE)
+
+server-status: ## Health of each part, with exit codes 0 fine, 1 degraded, 2 down, 3 stopped. JSON=1 for machines
+	@$(SRV) status $(SERVICE) $(JSON_FLAG)
+
+logs: ## Follow one request, document or question through the logs: make logs ARGS="--request abc123"
+	@$(CLI) logs $(ARGS)
+
+server-test: ## Test the start, stop and restart cycle with throwaway launch agents. Mac only, touches no service
+	@bash infra/test_ctl.sh full
 
 clean: ## Remove build output and logs. Keeps packages, .env, the database and your library
 	rm -rf web/.next web/public/pdfjs web/tsconfig.tsbuildinfo desktop/runtime desktop/dist .dev/logs ai/.pytest_cache

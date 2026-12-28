@@ -3,6 +3,7 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { AddToNotebook } from "@/components/Notebooks";
 import { Collections, Cover, Marks, type Mark } from "@/components/Shelf";
+import { ReminderControl } from "@/components/ReminderControl";
 import { Problem, Row, Type, useApi } from "@/components/ui";
 import { api, citation, TYPE_NAMES, type Doc } from "@/lib";
 
@@ -26,6 +27,7 @@ export default function Document({ params }: { params: Promise<{ id: string }> }
         <Cover key={`${d.id} ${d.stage}`} d={d} />
         <Link className="button main" href={`/read/${id}?page=${d.last_page ?? 1}&from=doc`}>{d.last_page ? `Continue at page ${d.last_page}` : "Read"}</Link>
         <Marks id={d.id} mark={d.mark} onChange={reload} />
+        <ReminderControl id={d.id} mark={d.mark} reading={d.last_page != null} />
         <AddToNotebook document={Number(id)} />
         <button onClick={() => navigator.clipboard.writeText(citation(d)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => setProblem("The citation could not be copied."))}>{copied ? "Copied" : "Copy citation"}</button>
       </aside>

@@ -9,7 +9,6 @@ books. The rest is read later, and a page that needed text recognition is never 
 import email
 import email.policy
 import io
-import logging
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -21,9 +20,9 @@ import pypdfium2.raw as raw
 from bs4 import BeautifulSoup
 from PIL import Image
 
+from .. import errors
 from . import epub, ocr
 
-logging.getLogger("pypdfium2").setLevel(logging.ERROR)  # it warns about every nested drawing, many times a page
 
 SUPPORTED = {".pdf", ".epub", ".txt", ".md", ".html", ".htm", ".eml"}
 FRONT_PAGES = 10
@@ -209,7 +208,7 @@ def _read_text_file(path: Path) -> tuple[list[str], list[dict], str, str]:
         if text := re.sub(r"\n\s*\n+", "\n\n", clean(text)):
             pages += epub.split_pages(text)
     if not pages:
-        raise ValueError("No text found in this file")
+        raise errors.AppError("NO_TEXT")
     return pages, outline, title, author
 
 

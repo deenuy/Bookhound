@@ -44,6 +44,7 @@ def traces(library, monkeypatch, request):
     t.content = request.param
     t.scores.clear()
     monkeypatch.setattr(tracing, "_langfuse", lambda: t.lf)
+    t.spans()  # what the test before left in the queue
     t.out.clear()
     return t
 
@@ -91,6 +92,47 @@ def test_giving_way_is_not_an_error_and_a_failure_is(traces):
     with pytest.raises(ValueError), tracing.trace("broken"):
         raise ValueError("bad file")
     assert {s.name: s.status.status_code.name == "ERROR" for s in traces.spans()} == {"pause": False, "broken": True}
+
+
+def test_an_unusable_answer_is_visible_in_the_trace(traces, monkeypatch):
+    """The run goes on without the model, so without this mark nobody would ever know that it failed."""
+    from types import SimpleNamespace as N
+
+    from bookhound.ingestion.identify import Identity
+    from bookhound.llm import models
+    monkeypatch.setattr(models, "_create_json", lambda *_: N(choices=[N(message=N(content='{"title": "A secret title"}'))], usage=None))
+    with pytest.raises(ValueError), tracing.trace("ingest"):
+        models.ask_json("identify", Identity, "", "")
+    call = next(s for s in traces.spans() if s.name == "identify")
+    marked = json.dumps(dict(call.attributes))
+    assert "WARNING" in marked and "authors: missing" in marked and "v1 " in marked  # what was wrong, and which prompt it was
+    assert ("A secret title" in marked) == traces.content
+    assert db.one("SELECT ok FROM model_calls ORDER BY id DESC LIMIT 1")["ok"] is False
+
+
+def test_test_questions_are_kept_apart_from_use(traces):
+    with tracing.trace("ask", user="eval"):
+        pass
+    with tracing.trace("search", user="reader@example.org"):
+        pass
+    where = {s.name: s.attributes.get("langfuse.environment") for s in traces.spans()}
+    assert where["ask"] == "eval" and where["search"] != "eval"
+
+
+def test_a_readers_verdict_reaches_the_trace_once(traces):
+    from fastapi.testclient import TestClient
+
+    from bookhound.server import app
+    run = ask("Why does reciprocal rank fusion use ranks instead of scores?", Scope("reader@example.org"))["id"]
+    web = TestClient(app)
+    for good, step in ((False, "write"), (True, None)):
+        db.rows("INSERT INTO reviews (run_id, good, step, note) VALUES (%s,%s,%s,'private words') ON CONFLICT (run_id) DO UPDATE SET good=excluded.good, step=excluded.step", (run, good, step))
+        assert web.post(f"/reviews/{run}/trace", headers={"x-user": "reader@example.org"}).json() == {"ok": True}
+    assert web.post(f"/reviews/{run}/trace", headers={"x-user": "someone@example.org"}).json() == {"ok": False}
+    sent = [s for s in traces.scores if s["name"].startswith("reader: ")]
+    assert [s["value"] for s in sent] == [0.0, "write", 1.0, "nothing"]
+    assert len({s["score_id"] for s in sent}) == 2  # the second verdict replaces the first
+    assert "private words" not in json.dumps(sent)
 
 
 def test_search_runs_only_the_retriever_it_needs(traces):

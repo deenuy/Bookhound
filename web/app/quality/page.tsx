@@ -14,7 +14,7 @@ export default function Quality() {
   const collections = useApi<{ name: string; ai_enabled: boolean; members: number; documents: number }[]>("/collections");
   const [problem, setProblem] = useState("");
   const suite = (n: string) => data?.evals.find((e: any) => e.suite === n);
-  const r = suite("retrieval"), a = suite("answers"), d = suite("decisions"), c = suite("checker");
+  const r = suite("retrieval"), a = suite("answers"), d = suite("decisions"), c = suite("checker"), i = suite("identification");
   const range = (e: any, k: string) => e?.config.range?.[k] && <span className="quiet"> likely {pct(e.config.range[k][0])} to {pct(e.config.range[k][1])}</span>;
   if (!data) return <Problem text={error} />;
   const s = data.search;
@@ -46,6 +46,13 @@ export default function Quality() {
         {a ? <table><tbody>{Object.entries<any>(a.metrics).filter(([k]) => k !== "failure causes").map(([k, v]) => <tr key={k}><th>{k === "p50_ms" ? "typical time" : k}</th><td>{k === "p50_ms" ? ms(v) : pct(v)}{range(a, k)}</td></tr>)}
           {Object.entries<any>(a.metrics["failure causes"]).map(([k, v]) => <tr key={k}><th>failed at {k}</th><td>{v}</td></tr>)}</tbody></table> : <p className="quiet">Run <code>bookhound eval answers</code> to fill this in.</p>}
         <p><Link href="/review">Review answers</Link> <span className="quiet">Read what your library told you, and name what goes wrong.</span></p>
+      </section>
+      <section>
+        <h2>Catalogue entries</h2>
+        {i?.metrics.entries ? <><p>{Math.round(i.metrics["without a known fault"] * 100)}% of {i.metrics.entries.toLocaleString()} entries have no fault that code can see.</p>
+          <table><thead><tr><th>Fault</th><th>Entries</th></tr></thead><tbody>{Object.entries(i.metrics.faults as Record<string, number>).map(([name, n]) => <tr key={name}><th>{name}</th><td>{n.toLocaleString()}</td></tr>)}</tbody></table>
+          <p className="quiet">A person still has to read some: code can not see a wrong title that looks right.</p></>
+          : <p className="quiet">Run <code>bookhound eval identification</code> to check what was worked out about each document.</p>}
       </section>
       <section>
         <h2>Can the checker be trusted?</h2>

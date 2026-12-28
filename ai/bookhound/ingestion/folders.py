@@ -4,12 +4,13 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from .. import db
+from .. import db, errors, lifecycle, log
 from ..config import settings
 from ..llm import models
 from . import ingest
 
 RESCAN_MINUTES = 10
+_log = log.get()
 
 
 class FolderError(ValueError):
@@ -90,33 +91,43 @@ def scan_due_folder() -> bool:
 
 
 def watch(stop=lambda: False) -> None:
-    """The background worker. It looks for new files between documents, so a folder added during a long run shows up at once."""
+    """The background worker. It looks for new files between documents, so a folder added during a long run shows up at once.
+    A database that is restarting is waited for, with a pause that grows to a minute, rather than ending the process."""
     seed_from_settings()
-    last = None
+    last, failures = None, 0
     def report(doing):
         nonlocal last
         set_state("worker", {"at": time.time(), "doing": doing})
         last = doing
     while not stop():
-        if scan_due_folder():
-            continue
-        if get_state("paused", False):
-            report("paused")
-            time.sleep(2)
-        elif db.one("SELECT 1 AS x FROM documents WHERE stage IN ('added','identified','extracted') LIMIT 1"):
-            state = models.status()
-            if not state["ready"]:  # waiting costs nothing, failing would use up every document's attempts
-                report("waiting for models")
-                time.sleep(4)
+        try:
+            if scan_due_folder():
                 continue
-            report("processing")
-            if not ingest.process_documents(limit=1, background=True):
-                time.sleep(3)
-        else:
-            if last != "idle":
-                ingest.build_index_if_needed()
-            report("idle")
-            time.sleep(3)
+            if get_state("paused", False):
+                report("paused")
+                lifecycle.pause(2)
+            elif db.one("SELECT 1 AS x FROM documents WHERE stage IN ('added','identified','extracted') LIMIT 1"):
+                state = models.status()
+                if not state["ready"]:  # waiting costs nothing, failing would use up every document's attempts
+                    report("waiting for models")
+                    lifecycle.pause(4)
+                    continue
+                report("processing")
+                if not ingest.process_documents(limit=1, background=True):
+                    lifecycle.pause(3)
+            else:
+                if last != "idle":
+                    ingest.build_index_if_needed()
+                report("idle")
+                lifecycle.pause(3)
+            if failures:
+                _log.info("worker.recovered", attempt=failures)
+                failures = 0
+        except Exception as e:  # one bad pass must not stop the worker: the next one tries again
+            failures += 1
+            delay = min(60, 2 ** failures)
+            (_log.error if failures == 1 else _log.warning)("worker.loop_failed", exc=e, code=errors.classify(e).code, attempt=failures, delay=delay)
+            lifecycle.pause(delay)
 
 
 def progress(user: str) -> dict:

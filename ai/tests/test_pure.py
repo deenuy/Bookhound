@@ -167,16 +167,53 @@ def test_sales_notes_are_not_a_summary():
     assert identify(Front(300, [legal, real]), Path("x.pdf"), ai_enabled=False)["summary"].startswith("This book shows")
 
 
+def test_a_summary_says_what_the_book_is_about():
+    from bookhound.ingestion.identify import _summary
+    thanks = "To my wife, for her patience during the long evenings in which this book was written. I am grateful to everyone at the harbour who read it. " * 2
+    life = "Kim Writer is a senior software engineer with twenty years of experience, and has written this book and many articles about boats and the sea. " * 2
+    real = "Harbours are busy places. Boats come and go. This book explains how a small harbour plans its day, and what the keeper does in a storm. It has many drawings of ropes, and a list of what to buy before winter."
+    assert _summary([thanks, life, real]).startswith("This book explains how a small harbour")  # not the scene set before it
+    assert _summary([thanks, life]) == ""  # nothing is better than a wrong one
+
+
+def test_a_file_name_counts_when_the_pages_agree():
+    from bookhound.ingestion.identify import from_name
+    page = "TALES OF A HARBOUR\nKim Writer and Sam Roe\n"
+    for name in ("Tales of a Harbour - Kim Writer, Sam Roe (2024)", "Tales of a Harbour (Kim Writer, Sam Roe) (some-shop.org) (1)"):
+        assert from_name(name, page) == ("Tales of a Harbour", ["Kim Writer", "Sam Roe"])
+    assert from_name("Tales of a Harbour - Kim Writer", "Another text entirely") == ("", [])
+    assert from_name("Harbours - A Short History", page)[1] == []
+
+
+def test_a_cover_is_not_a_title():
+    from pathlib import Path
+
+    from bookhound.ingestion.identify import identify
+    page = "MANNING Kim Writer Foreword by Sam Roe\nTales of a Harbour"
+    d = identify(Front(300, [page], headline="MANNING Kim Writer Foreword by Sam Roe"), Path("Tales of a Harbour - Kim Writer.pdf"), ai_enabled=False)
+    assert (d["title"], d["authors"], d["missing"]) == ("Tales of a Harbour", ["Kim Writer"], [])
+
+
+def test_catalogue_faults_are_found_by_code():
+    from bookhound.evals import catalogue_faults
+    good = {"path": "/x/Tales of a Harbour - Kim Writer.pdf", "front": "Tales of a Harbour, Kim Writer", "title": "Tales of a Harbour", "authors": ["Kim Writer"], "year": 2024, "doc_type": "book", "summary": "This book explains harbours."}
+    assert catalogue_faults(good) == []
+    assert catalogue_faults(good | {"authors": []}) == ["no author, though the file name has one"]
+    assert catalogue_faults(good | {"title": "MANNING Kim Writer", "summary": "I would like to thank my family.", "year": 2090}) == ["title is the whole cover", "summary is not about the subject", "year in the future"]
+
+
 def test_an_imperfect_checker_is_corrected():
     from bookhound.evals import agreement, corrected, held_out, interval
     # 90% of good claims accepted, 80% of bad ones rejected. If 70% are truly good, it reports 0.7 * 0.9 + 0.3 * 0.2 = 0.69
     labels = [(True, True)] * 45 + [(True, False)] * 5 + [(False, False)] * 40 + [(False, True)] * 10
     assert agreement(labels) == (0.9, 0.8)
-    fair = corrected(0.69, labels)
+    fair = corrected(690, 1000, labels)
     assert abs(fair["rate"] - 0.7) < 0.001 and fair["range"][0] < 0.7 < fair["range"][1]
-    assert corrected(0.69, labels) == fair                                          # the same labels give the same range
-    assert corrected(1.0, [(True, True)] * 9) is None                               # nothing bad was labelled
-    assert corrected(0.5, [(True, True), (True, False), (False, True), (False, False)] * 9) is None  # a coin
+    assert corrected(690, 1000, labels) == fair                                          # the same labels give the same range
+    assert corrected(9, 9, [(True, True)] * 9) is None                               # nothing bad was labelled
+    assert corrected(5, 10, [(True, True), (True, False), (False, True), (False, False)] * 9) is None  # a coin
+    few, many = corrected(19, 19, labels)["range"], corrected(1900, 1900, labels)["range"]
+    assert few[0] < many[0] and few[0] < 0.99                                       # 19 of 19 is not certainty
     low, high = interval(18, 20)
     assert 0.69 < low < 0.71 and 0.96 < high < 0.98 and interval(0, 0) == [0.0, 1.0]
     assert held_out("a claim") == held_out("a claim") and {held_out(str(i)) for i in range(20)} == {True, False}

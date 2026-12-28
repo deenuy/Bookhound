@@ -11,6 +11,8 @@ import math
 import random
 import statistics
 import time
+from collections import Counter
+from datetime import date
 from pathlib import Path
 
 from psycopg.types.json import Jsonb
@@ -19,6 +21,7 @@ from pydantic import BaseModel
 from . import db, prompts, tracing
 from .agent import ask, nodes
 from .config import settings
+from .ingestion.identify import BOILERPLATE, COVER, PEOPLE, from_name
 from .llm import decide, models, offline
 from .retrieval import diagnose, recommend
 from .retrieval.search import Scope, search_passages
@@ -207,18 +210,19 @@ def agreement(pairs: list[tuple[bool, bool]]) -> tuple[float | None, float | Non
     return sum(good) / len(good) if good else None, sum(not j for j in bad) / len(bad) if bad else None
 
 
-def corrected(observed: float, pairs: list[tuple[bool, bool]], rounds: int = 2000) -> dict | None:
-    """The true rate behind what an imperfect checker reports (Rogan and Gladen, 1978), with a 95% range from resampling the labels.
+def corrected(passed: int, seen: int, pairs: list[tuple[bool, bool]], rounds: int = 2000) -> dict | None:
+    """The true rate behind what an imperfect checker reports (Rogan and Gladen, 1978), with a 95% range.
+    The range holds two doubts: the few labels, by drawing them again, and the few claims seen. Without the second, 19 of 19 would look like certainty.
     None when the checker is no better than a coin, because then its reports hold no information."""
-    def estimate(sample):
+    def estimate(sample, observed):
         accepts, rejects = agreement(sample)
         if accepts is None or rejects is None or accepts + rejects <= 1:
             return None
         return min(max((observed + rejects - 1) / (accepts + rejects - 1), 0), 1)
-    if (rate := estimate(pairs)) is None:
+    if (rate := estimate(pairs, passed / seen)) is None:
         return None
     draw = random.Random(0)
-    found = sorted(e for _ in range(rounds) if (e := estimate(draw.choices(pairs, k=len(pairs)))) is not None)
+    found = sorted(e for _ in range(rounds) if (e := estimate(draw.choices(pairs, k=len(pairs)), draw.betavariate(passed + 0.5, seen - passed + 0.5))) is not None)
     return {"rate": round(rate, 3), "range": [round(found[int(len(found) * 0.025)], 3), round(found[int(len(found) * 0.975)], 3)]}
 
 
@@ -242,7 +246,7 @@ def checker() -> dict:
             seen, passed = seen + c["claims"] - by_code, passed + c["supported"]
     if seen:
         metrics |= {"claims in real answers": seen, "supported, as reported": round(passed / seen, 3)}
-        if fair := corrected(passed / seen, test):
+        if fair := corrected(passed, seen, test):
             metrics |= {"supported, corrected": fair["rate"], "likely range": "{:.0%} to {:.0%}".format(*fair["range"])}
     if min(sum(y for y, _ in test), sum(not y for y, _ in test)) < ENOUGH:
         metrics["note"] = f"Too few labels to trust these rates. Aim for {ENOUGH} good and {ENOUGH} bad claims in the held out half."
@@ -277,14 +281,33 @@ def reports() -> dict:
     return _save("reports", {"open before": len(open_reports), "fixed now": len(fixed)}, [{"fixed": q} for q in fixed])
 
 
+def catalogue_faults(d: dict) -> list[str]:
+    """What code can tell is wrong with a catalogue entry. Each fault was first seen by reading entries, see docs/EVALS-GUIDE.md."""
+    front, summary = d["front"] or "", (d["summary"] or "")
+    named = from_name(Path(d["path"]).stem, front)[1]
+    return [name for name, wrong in {
+        "title is the whole cover": len(d["title"]) > 150 or bool(COVER.search(d["title"])),
+        "no author, though the file name has one": not d["authors"] and bool(named),
+        "no author": not d["authors"] and not named and d["doc_type"] in ("book", "paper"),
+        "no summary": not summary.strip(),
+        "summary is not about the subject": bool(BOILERPLATE.search(summary) or PEOPLE.search(summary)),
+        "year in the future": bool(d["year"] and d["year"] > date.today().year + 1)}.items() if wrong]
+
+
 def identification() -> dict:
-    """Predicted type against the reader's corrections and confirmations."""
+    """Two things. Every entry against the faults that code can see, and the predicted type against the reader's corrections."""
+    entries = db.rows("""SELECT d.id, d.path, d.title, d.authors, d.year, d.doc_type, d.summary,
+                           (SELECT string_agg(p.text, E'\n' ORDER BY p.page_no) FROM pages p WHERE p.document_id=d.id AND p.page_no <= 10) AS front
+                         FROM documents d WHERE d.stage NOT IN ('added', 'failed') AND d.type_source <> 'user' AND d.doc_type <> 'email'""")
+    found = [(e["id"], faults) for e in entries if (faults := catalogue_faults(e))]
     rows = db.rows("SELECT title, doc_type AS actual, type_evidence->>'predicted' AS predicted, type_evidence->'rules'->>'doc_type' AS rules FROM documents WHERE type_source='user'")
-    metrics = {"labelled": len(rows)}
+    counts = Counter(f for _, faults in found for f in faults)
+    metrics = {"entries": len(entries), "without a known fault": round(1 - len(found) / len(entries), 3) if entries else None, "faults": dict(counts.most_common()), "labelled": len(rows)}
     if rows:
         metrics |= {"accuracy": round(sum(r["actual"] == r["predicted"] for r in rows) / len(rows), 3),
                     "rules alone": round(sum(r["actual"] == r["rules"] for r in rows) / len(rows), 3)}
-    return _save("identification", metrics, [r for r in rows if r["actual"] != r["predicted"]])
+    # Numbers only for the faults: the Quality page is open to every reader, and a title may not be.
+    return _save("identification", metrics, [r for r in rows if r["actual"] != r["predicted"]], documents={name: [i for i, faults in found if name in faults][:20] for name in counts})
 
 
 def recommendations(user: str, k: int = 10) -> dict:

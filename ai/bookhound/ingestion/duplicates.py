@@ -4,16 +4,15 @@ Two files are the same book when their bytes are equal, or when title, format, p
 A PDF and an EPUB of one book both stay, and so do two versions with different page counts.
 """
 import csv
-import logging
 import shutil
 from datetime import datetime
 from pathlib import Path
 
-from .. import db
+from .. import db, log
 from ..config import settings
 from . import ocr
 
-log = logging.getLogger("bookhound")
+_log = log.get()
 SAME_WORDS = 0.95   # a buyer's name on each page may differ
 ENOUGH_WORDS = 300  # fewer words than this prove nothing
 
@@ -41,7 +40,7 @@ def set_aside(copy: Path, kept: str) -> Path | None:
         if new:
             out.writerow(["when", "moved from", "moved to", "kept"])
         out.writerow([datetime.now().isoformat(timespec="seconds"), copy, target, kept])
-    log.info("duplicate set aside: %s", copy)
+    _log.info("duplicate.set_aside")  # which file is not logged: names can be private
     return target
 
 
@@ -72,6 +71,10 @@ def check(doc_id: int, texts: list[str]) -> bool:
         return False
     if not set_aside(Path(db.one("SELECT path FROM documents WHERE id=%s", (doc_id,))["path"]), kept):
         return False
+    kept_id = db.one("SELECT id FROM documents WHERE path=%s", (kept,))
+    doc = db.one("SELECT sha256 FROM documents WHERE id=%s", (doc_id,))
+    if kept_id:
+        db.rows("SELECT upload_duplicate(%s, %s)", (doc["sha256"], kept_id["id"]))  # tells an upload it is already in the library
     db.rows("DELETE FROM documents WHERE id=%s", (doc_id,))
     data = settings().data_dir.expanduser()
     for made in [data / "covers" / f"{doc_id}.jpg", *(data / "front").glob(f"{doc_id}-*.jpg")]:

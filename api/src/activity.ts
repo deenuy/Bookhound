@@ -5,6 +5,7 @@ import { PassThrough } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { signedIn } from "./account.ts";
 import { rows, VISIBLE } from "./db.ts";
+import { scrub } from "./log.ts";
 import { consume, forget, publish, streaming } from "./stream.ts";
 
 type Click = { id: string; session_id: string; seq: number; ago: number; name: string; surface: string; target?: string; position?: number; document_id?: number; page_no?: number; search_id?: string };
@@ -47,8 +48,8 @@ const LINE = `c.n, c.clicked_at AS at, c.name, c.surface, c.target, c.position, 
 const MINE = `FROM clicks c LEFT JOIN documents d ON d.id = c.document_id AND ${VISIBLE} WHERE c.user_id = $1 AND (c.document_id IS NULL OR d.id IS NOT NULL)`;
 
 export async function activity(app: FastifyInstance) {
-  consume<Click>((m) => store(m.user, m.received, [m.event]), (text) => app.log.warn(text));
-  const tidy = () => rows(`DELETE FROM clicks WHERE received_at < now() - make_interval(days => ${KEEP_DAYS})`).catch((e) => app.log.warn(e));
+  consume<Click>((m) => store(m.user, m.received, [m.event]), (text) => app.log.warn({ event: "clicks.stream_problem", detail: scrub(text) }));
+  const tidy = () => rows(`DELETE FROM clicks WHERE received_at < now() - make_interval(days => ${KEEP_DAYS})`).catch((err) => app.log.warn({ event: "clicks.tidy_failed", detail: scrub(err?.message ?? err) }));
   setTimeout(tidy, 60_000).unref(); // the Python service may still be creating the table
   setInterval(tidy, 86_400_000).unref();
 

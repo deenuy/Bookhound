@@ -330,3 +330,142 @@ CREATE TABLE IF NOT EXISTS reviews (
   reviewed_at timestamptz NOT NULL DEFAULT now(),
   CHECK (NOT good OR (step IS NULL AND mode IS NULL))
 );
+
+-- Notifications. One row for each thing the reader is told about, with ids and codes only: the text is made when it is read,
+-- so a title the reader may no longer open is never written into a message. Uploads share one row per batch.
+CREATE TABLE IF NOT EXISTS notices (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id      text NOT NULL,
+  kind         text NOT NULL CHECK (kind IN ('upload','reminder','digest','import','stalled','paused','failures','disk')),
+  dedupe_key   text NOT NULL,                      -- the same event twice gives the same key, and the second insert does nothing
+  document_id  bigint REFERENCES documents ON DELETE SET NULL,
+  facts        jsonb NOT NULL DEFAULT '{}',        -- counts, codes and times. Never a title or a file name
+  sealed       boolean NOT NULL DEFAULT true,      -- an upload batch is open until the browser says it has sent the last file
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(), -- moves on every change, so a live view can ask only for what is new
+  read_at      timestamptz,
+  dismissed_at timestamptz,
+  UNIQUE (user_id, dedupe_key)
+);
+CREATE INDEX IF NOT EXISTS notices_updated ON notices (user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS notices_unread ON notices (user_id) WHERE read_at IS NULL AND dismissed_at IS NULL;
+
+-- One row for each file in an upload batch. The state follows the document by its content hash, so a file is
+-- followed from the moment it arrives until the library has it, or has refused it.
+CREATE TABLE IF NOT EXISTS upload_files (
+  notice_id   bigint NOT NULL REFERENCES notices ON DELETE CASCADE,
+  n           int NOT NULL,                        -- place in the batch, as the browser counted it
+  name        text NOT NULL,                       -- the reader's own file name, shown only to them
+  sha256      text NOT NULL,
+  state       text NOT NULL DEFAULT 'received' CHECK (state IN ('received','queued','processing','ready','already','failed')),
+  reason      text,                                -- why it failed, as a short code the interface explains
+  document_id bigint REFERENCES documents ON DELETE SET NULL,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (notice_id, n)
+);
+CREATE INDEX IF NOT EXISTS upload_files_open ON upload_files (sha256) WHERE state IN ('received','queued','processing');
+CREATE INDEX IF NOT EXISTS upload_files_document ON upload_files (document_id) WHERE document_id IS NOT NULL;
+
+-- A reminder to read one book. The time is kept as the reader chose it, in their own zone, so that a daily
+-- reminder stays at the same clock time across daylight saving changes. due_at is the next time it is owed.
+CREATE TABLE IF NOT EXISTS reminders (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     text NOT NULL,
+  document_id bigint NOT NULL REFERENCES documents ON DELETE CASCADE,
+  repeat      text NOT NULL DEFAULT 'once' CHECK (repeat IN ('once','daily','weekdays','weekly')),
+  local_time  time NOT NULL,
+  zone        text NOT NULL,
+  due_at      timestamptz NOT NULL,
+  status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active','done','cancelled')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+-- One active reminder for each book and reader. Setting a new one replaces the old.
+CREATE UNIQUE INDEX IF NOT EXISTS reminders_one_active ON reminders (user_id, document_id) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS reminders_due ON reminders (due_at) WHERE status = 'active';
+
+-- Which kinds of notice a reader wants, quiet hours and the digest time. Missing keys mean the default.
+CREATE TABLE IF NOT EXISTS notification_prefs (
+  user_id    text PRIMARY KEY,
+  prefs      jsonb NOT NULL DEFAULT '{}',
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Moves the notices of these files to the state their documents have reached. Called in the same transaction as the change.
+CREATE OR REPLACE FUNCTION upload_touch(ids bigint[]) RETURNS void LANGUAGE sql AS $$
+  UPDATE notices n SET updated_at = now(),
+    -- A batch that is finished is unread again, so the reader sees the summary. Progress alone does not unread it.
+    read_at = CASE WHEN n.sealed AND NOT EXISTS (SELECT 1 FROM upload_files f WHERE f.notice_id = n.id AND f.state IN ('received','queued','processing')) THEN NULL ELSE n.read_at END
+  WHERE n.id = ANY(ids)
+$$;
+
+-- The library already holds this content, so the file is not added again. If the reader may not open that copy,
+-- the file is failed, never "already in your library", because that would confirm the copy exists. A copy that
+-- failed in the library fails the same way, with the same reason, so the reader is not told it is there and fine.
+CREATE OR REPLACE FUNCTION upload_duplicate(content text, kept bigint) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE
+  touched bigint[];
+  moved int;
+BEGIN
+  BEGIN
+    WITH kept_doc AS (SELECT d.stage, d.failed_stage FROM documents d WHERE d.id = kept),
+    open AS (
+      SELECT f.notice_id, f.n, nt.user_id,
+             EXISTS (SELECT 1 FROM documents d JOIN collections c ON c.name = d.collection
+                     WHERE d.id = kept AND (c.members = '{}' OR nt.user_id = ANY(c.members))) AS visible,
+             (SELECT k.stage FROM kept_doc k) AS stage, (SELECT k.failed_stage FROM kept_doc k) AS failed_stage
+      FROM upload_files f JOIN notices nt ON nt.id = f.notice_id
+      WHERE f.sha256 = content AND f.state IN ('received','queued','processing')),
+    done AS (
+      UPDATE upload_files f SET state = CASE WHEN o.stage = 'failed' THEN 'failed' WHEN o.visible THEN 'already' ELSE 'failed' END,
+             reason = CASE WHEN o.stage = 'failed' THEN coalesce(o.failed_stage, 'other') WHEN o.visible THEN NULL ELSE 'not_added' END,
+             document_id = CASE WHEN o.stage <> 'failed' AND o.visible THEN kept END, updated_at = now()
+      FROM open o WHERE f.notice_id = o.notice_id AND f.n = o.n RETURNING f.notice_id)
+    SELECT coalesce(array_agg(DISTINCT notice_id), '{}'), count(*)::int INTO touched, moved FROM done;
+    PERFORM upload_touch(touched);
+    RETURN moved;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'upload notice not updated: %', SQLERRM;  -- a notification must never stop the library
+    RETURN 0;
+  END;
+END $$;
+
+-- Follows each document through the pipeline. Runs inside the transaction that changed the document, so the
+-- file list can not disagree with the library, and a crash can not leave one behind without the other.
+CREATE OR REPLACE FUNCTION upload_outcome() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  touched bigint[];
+BEGIN
+  BEGIN
+    IF TG_OP = 'DELETE' THEN
+      -- A copy set aside as a duplicate is the same book as the one kept. Anything else was removed from the library.
+      WITH done AS (
+        UPDATE upload_files f SET document_id = NULL, updated_at = now(),
+               state = CASE WHEN EXISTS (SELECT 1 FROM documents d WHERE d.sha256 = OLD.sha256 AND d.id <> OLD.id) THEN 'already' ELSE 'failed' END,
+               reason = CASE WHEN EXISTS (SELECT 1 FROM documents d WHERE d.sha256 = OLD.sha256 AND d.id <> OLD.id) THEN NULL ELSE 'removed' END
+        WHERE f.document_id = OLD.id AND f.state IN ('received','queued','processing') RETURNING f.notice_id)
+      SELECT coalesce(array_agg(DISTINCT notice_id), '{}') INTO touched FROM done;
+    ELSE
+      -- Every file with this content that is still open, or that failed for this document. The earliest one is the copy
+      -- that was kept. The others are already in the library.
+      WITH cand AS (
+        SELECT f.notice_id, f.n, row_number() OVER (ORDER BY f.received_at, f.notice_id, f.n) AS rank
+        FROM upload_files f
+        WHERE f.sha256 = NEW.sha256 AND (f.state IN ('received','queued','processing') OR f.document_id = NEW.id)),
+      done AS (
+        UPDATE upload_files f SET document_id = NEW.id, updated_at = now(),
+               state = CASE NEW.stage WHEN 'failed' THEN 'failed' WHEN 'ready' THEN CASE WHEN c.rank = 1 THEN 'ready' ELSE 'already' END
+                                      WHEN 'added' THEN 'queued' ELSE 'processing' END,
+               reason = CASE WHEN NEW.stage = 'failed' THEN coalesce(NEW.failed_stage, 'other') END
+        FROM cand c WHERE f.notice_id = c.notice_id AND f.n = c.n RETURNING f.notice_id)
+      SELECT coalesce(array_agg(DISTINCT notice_id), '{}') INTO touched FROM done;
+    END IF;
+    PERFORM upload_touch(touched);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'upload notice not updated: %', SQLERRM;  -- the library keeps going whatever happens here
+  END;
+  RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER documents_upload_outcome AFTER INSERT OR DELETE OR UPDATE OF stage ON documents
+  FOR EACH ROW EXECUTE FUNCTION upload_outcome();

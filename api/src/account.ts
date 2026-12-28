@@ -3,7 +3,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { AI_URL } from "./ai.ts";
+import { aiJson } from "./ai.ts";
 import { rows } from "./db.ts";
 
 const COOKIE = "bh_session", DAYS = 30, TRIES = 5, PAUSE = 30_000;
@@ -65,9 +65,9 @@ export async function account(app: FastifyInstance) {
   // HOST_LABEL names the computer ("the Mac mini"). It is empty on a computer that is not a server.
   const host = process.env.HOST_LABEL ?? "";
   app.get("/ready", async (req, reply) => {
-    const res = await fetch(`${AI_URL}/ingestion`, { headers: { "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "" } }).catch(() => null);
-    if (!res?.ok) return reply.code(503).send({ ok: false, host });
-    const p = (await res.json()) as { waiting: number; paused: boolean; worker: string; active: unknown[] };
+    const res = await aiJson(req, "/ingestion");
+    if (!res.ok) return reply.code(503).send({ ok: false, host });
+    const p = res.data as { waiting: number; paused: boolean; worker: string; active: unknown[] };
     return { ok: true, host, busy: p.waiting > 0 && !p.paused && p.worker !== "stopped" && p.active.length > 0 };
   });
 

@@ -11,10 +11,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache, wraps
 
-from . import db
+from . import db, errors, log, prompts
 from .config import settings
 
 run_id: ContextVar[str | None] = ContextVar("run_id", default=None)
+_log = log.get()
 
 
 class Expected(Exception):
@@ -30,10 +31,21 @@ def _withhold(*, data, **_):
     return data if data is None or isinstance(data, bool | int | float) else "[content withheld]"
 
 
+_local = False
+
+
+def keep_local(on: bool = True) -> None:
+    """Nothing leaves this process for tracing, and no usage row is written. The MCP connector turns this on: it must
+    send nothing outside, and a read-only database would refuse the row anyway."""
+    global _local
+    _local = on
+    _langfuse.cache_clear()
+
+
 @lru_cache
 def _langfuse():
     s = settings()
-    if not (s.langfuse_public_key and s.langfuse_secret_key):
+    if _local or not (s.langfuse_public_key and s.langfuse_secret_key):
         return None
     from langfuse import Langfuse
     return Langfuse(public_key=s.langfuse_public_key, secret_key=s.langfuse_secret_key,
@@ -62,6 +74,11 @@ def span(name: str, as_type: str = "span", **kw):
         raise stopped
 
 
+def trace_id() -> str | None:
+    """The trace id that Langfuse shows for the code running now. It is the run id without dashes, when Langfuse is on."""
+    return _current()
+
+
 def _current() -> str | None:
     """The id of the trace this code runs in. The client's own function warns when there is none, which is normal here."""
     from opentelemetry.trace import get_current_span
@@ -79,7 +96,8 @@ def trace(name: str, as_type: str = "chain", id: str | None = None, user: str | 
         return
     from langfuse import propagate_attributes
     who = hashlib.sha256(user.encode()).hexdigest()[:12] if user else None  # a reader is an email address, which stays here
-    with propagate_attributes(user_id=who, session_id=session, trace_name=name), \
+    where = "eval" if user == "eval" or name.startswith("eval") else None  # so test questions never count as use
+    with propagate_attributes(user_id=who, session_id=session, trace_name=name, environment=where), \
             span(name, as_type, **({"trace_context": {"trace_id": uuid.UUID(id).hex}} if id else {}), **kw) as s:
         yield s
 
@@ -101,28 +119,41 @@ def step(node: Callable, as_type: str = "span") -> Callable:
     return run
 
 
-def score(name: str, value: float | bool, trace_id: str | None = None) -> None:
-    """A measurement of quality, on the current trace or on the run with this id."""
+def score(name: str, value: float | bool | str, trace_id: str | None = None, once: bool = False) -> None:
+    """A measurement of quality, on the current trace or on the run with this id. With `once`, a later value replaces this one."""
     if (lf := _langfuse()) and value is not None and (id := uuid.UUID(trace_id).hex if trace_id else _current()):
-        lf.create_score(name=name, value=float(value), data_type="BOOLEAN" if isinstance(value, bool) else "NUMERIC", trace_id=id)
+        kind = "CATEGORICAL" if isinstance(value, str) else "BOOLEAN" if isinstance(value, bool) else "NUMERIC"
+        lf.create_score(name=name, value=value if isinstance(value, str) else float(value), data_type=kind, trace_id=id, **({"score_id": f"{id}-{name}"} if once else {}))
 
 
 @contextmanager
 def model_call(purpose: str, model: str, kind: str = "generation", input=None):
-    """Times a model call and records tokens. The caller fills usage['in'] and usage['out']."""
-    usage = {"in": 0, "out": 0, "output": None}
+    """Times a model call and records tokens. The caller fills usage['in'] and usage['out'].
+    usage['problem'] says why an answer could not be used, in names of fields and never in text. Such a call counts as failed."""
+    usage = {"in": 0, "out": 0, "output": None, "problem": None}
     start, ok = time.perf_counter(), True
-    with span(purpose, kind, model=model, input=input) as s:
+    with span(purpose, kind, model=model, input=input, version=prompts.label(purpose) if purpose in prompts.CURRENT else None) as s:
         try:
             yield usage
-        except Exception:
+        except Exception as e:
             ok = False
+            if not isinstance(e, InterruptedError):  # the reader left: that is not a model failure
+                _log.warning("model.failed", exc=e, purpose=purpose, model=model, code=errors.classify(e).code,
+                             ms=int((time.perf_counter() - start) * 1000))
             raise
         finally:
             ms = int((time.perf_counter() - start) * 1000)
             s.update(output=usage["output"], usage_details={"input": usage["in"], "output": usage["out"]})
-            db.rows("INSERT INTO model_calls (run_id, purpose, model, input_tokens, output_tokens, latency_ms, ok) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s)", (run_id.get(), purpose, model, usage["in"], usage["out"], ms, ok))
+            if usage["problem"]:
+                ok = False
+                _log.warning("model.unusable_answer", purpose=purpose, model=model, ms=ms)
+                s.update(level="WARNING", status_message=f"unusable answer. {usage['problem']}")
+            if not _local:
+                try:  # a usage row that can not be written must not hide the error that is already on its way
+                    db.rows("INSERT INTO model_calls (run_id, purpose, model, input_tokens, output_tokens, latency_ms, ok) "
+                            "VALUES (%s,%s,%s,%s,%s,%s,%s)", (run_id.get(), purpose, model, usage["in"], usage["out"], ms, ok))
+                except Exception as e:
+                    _log.warning("model.usage_not_recorded", exc=e, purpose=purpose)
 
 
 def flush() -> None:

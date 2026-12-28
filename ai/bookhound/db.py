@@ -12,11 +12,27 @@ HERE = Path(__file__).resolve()
 SCHEMA = next(p for p in (HERE.with_name("schema.sql"), HERE.parents[2] / "db" / "schema.sql") if p.exists())  # installed, then repository
 
 
+_read_only = False
+
+
 @lru_cache
 def pool() -> ConnectionPool:
     # Each connection is tested before use. A server that runs all day outlives restarts of the shared Postgres.
+    kwargs = {"row_factory": dict_row}
+    if _read_only:
+        kwargs["options"] = "-c default_transaction_read_only=on"  # Postgres refuses every write on these connections
     return ConnectionPool(settings().database_url, min_size=1, max_size=8, open=True,
-                          kwargs={"row_factory": dict_row}, configure=register_vector, check=ConnectionPool.check_connection)
+                          kwargs=kwargs, configure=register_vector, check=ConnectionPool.check_connection)
+
+
+def read_only(on: bool = True) -> None:
+    """Every connection opened from now on refuses writes at the database itself. The MCP connector turns this on,
+    so that no query can change the library, whatever the code asks. The pool is replaced, so the change applies at once."""
+    global _read_only
+    if pool.cache_info().currsize:
+        pool().close()
+    pool.cache_clear()
+    _read_only = on
 
 
 def rows(sql: str, params=None) -> list[dict]:
@@ -32,7 +48,7 @@ def one(sql: str, params=None) -> dict | None:
 
 def migrate() -> None:
     import psycopg
-    with psycopg.connect(settings().database_url) as c:
+    with psycopg.connect(settings().database_url, connect_timeout=10) as c:  # a Postgres that is down fails the start, rather than hanging it
         c.execute("SELECT pg_advisory_xact_lock(7331)")  # the server and the worker start together
         c.execute(SCHEMA.read_text())
 

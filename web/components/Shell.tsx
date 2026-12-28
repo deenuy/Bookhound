@@ -5,6 +5,7 @@ import { createContext, Suspense, useCallback, useContext, useEffect, useRef, us
 import { api, CHANGED, changed, recentHref, SIGNED_OUT, type Notebook, type Recent } from "@/lib";
 import { readPref, savePref, type Theme } from "@/prefs";
 import { capture } from "@/clicks";
+import { Banner, Bell, UnreadStatus } from "./Bell";
 import { Connection } from "./Connection";
 import { DropAnywhere, Working } from "./Drop";
 import { Icon, Logo, type IconName } from "./Icon";
@@ -27,7 +28,8 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <Account.Provider value={{ me, reload: again, stamp }}>
       <Connection />
-      {me.signed_in ? <><Suspense><Sidebar /></Suspense><main>{children}</main><DropAnywhere /></> : <SignIn />}
+      <UnreadStatus />
+      {me.signed_in ? <><Suspense><Sidebar /></Suspense><div className="corner"><Bell /></div><main>{children}</main><Banner /><DropAnywhere /></> : <SignIn />}
     </Account.Provider>
   );
 }
@@ -36,8 +38,10 @@ const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: 
   { href: "/", label: "New search", icon: "search", on: (p) => p === "/" },
   { href: "/notes", label: "Notes", icon: "notes", on: (p) => p === "/notes" },
   { href: "/add", label: "Add documents", icon: "add", on: (p) => p === "/add" },
+  { href: "/online", label: "Find books online", icon: "globe", on: (p) => p === "/online" },
   { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
   { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },
+  { href: "/services", label: "Services", icon: "services", on: (p) => p === "/services" },
 ];
 const at = (key: string, value: string) => (p: string, q: URLSearchParams) => p === "/library" && q.get(key) === value;
 const SPECIAL = ["shelf", "tag", "type", "format"];
@@ -68,7 +72,7 @@ function Sidebar() {
   const here = path + (params.size ? `?${params}` : "");
   return (
     <>
-      <header className="topbar"><button className="plain" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button><Link href="/" className="brand"><Logo size={26} /><span>Bookhound</span></Link></header>
+      <header className="topbar"><button className="plain" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button><Link href="/" className="brand"><Logo size={26} /><span>Bookhound</span></Link><Bell /></header>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
       <aside className={drawer ? "sidebar drawn" : "sidebar"} aria-label="Main menu" data-surface="menu">
         <div className="head">
@@ -161,6 +165,7 @@ function AccountMenu() {
         <div className="who"><Avatar size={56} /><p><b>{me.name}</b></p>{me.user !== "local" && <p className="quiet">{me.user}</p>}</div>
         <Appearance />
         <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Account settings</span></Link>
+        <Link href="/account/notifications" className="item" onClick={() => setOpen(false)}><Icon name="bell" /><span>Notification settings</span></Link>
         {me.password && <button className="item" onClick={() => api("/signout", { method: "POST", body: {} }).then(reload)}><Icon name="out" /><span>Sign out</span></button>}
       </div>}
       <button className="item me" aria-expanded={open} aria-label={`Account, ${me.name}`} onClick={() => setOpen(!open)}><Avatar /><span className="label"><b>{me.name}</b><small>{me.user === "local" ? "On this computer" : me.owner ? "Owner" : "Reader"}</small></span></button>

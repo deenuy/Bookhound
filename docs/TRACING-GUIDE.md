@@ -189,7 +189,9 @@ Useful searches in Tracing:
 Two kinds of score arrive in Langfuse:
 
 - **On every real run:** `answered`, `statements supported` and `identification confidence`.
-- **From a test you start:** a trace named `eval: ...` with every metric as a score. Each graded answer also gets `eval: passed`, so you can open a failure and see which step broke.
+- **From a test you start:** a trace named `eval: ...` with every metric as a score. Each graded answer also gets `eval: passed`, so you can open a failure and see which step broke. These are in the environment `eval`, so choose `default` to see only real use.
+- **From you:** a verdict on the page **Review answers** puts `reader: good` and `reader: failed first` on the trace of that answer. Filter by them to go through your failures. Your note stays in Bookhound.
+- **From a model that failed:** an answer that could not be used is marked `WARNING` and names the field that was wrong. Filter by level to find them. The version of a call to a model is the version of its prompt.
 
 ```bash
 cd ai
@@ -219,6 +221,8 @@ The test questions in `ai/evals/golden.jsonl` are about the sample library. Agai
 | You forgot the password | No mail server is set up, so there is no reset email. Ask for help before changing anything in its database |
 
 ## Read more
+
+To label traces and run the tests, follow [AI-EVAL-RUNBOOK.md](AI-EVAL-RUNBOOK.md).
 
 - [ARCHITECTURE.md](ARCHITECTURE.md), section "Graphs and traces", and decisions 14 and 28 in [DECISIONS.md](DECISIONS.md)
 - LangGraph: <https://docs.langchain.com/oss/python/langgraph/overview>

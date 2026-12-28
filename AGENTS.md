@@ -26,10 +26,10 @@ It runs in two forms from the same code.
 
 **In scope.** Ingestion of PDF, EPUB, text, Markdown, HTML and saved email. Identification, OCR, hybrid search, the research agent, evals, recommendations, readers, notes, notebooks, accounts, the Mac app and the Mac mini setup.
 
-**Out of scope unless the owner asks.** A hosted or multi-tenant service, access from the public internet, telemetry sent to anyone, tools that let the agent write or act, collaborative filtering, and a graph database.
+**Out of scope unless the owner asks.** A hosted or multi-tenant service, access from the public internet, telemetry sent to anyone, tools that let the agent write or act, collaborative filtering, and a graph database. The one exception the owner asked for is the read-only MCP connector in `ai/bookhound/connector/` (Decision 37). It is off by default, and it never writes, ingests or calls the internet.
 
 **Known gaps**
-- Nothing has been run on a Mac yet. The app and the services were tested on Linux with small sample libraries.
+- The services run on one Mac mini. The Mac app has had little testing, and no other Mac has been tried.
 - Automated tests use the offline baseline or a simulated model server. Real Ollama models have not been tested.
 - `api/` has tests for clicks and activity only. `web/` and `desktop/` have type checks or builds, but no automated tests.
 - There is no BM25. Rare words get no extra weight in keyword ranking, which has been measured and matters. A BM25 extension is the next retrieval change to test.
@@ -79,6 +79,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | **`llm/`** | |
 | `models.py`, `offline.py` | The one place that calls models, and the baseline with no models |
 | `decide.py` | Optional small model that returns probabilities |
+| `connector/` | The read-only MCP connector for other AI tools: `server.py` (transports, checks), `tools.py` (four tools), `auth.py` (per-project credentials), `limits.py` (allowances), `access.py` (one permitted lookup), `contract.py` (the JSON Schema). Server side only. `online/mcp.py` is the client. The guide is `docs/MCP-GUIDE.md` |
 
 Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and everything may use `llm`, `prompts` and the files at the top. `retrieval` and `ingestion` never import the agent.
 
@@ -154,6 +155,7 @@ make                               # lists the shortcuts below and more
 make db                            # once: role and database in the shared local Postgres
 make demo                          # sample library, no models, a database of its own
 make start                         # the real library
+make server-status                 # the Mac mini services: health and exit codes, see docs/OPERATIONS-GUIDE.md
 make check                         # standards, tests, build and type checks
 make version V=0.4.0               # raises the version in every file
 

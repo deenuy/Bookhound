@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { AI_URL } from "./ai.ts";
+import { aiJson } from "./ai.ts";
 import { rows, VISIBLE } from "./db.ts";
 
 export const CARD = `d.id, d.title, d.doc_type, d.authors, d.year, d.topics, d.summary, d.page_count, d.collection, d.stage`;
@@ -71,7 +71,7 @@ export async function library(app: FastifyInstance) {
     if (!TYPES.includes(type) || !title) return reply.code(400).send({ error: "Choose a known type and keep a title" });
     await rows(`UPDATE documents SET doc_type = $1, title = $2, type_source = 'user', updated_at = now() WHERE id = $3`, [type, title.slice(0, 500), d.id]);
     // The title and kind may be on the cover. If this fails the old cover stays, which is no reason to refuse the correction.
-    await fetch(`${AI_URL}/covers/${d.id}`, { method: "POST", headers: { "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "" } }).catch(() => null);
+    await aiJson(req, `/covers/${d.id}`, 30_000, "POST"); // best effort: a failure is logged inside aiJson
     return { ok: true };
   });
 

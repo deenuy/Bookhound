@@ -39,6 +39,9 @@ export function citation(d: Doc & { publisher?: string | null; identifiers?: Rec
 
 export const TYPE_NAMES: Record<string, string> = { book: "Book", paper: "Paper", article: "Article", report: "Report", slides: "Slides", email: "Email", other: "Other" };
 
+/** A server error names the reference that the log uses, so the reader can quote it. Problems with the input do not need one. */
+const withReference = (message: string, status: number, id?: string) => (status >= 500 && id ? `${message} Reference: ${id}.` : message);
+
 export async function api<T = any>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch("/api" + path, {
     method: init?.method ?? (init?.body ? "POST" : "GET"),
@@ -47,7 +50,7 @@ export async function api<T = any>(path: string, init?: { method?: string; body?
   });
   const data = await res.json().catch(() => null);
   if (res.status === 401) dispatchEvent(new Event(SIGNED_OUT));
-  if (!res.ok) throw new Error(data?.error ?? "The library service is not reachable. Check that the api is running.");
+  if (!res.ok) throw new Error(withReference(data?.error ?? "The library service is not reachable. Check that the api is running.", res.status, data?.request_id ?? res.headers.get("x-request-id") ?? undefined));
   return data;
 }
 

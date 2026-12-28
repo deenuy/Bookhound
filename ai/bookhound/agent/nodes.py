@@ -3,10 +3,12 @@ import re
 
 from langgraph.config import get_stream_writer
 
-from .. import db, prompts, tools
+from .. import db, errors, log, prompts, tools
 from ..llm import decide, models, offline
 from ..tools import ToolCall
 from .state import Plan, Reflection, State, Verdicts
+
+_log = log.get()
 
 MAX_EVIDENCE = 14
 NOT_FOUND = "Your library does not seem to answer this. I searched and read the closest passages, and none of them cover it."
@@ -35,6 +37,7 @@ def plan(s: State) -> State:
         try:
             p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST), f"{context}\n\nQuestion: {q}")
         except Exception as e:  # a failed plan degrades to plain search
+            _log.warning("plan.failed", exc=e, component="agent", code=errors.classify(e).code)
             _step("plan", f"Planner failed, searching directly ({type(e).__name__})")
             p = fallback
     _step("plan", "One search should answer this" if p.simple else f"Split into {len(p.parts)} parts", parts=p.parts)
@@ -74,7 +77,8 @@ def reflect(s: State) -> State:
             r = models.ask_json("reflect", Reflection, prompts.get("reflect", tools=TOOL_LIST), f"Question: {s['question']}\nParts: {s['parts']}\nCalls so far:\n" +
                                 "\n".join(s["notes"]) + f"\n\nPassages:\n{_passages(s['evidence'], 700)}")
             decide.settle({p: p not in r.missing for p in s["parts"]}, "sufficient")
-        except Exception:
+        except Exception as e:  # a model that can not reflect leaves the question as it is, which the reader is told about
+            _log.warning("reflect.failed", exc=e, component="agent", code=errors.classify(e).code)
             r = Reflection(missing=[])
     _step("reflect", "Enough to write" if not r.missing else "Still missing: " + ", ".join(r.missing))
     return {"calls": r.calls if r.missing else []}
@@ -118,7 +122,8 @@ def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> boo
     listing = "\n".join(f"claim {i}: {c['text']} (cites {c['refs']})" for i, c in claims)
     try:
         verdicts = {v.claim: v for v in models.ask_json("verify", Verdicts, prompts.get("verify"), f"Passages:\n{body}\n\nClaims:\n{listing}").verdicts}
-    except Exception:
+    except Exception as e:
+        _log.warning("verify.failed", exc=e, component="agent", code=errors.classify(e).code)
         return False  # reported to the reader, never passed off as a pass
     for i, c in claims:
         if i in verdicts:

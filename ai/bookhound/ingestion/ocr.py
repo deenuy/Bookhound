@@ -9,7 +9,6 @@ sentences without saying so. Its text is used only where the engine above saw ne
 """
 import importlib.util
 import io
-import logging
 import re
 import shutil
 import subprocess
@@ -21,10 +20,11 @@ from pathlib import Path
 import openai
 import pypdfium2 as pdfium
 
+from .. import errors, log
 from ..config import settings
 from ..llm import models
 
-log = logging.getLogger("bookhound")
+_log = log.get()
 
 SCALE = 2.5  # about 180 dpi
 
@@ -76,7 +76,7 @@ def engine() -> tuple[str, Callable[[Path, Iterable[int]], list[str]]]:
         return "ocrmac", _ocrmac
     if shutil.which("tesseract"):
         return "tesseract", _tesseract
-    raise RuntimeError("This file is a scan and needs text recognition. Install Tesseract, or on a Mac use the standard install, then try again")
+    raise errors.AppError("OCR_UNAVAILABLE")
 
 
 def available() -> bool:
@@ -99,7 +99,7 @@ def _look(path: Path, page: int) -> str | None:
     try:
         return models.read_page(buf.getvalue())
     except openai.OpenAIError as e:  # the classical reading is good enough to go on with
-        log.warning("%s could not read page %s of %s: %s", settings().ocr_model, page + 1, path.name, e)
+        _log.warning("ocr.page_failed", exc=e, component="ocr", model=settings().ocr_model, page=page + 1)
         return None
 
 

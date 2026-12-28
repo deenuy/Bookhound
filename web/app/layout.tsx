@@ -5,6 +5,7 @@ import { BEFORE_PAINT } from "@/prefs";
 import "@fontsource-variable/google-sans-flex";
 import "@fontsource-variable/literata";
 import "./globals.css";
+import "./notices.css";
 
 export const metadata: Metadata = { title: "Bookhound", description: "Finds the right page in your own books and papers" };
 

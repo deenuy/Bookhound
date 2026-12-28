@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 # Installs the background services with launchd and publishes the app on your tailnet.
 # Models and services run natively: containers on macOS cannot use the Apple GPU.
+# Run it again after an update, with Homebrew on the PATH. It rewrites the agents and restarts the Bookhound services, never Postgres.
+# infra/ctl.sh starts, stops and checks them (make server-start, server-stop, server-status).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AGENTS="$HOME/Library/LaunchAgents"; LOGS="$HOME/Library/Logs/bookhound"
 mkdir -p "$AGENTS" "$LOGS"
 UV="$(command -v uv)"; NODE="$(command -v node)"; OLLAMA="$(command -v ollama)"
+# The Node version in .nvmrc is used when nvm has it, so an upgrade for another project does not change Bookhound's.
+PINNED="$(ls -d "${NVM_DIR:-$HOME/.nvm}/versions/node/v$(cat "$ROOT/.nvmrc")".*/bin/node 2>/dev/null | sort -V | tail -1 || true)"
+NODE="${PINNED:-$NODE}"
+# An agent starts with a short PATH, and over ssh the shell has an even shorter one. Homebrew goes first.
+SERVICE_PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
+WHEN="<key>KeepAlive</key><true/>"   # runs all the time. The log job below replaces this with an interval
 service() { # name, working directory, command...
-  local name="com.bookhound.$1" dir="$2"; shift 2
+  local name="com.bookhound.$1" dir="$2" domain="gui/$(id -u)" i; shift 2
   local args=""; for a in "$@"; do args+="<string>$a</string>"; done
   cat > "$AGENTS/$name.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -18,25 +26,36 @@ service() { # name, working directory, command...
   <key>WorkingDirectory</key><string>$dir</string>
   <key>ProgramArguments</key><array>$args</array>
   <key>EnvironmentVariables</key><dict>
-    <key>PATH</key><string>$PATH</string>
+    <key>PATH</key><string>$SERVICE_PATH</string>
     <key>OLLAMA_CONTEXT_LENGTH</key><string>16384</string>
     <key>OLLAMA_MAX_LOADED_MODELS</key><string>3</string>
   </dict>
-  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+  <key>RunAtLoad</key><true/>$WHEN
   <key>StandardOutPath</key><string>$LOGS/${name##*.}.log</string>
   <key>StandardErrorPath</key><string>$LOGS/${name##*.}.log</string>
 </dict></plist>
 PLIST
-  launchctl bootout "gui/$(id -u)/$name" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$AGENTS/$name.plist"
+  # Installing means the service should run, so it is enabled. A bootout returns before launchd has
+  # finished, and a bootstrap made at once fails with "Input/output error", so wait for the old one to go.
+  launchctl enable "$domain/$name" 2>/dev/null || true
+  if launchctl print "$domain/$name" >/dev/null 2>&1; then
+    launchctl bootout "$domain/$name" >/dev/null 2>&1 || true
+    for i in $(seq 1 60); do launchctl print "$domain/$name" >/dev/null 2>&1 || break; sleep 0.5; done
+  fi
+  for i in 1 2 3 4 5; do
+    if launchctl bootstrap "$domain" "$AGENTS/$name.plist" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  launchctl bootstrap "$domain" "$AGENTS/$name.plist" # the error is shown, and the install stops
 }
 
 # The default context window is too short for fourteen passages, so Ollama is started with a longer one.
 curl -sf http://127.0.0.1:11434/api/version >/dev/null && [ ! -f "$AGENTS/com.bookhound.ollama.plist" ] \
   && { echo "Quit the Ollama app first. Bookhound starts its own copy with a longer context window."; exit 1; }
 service ollama "$ROOT" "$OLLAMA" serve
-service ai "$ROOT/ai" "$UV" run uvicorn bookhound.server:app --host 127.0.0.1 --port 8000
-service worker "$ROOT/ai" "$UV" run bookhound process-documents --watch
+# ai and worker wait for Postgres before they start, so a late database after a restart of the Mac is not a crash loop.
+service ai "$ROOT/ai" /bin/bash "$ROOT/infra/ctl.sh" wait-exec ai "$UV" run uvicorn bookhound.server:app --host 127.0.0.1 --port 8000
+service worker "$ROOT/ai" /bin/bash "$ROOT/infra/ctl.sh" wait-exec worker "$UV" run bookhound process-documents --watch
 # The click stream, only when .env asks for it. The api works without it and joins when it appears. The token is read at start, so it is not in the plist.
 setting() { sed -n "s/^$1=//p" "$ROOT/.env" | tail -1; }
 if [ -n "$(setting NATS_URL)" ]; then
@@ -47,7 +66,19 @@ fi
 service api "$ROOT/api" "$NODE" --env-file=../.env src/server.ts
 service web "$ROOT/web" "$NODE" ../node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
 
+# Cuts the logs back once an hour, because launchd never does.
+WHEN="<key>StartInterval</key><integer>3600</integer>" service rotate-logs "$ROOT/ai" "$UV" run bookhound rotate-logs
+
 # Serve, not Funnel. Serve is reachable only from your own Tailscale devices and tells the app who is asking.
 # Funnel would put a library of copyrighted books on the public internet with no identity at all.
-if command -v tailscale >/dev/null; then tailscale serve --bg 3000; tailscale serve status
+# The Tailscale command is inside the app on a Mac that has no Homebrew copy. Other Serve entries are never touched here.
+TAILSCALE="$(command -v tailscale || true)"
+[ -n "$TAILSCALE" ] || { [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ] && TAILSCALE=/Applications/Tailscale.app/Contents/MacOS/Tailscale; } || true
+if [ -n "$TAILSCALE" ]; then
+  SERVE="$("$TAILSCALE" serve status 2>/dev/null || true)"
+  case "$SERVE" in
+    *"proxy http://127.0.0.1:3000"*) echo "Tailscale Serve already publishes the web app. Left as it is." ;;
+    *) "$TAILSCALE" serve --bg 3000 ;;
+  esac
+  "$TAILSCALE" serve status
 else echo "Install Tailscale, then run: tailscale serve --bg 3000"; fi

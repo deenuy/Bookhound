@@ -115,6 +115,10 @@ flowchart LR
 
 How to check it, query it, extend it and present it is in [CLICKSTREAM-GUIDE.md](CLICKSTREAM-GUIDE.md).
 
+## Logs and errors (`log.py`, `errors.py`, `api/src/log.ts`)
+
+Every service writes one JSON line per event, with the same fields, and a reader's error ends with a reference that finds the lines about it. The web process makes the id, the api and the AI service pass it on, and `bookhound logs --request` prints the lines for one request, `--document` for one document and `--run` for one question. What is never written, and why, is in [LOGGING-GUIDE.md](LOGGING-GUIDE.md). Each failure has a code in `errors.py`, which decides the reader's message and whether the work is tried again. The worker finishes its batch on SIGTERM, and the watch loop waits out a database that is restarting.
+
 ## Measuring quality (`evals.py`, `retrieval/diagnose.py`, `api/src/reviews.ts`)
 
 The method, step by step, is in [EVALS-GUIDE.md](EVALS-GUIDE.md).
@@ -158,6 +162,19 @@ All colours are variables at the top of `web/app/globals.css`, with a light and 
 
 Want to read and finished are choices a reader makes and are stored. Reading now is worked out from the pages they opened. A document read to its last page appears under Finished with a hollow dot until the reader confirms it.
 
+## Running on a Mac mini (`infra/ctl.sh`)
+
+The Mac mini runs each service as a launch agent, with its own label, and `infra/ctl.sh` starts, stops and checks them. Postgres is shared with other projects, so the script checks it and never starts or stops it. Each service is started after the one it needs (api after ai, web after api), and a start waits until the service answers its own health check. A stop disables the agent as well as unloading it, so it stays stopped after a restart of the Mac, and the status says so. ai and worker wait for Postgres before they start. The status reports each part and the machine's disk, swap, Tailscale Serve entries, queue and restart counts. `docs/OPERATIONS-GUIDE.md` covers the commands and the restart behaviour.
+
+## Find books online (`ai/bookhound/online/`, `web/components/OnlineSearch.tsx`)
+
+A graph of seven steps: understand (rules only), gather (sources at once, each with its own time limit), combine (merge by ISBN, then by main title and author), own (compare with the reader's library under their permissions), rank, covers (fetched by the server, redrawn), finish. Every outbound call passes `safe_http.py`, which is the only way out to the internet. Answers are cached for a week under `DATA_DIR/online`, and the library comparison is never cached. Off until `ONLINE_SEARCH=on`. See `docs/ONLINE-SEARCH-GUIDE.md`.
+
+```
+words -> understand -> gather -> combine -> own -> rank -> covers -> finish
+           (rules)     (Open Library, Internet Archive, Firecrawl)  (reader's library)
+```
+
 ## Desktop app (`desktop/`)
 
 Electron starts Postgres, the Python service, the worker, the API and the web app, each on a free localhost port. The page is the same web app. A small preload script adds two abilities: the system folder picker, and the real path of a dropped folder so that it can be watched where it is.
@@ -170,10 +187,23 @@ Electron starts Postgres, the Python service, the worker, the API and the web ap
 - If the app itself crashes, the Python processes end by themselves, and the next start stops a leftover Postgres before opening the data.
 - Closing the window on a Mac leaves the app running, so files keep being added. Quitting stops everything, Postgres last.
 
+## Services (`api/src/services.ts`, `api/src/services/`, `web/app/services/`)
+
+The Services page shows what runs, whether each part answers, and for the owner its version and advisory counts. It restarts a part when the owner asks. Full detail is in [SERVICES-GUIDE.md](SERVICES-GUIDE.md).
+
+- **Status is a probe, not a process check.** Each component has its own probe with a timeout. All run at once, and the result is kept for five seconds. The worker has no port, so it is up when it wrote a heartbeat in the last 30 seconds.
+- **Restart is an allowlist.** Six agents can be restarted, each with `launchctl kickstart -k` on a fixed label. Postgres and Colima have no entry. The command runs without a shell. The request is answered first, and the restart is confirmed only when a new process answers.
+- **The api restarts itself through a record.** It writes the record, starts a detached `launchctl`, and the next start logs the outcome.
+- **CVE counts come from a file.** A scan reads the lock files and the program versions, asks OSV.dev, and writes `services/cve-scan.json` in the data folder atomically. A failed component keeps its last good counts. The page reads the file and never calls a source.
+
+## Notifications (`api/src/notify*.ts`, `web/notices.ts`, `web/components/Bell.tsx`)
+
+The api writes notices and reminders to Postgres and sends them to the browser over server-sent events. Upload progress comes from Postgres triggers on `documents`, so a notification bug can never stop an upload or an ingestion step. The api schedules work every 30 seconds because the worker can be blocked for hours by one large file. Text is written when a notice is read, from codes and counts, so titles are never stored in a notice and a withdrawn book is hidden at once. Full design, kinds, runbook and limits are in `docs/NOTIFICATIONS-GUIDE.md`, and the reasons are decision 35.
+
 ## What is not done yet
 
 - No BM25. Decision 2 explains why it is next.
-- The scripts and the desktop app have been tested on Linux only. Nothing has run on a Mac yet.
+- The services run on one Mac mini, and the tests run on Linux. The desktop app has had little testing.
 - No learned ranker. There is not enough click data to train one.
 - No live comparison of two rankers. Interleaving is the right method at low traffic.
 - Tables and figures are read as text only.

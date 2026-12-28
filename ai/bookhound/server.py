@@ -1,5 +1,8 @@
 """HTTP surface of the AI service. It listens on localhost and trusts the Node API to say who the user is."""
+import contextvars
 import json
+import os
+import platform
 import queue
 import secrets
 import threading
@@ -12,40 +15,96 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.routing import Match
 
-from . import db, tracing
+from . import db, errors, lifecycle, log, tracing
 from .agent import ask
 from .config import settings
 from .ingestion import epub, folders, ingest
 from .llm import models
+from .online import covers as online_covers, errors as online_errors, graph as online, limits as online_limits, store as online_store
 from .retrieval import diagnose, recommend, search
 from .retrieval.search import Scope
+
+log.setup("ai")
+lifecycle.install_crash_logging()
+_log = log.get()
 
 
 @asynccontextmanager
 async def lifespan(_):
-    db.migrate()
-    db.check_embedding_profile()
+    try:
+        db.migrate()
+        db.check_embedding_profile()
+    except Exception as e:
+        _log.error("service.start_failed", exc=e)
+        raise
+    _log.info("service.started", pid=os.getpid())
     yield
     tracing.flush()
     db.pool().close()
+    _log.info("service.stopped")
 
 
 app = FastAPI(title="Bookhound AI", lifespan=lifespan)
 
 
+def ask_failure_text(err: errors.AppError, rid: str | None) -> str:
+    """What the reader sees when an answer fails: the message for the code, and the reference that the log uses."""
+    return f"{err} Reference: {rid}."
+
+
+def _route(scope) -> str:
+    """The route as written in the code, such as /collections/{name:path}, so that a name is never logged."""
+    for r in app.router.routes:
+        match, _ = r.matches(scope)
+        if match == Match.FULL:
+            return r.path
+    return "unmatched"
+
+
 @app.middleware("http")
-async def local_key(request: Request, call_next):
-    """In the desktop app, other programs and web pages on the same computer must not reach the library."""
-    key = settings().local_key
-    if key and not secrets.compare_digest(request.headers.get("x-local-key", ""), key):
-        return JSONResponse({"detail": "Not allowed"}, 403)
-    return await call_next(request)
+async def edge(request: Request, call_next):
+    """Every request gets an id, which is quoted back to the caller and written on every line about it. It also
+    checks the key that the desktop app sends, so that no other program on the computer can reach the library."""
+    given = request.headers.get("x-request-id")
+    rid = given if log.valid_request_id(given) else log.new_request_id()
+    route, start = _route(request.scope), time.perf_counter()
+    with log.context(request_id=rid, user=log.user_ref(request.headers.get("x-user", ""))):
+        key = settings().local_key
+        if key and not secrets.compare_digest(request.headers.get("x-local-key", ""), key):
+            _log.warning("request.refused", route=route, method=request.method, status=403)
+            return JSONResponse({"detail": "Not allowed"}, 403, {"x-request-id": rid})
+        try:
+            response = await call_next(request)
+        except errors.AppError as e:
+            response = JSONResponse({"error": str(e), "code": e.code, "request_id": rid}, e.status)
+            (_log.error if e.status >= 500 else _log.warning)("request.failed", exc=e.__cause__ or e, code=e.code, route=route, method=request.method, status=e.status)
+        except Exception as e:
+            err = errors.classify(e)
+            _log.error("request.failed", exc=e, code=err.code, route=route, method=request.method, status=500)
+            response = JSONResponse({"error": str(err), "code": err.code, "request_id": rid}, 500)
+        ms = int((time.perf_counter() - start) * 1000)
+        response.headers["x-request-id"] = rid
+        if response.status_code < 500 and (route not in log.QUIET_ROUTES or response.status_code >= 400):
+            _log.info("request.done", route=route, method=request.method, status=response.status_code, ms=ms)
+        elif route in log.QUIET_ROUTES and response.status_code < 500 and ms > 2000:
+            _log.warning("request.slow", route=route, method=request.method, status=response.status_code, ms=ms)
+        return response
 
 
 @app.exception_handler(folders.FolderError)
 async def folder_error(_, e):
     return JSONResponse({"error": str(e)}, 400)
+
+
+@app.exception_handler(online_errors.OnlineError)
+def online_error(_, e: online_errors.OnlineError):
+    return JSONResponse({"error": e.message, "code": e.code}, e.status)
+
+
+class OnlineIn(BaseModel):
+    q: str = Field(min_length=1, max_length=200)
 
 
 class SearchIn(BaseModel):
@@ -71,7 +130,10 @@ class AskIn(BaseModel):
 def health():
     db.one("SELECT 1 AS ok")
     s = settings()
-    return {"ok": True, "chat_model": "offline baseline" if models.is_offline() else s.chat_model, "embed_model": s.embed_name}
+    # The version of the running code, and of Python, so the Services page can show and scan them.
+    return {"ok": True, "version": log.VERSION, "python": platform.python_version(),
+            "chat_model": "offline baseline" if models.is_offline() else s.chat_model, "embed_model": s.embed_name}
+
 
 
 @app.post("/search")
@@ -102,11 +164,21 @@ def do_diagnose(body: DiagnoseIn, x_user: str = Header()):
         return diagnose.diagnose(body.q, body.looking_for, x_user)
 
 
+@app.post("/reviews/{run}/trace")
+def review_to_trace(run: uuid.UUID, x_user: str = Header()):
+    """Puts a reader's verdict on the trace of that answer: good or not, and the step that failed first. The note stays in Postgres."""
+    if r := db.one("SELECT v.good, v.step FROM reviews v JOIN agent_runs a ON a.id=v.run_id WHERE v.run_id=%s AND a.user_id=%s", (run, x_user)):
+        tracing.score("reader: good", bool(r["good"]), str(run), once=True)
+        tracing.score("reader: failed first", r["step"] or "nothing", str(run), once=True)
+    return {"ok": bool(r)}
+
+
 @app.post("/ask")
 def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The graph runs in its own thread so tracing context stays intact across yields."""
     events: queue.Queue = queue.Queue()
     gone = threading.Event()
+    rid = log.current("request_id")
 
     def emit(e):
         if gone.is_set():
@@ -117,13 +189,16 @@ def do_ask(body: AskIn, x_user: str = Header()):
         try:
             ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id)
         except InterruptedError:
-            pass
+            _log.info("ask.abandoned")  # the reader left, so the answer was not finished
         except Exception as e:
-            events.put({"type": "error", "text": f"The answer could not be completed. {type(e).__name__}: {e}"[:400]})
+            err = errors.classify(e)
+            (_log.error if err.code == "INTERNAL" else _log.warning)("ask.failed", exc=e, code=err.code)
+            events.put({"type": "error", "text": ask_failure_text(err, rid)})
         events.put(None)
 
     def stream():
-        threading.Thread(target=work, daemon=True).start()
+        # The graph runs in another thread, which needs the request id copied across.
+        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
         try:
             while True:
                 try:
@@ -175,6 +250,26 @@ def do_cover(doc_id: int, x_user: str = Header()):
         raise HTTPException(404)
     ingest.write_cover(doc_id)
     return {"ok": True}
+
+
+@app.get("/online/status")
+def online_status(x_user: str = Header()):
+    return online.status()  # makes no call to any source
+
+
+@app.post("/online/search")
+def online_search(body: OnlineIn, x_user: str = Header()):
+    if not online_limits.reader_allows(x_user):
+        raise online_errors.RateLimited("You have searched online many times in the last few minutes. Try again shortly.")
+    return online.search(body.q, x_user)
+
+
+@app.get("/online/covers/{key}")
+def online_cover(key: str, x_user: str = Header()):
+    path = online_store.cover_path(key)
+    if path is None or not path.exists():
+        raise HTTPException(404)
+    return Response(path.read_bytes(), media_type="image/jpeg", headers={"cache-control": "private, max-age=86400"})
 
 
 @app.get("/evals")
@@ -236,7 +331,8 @@ def download_models():
             for e in models.download():
                 yield f"data: {json.dumps(e)}\n\n"
         except Exception as e:
-            yield f"data: {json.dumps({'error': f'The download stopped. {type(e).__name__}'})}\n\n"
+            _log.warning("models.download_failed", exc=e, code=errors.classify(e).code)
+            yield f"data: {json.dumps({'error': 'The download stopped. Check that Ollama is running, then try again.'})}\n\n"
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 

@@ -54,6 +54,22 @@ class Settings(BaseSettings):
     decide_yes_at: float = 1.01   # out of range on purpose: nothing is accepted until thresholds are measured
     decide_no_at: float = -0.01
 
+    # Find books online. Off until the owner turns it on, and only the words typed by a reader leave this computer.
+    online_search: bool = False
+    online_sources: str = "openlibrary,internet_archive"  # firecrawl is listed here only when it is set up
+    online_contact: str = ""     # added to the User-Agent when a source asks for one. Empty by default
+    firecrawl_mcp_url: str = ""  # hosted: https://mcp.firecrawl.dev/v2/mcp. Self-hosted: the address of your own server
+    firecrawl_api_key: str = ""
+
+    # The MCP connector: read-only search of this library for the owner's own tools. Off until MCP_SERVER=on.
+    mcp_server: bool = False
+    mcp_user: str = ""              # the reader whose library the connector shows. Required when on
+    mcp_clients: str = ""           # one credential per project, as name:SHA-256, comma-separated. `bookhound mcp-token --name` makes one
+    mcp_port: int = 8600            # HTTP form only. It always listens on 127.0.0.1
+    mcp_allowed_hosts: str = ""     # extra Host values, comma-separated, for a name that Tailscale Serve gives
+    mcp_calls_per_minute: int = 30
+    mcp_daily_text_limit: int = 100_000  # characters of book text one connector may receive in 24 hours
+
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_base_url: str = "https://cloud.langfuse.com"

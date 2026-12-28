@@ -1,14 +1,17 @@
 """Command line. Verbs follow add, process, status, reprocess, remove."""
-import logging
+import json
+import os
+import sys
 from pathlib import Path
 
 import typer
 
-from . import db, evals, prompts, tracing
+from . import db, evals, lifecycle, log, logfiles, prompts, tracing
 from .config import settings
 from .ingestion import folders, ingest
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+# Crashes are logged as one line by lifecycle, not drawn as a box for a person to read in a terminal.
+app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False)
 eval_app = typer.Typer(no_args_is_help=True)
 app.add_typer(eval_app, name="eval", help="Measure retrieval, answers, identification and recommendations")
 
@@ -16,7 +19,8 @@ app.add_typer(eval_app, name="eval", help="Measure retrieval, answers, identific
 @app.callback()
 def start(ctx: typer.Context):
     ctx.call_on_close(lambda: (tracing.flush(), db.pool().close()))
-    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
+    log.setup("worker" if ctx.invoked_subcommand == "process-documents" else "cli")
+    lifecycle.install_crash_logging()
 
 
 def ready():
@@ -46,8 +50,46 @@ def process_documents(limit: int = None, watch: bool = False):
     """Identify, extract and embed whatever is waiting. With --watch it keeps running and looks for new files."""
     ready()
     if watch:
-        folders.watch()
+        lifecycle.install(give_back=ingest.give_back)  # SIGTERM finishes the batch in hand and gives its document back
+        log.get().info("service.started", pid=os.getpid())
+        folders.watch(stop=lifecycle.stopping)
+        log.get().info("service.stopped")
+        return
     typer.echo(f"{ingest.process_documents(limit)} steps done")
+
+
+@app.command()
+def logs(files: list[Path] = typer.Argument(None, help="Log files. Default: the Bookhound log folder"),
+         request: str = typer.Option(None, help="One request, by the reference a reader quotes"),
+         document: int = typer.Option(None, help="One document, by its number"),
+         run: str = typer.Option(None, help="One question or search, by its run id"),
+         level: str = typer.Option("info", help="debug, info, warning or error")):
+    """Shows the log lines for one request, document or run in time order. Reads stdin when no file is given."""
+    if files:
+        items = logfiles.records(files)
+    elif not sys.stdin.isatty():
+        items = _lines(sys.stdin)
+    else:
+        items = logfiles.records(sorted(logfiles.LOG_DIR.glob("*.log*")))
+    for r in logfiles.matching(items, request, document, run, level):
+        typer.echo(logfiles.render(r))
+
+
+def _lines(stream):
+    for line in stream:
+        if "{" in line:
+            try:
+                yield json.loads(line[line.find("{"):])
+            except json.JSONDecodeError:
+                continue
+
+
+@app.command()
+def rotate_logs(folder: Path = typer.Option(logfiles.LOG_DIR, help="The folder with the service logs")):
+    """Cuts back the service logs that are over 10 MB, keeping five older copies. Run hourly by launchd."""
+    log.setup("rotate")
+    for name in logfiles.rotate(folder):
+        log.get().info("logs.rotated", detail=name)
 
 
 @app.command()
@@ -116,12 +158,13 @@ def regenerate_embeddings():
 
 
 @app.command()
-def draw_graphs(name: str = typer.Argument(None, help="answers, ingestion, identification, search or recommendations")):
+def draw_graphs(name: str = typer.Argument(None, help="answers, ingestion, identification, search, recommendations or online")):
     """Print the LangGraph graphs as Mermaid diagrams, drawn from the code."""
     from .agent import graph
     from .ingestion import identify
+    from .online import graph as online
     from .retrieval import recommend, search
-    graphs = {"answers": graph.GRAPH, "ingestion": ingest.GRAPH, "identification": identify.GRAPH, "search": search.GRAPH, "recommendations": recommend.GRAPH}
+    graphs = {"answers": graph.GRAPH, "ingestion": ingest.GRAPH, "identification": identify.GRAPH, "search": search.GRAPH, "recommendations": recommend.GRAPH, "online": online.GRAPH}
     if name and name not in graphs:
         raise typer.BadParameter("Choose one of " + ", ".join(graphs))
     for n in [name] if name else graphs:
@@ -200,7 +243,13 @@ def draft_claims(n: int = 40):
 
 @eval_app.command()
 def identification():
-    typer.echo(evals.identification())
+    """Check every catalogue entry for the faults that code can see, and compare types with your corrections."""
+    ready()
+    r = evals.identification()
+    for a, b in r["metrics"].items():
+        typer.echo(f"{a}: {b}")
+    for name, ids in r["config"]["documents"].items():
+        typer.echo(f"{name}: documents {', '.join(map(str, ids))}")
 
 
 @eval_app.command()
@@ -213,6 +262,50 @@ def draft(n: int = 50):
     """Draft golden questions from random passages, for a person to review."""
     typer.echo(f"{evals.draft_golden(n)} to review in {evals.own_file('golden.jsonl')}")
 
+
+@app.command()
+def mcp_serve(transport: str = typer.Option("stdio", help="stdio when a client starts this program, http for a client on this computer")):
+    """Runs the read-only MCP connector. Off unless MCP_SERVER=on. Logs go to stderr, so stdout stays for the protocol."""
+    from .connector import server as connector
+    log.setup("mcp", stream=sys.stderr)
+    if transport not in ("stdio", "http"):
+        typer.echo("The transport is stdio or http.", err=True)
+        raise typer.Exit(2)
+    try:
+        connector.start(transport)
+    except connector.ConnectorError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    except RuntimeError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+
+
+@app.command()
+def mcp_token(name: str = typer.Option(..., help="A short label for the project, such as project-a. Lowercase letters, digits and dashes")):
+    """Makes a credential for one project. Add its entry to MCP_CLIENTS in .env, then restart the connector. The token is shown once."""
+    from .connector.auth import NAME, new_token
+    if not NAME.fullmatch(name):
+        typer.echo("Use 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit.", err=True)
+        raise typer.Exit(2)
+    token, digest = new_token()
+    typer.echo(f"Add to MCP_CLIENTS in .env (comma-separated with the others): {name}:{digest}")
+    typer.echo(f"Token for {name}, shown once. Give it to that project as an environment variable, never in a file it commits: {token}")
+
+
+@app.command()
+def mcp_contract(check: bool = typer.Option(False, "--check", help="Fail when the file differs from the code, and write nothing")):
+    """Writes docs/mcp-connector.schema.json from the tools the connector offers."""
+    from .connector import contract
+    text = contract.render()
+    if check:
+        if contract.SCHEMA_PATH.read_text() != text:
+            typer.echo(f"{contract.SCHEMA_PATH} is out of date. Run `uv run bookhound mcp-contract` to write it.", err=True)
+            raise typer.Exit(1)
+        typer.echo("up to date")
+        return
+    contract.SCHEMA_PATH.write_text(text)
+    typer.echo(f"written {contract.SCHEMA_PATH}")
 
 if __name__ == "__main__":
     app()

@@ -8,29 +8,44 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Added
 
+- **A Services page.** It shows what runs and whether each part answers, with a version and, for the owner, the counts of Critical, High, Medium, Low and unrated advisories. The owner can restart a part on the Mac mini and scan now. Non-owners see names and status only. See `docs/SERVICES-GUIDE.md`.
+- **A Node version of its own.** `.nvmrc` names it, and the background services use nvm's copy when there is one.
+- **Notifications.** A bell with an unread count shows when an upload finishes, a book you want to read is due, a large import finishes, processing stalls or pauses, several files fail together, or the disk is nearly full. Uploads get one message that updates as its files are read. Reminders can repeat, be snoozed or finished, and wait out quiet hours. Browser messages are opt-in on a button press and work only while Bookhound is open. The database gets four new tables and one function by itself. `docs/NOTIFICATIONS-GUIDE.md` explains it.
+- **Find books online.** A new page searches Open Library and the Internet Archive for books you do not have yet, and shows the cover, the details, whether your library already has it, and a link to the source. Off until `ONLINE_SEARCH=on` is set. Only the words typed leave this computer, and only after you press Search online. Firecrawl can be added as an optional web source. No database change.
 - **Your library on another computer.** The Mac app can show a library that runs on a Mac mini. It says when it is connected and reconnects by itself.
 - **Better catalogue entries.** The first ten pages are read instead of three, and a vision model fills in a missing title or authors.
 - **A vision model for scans.** Set `OCR_MODEL`, for example to `glm-ocr`. Its text is used only where the built-in text recognition agrees.
-
+- **A read-only MCP connector.** `bookhound mcp-serve` lets Claude Code, Claude Desktop and your own scripts search your library. Off until `MCP_SERVER=on`, with one credential per project. The tools cannot write, and the JSON Schema contract is in `docs/mcp-connector.schema.json`. See `docs/MCP-GUIDE.md` and `docs/MCP-CLIENT-RUNBOOK.md`.
 - **Every AI step can be followed.** Ingestion, search, recommendations and answers are graphs, and Langfuse shows each run step by step with quality scores. Text is withheld by default.
 
 - **Extra copies out of the way.** Set `DUPLICATES_DIR` and second copies of a book are moved there, with a list of what came from where.
-
 - **Activity.** A new page shows what you come back to, your last 30 days and each click as it happens, and these feed the suggestions. Clicks are kept as ids on your own computer, never as text. You can download them, delete them or turn recording off. The database gets one new table and two columns by itself.
 - **An optional event stream.** Set `NATS_URL` to send clicks through a NATS JetStream server on the same computer. Without it they go straight to the database.
+- **Logs you can follow.** Every service writes one line per event. A reader's error ends with a reference, and `bookhound logs --request`, `--document` or `--run` shows what happened. `docs/LOGGING-GUIDE.md` says what is never logged, and the logs are rotated once an hour.
 - **Review answers.** A new page, reached from Quality, shows your own answers one at a time. Say what went wrong first, name the kinds of mistake, and see which is most common.
+- **A check on every catalogue entry.** `bookhound eval identification` finds titles, authors and summaries that are clearly wrong. Quality shows the counts.
 - **A checker that is itself checked.** `bookhound eval checker` compares the check behind "statements supported" with your labels and corrects what it reports. Results on Quality now show a likely range. `docs/EVALS-GUIDE.md` explains the method.
+- **A runbook for evals**, in `docs/AI-EVAL-RUNBOOK.md`: how to read traces, label answers in Bookhound and in Langfuse, and run every test.
+- **Mac mini services from make.** `make server-start`, `make server-stop`, `make server-restart` and `make server-status` start, stop and check the launch agents in order, each one checked before the next. Status gives one line per part, exit codes 0 to 3, and `JSON=1`. A stop keeps them stopped after a restart of the Mac. After the update, run `bash infra/services.sh` once, so the agents get the wait for Postgres. `docs/OPERATIONS-GUIDE.md` has the cheat sheet and the restart test.
 - **A guide to clicks and reviews**, in `docs/CLICKSTREAM-GUIDE.md`: how it works, a runbook for developers and a walkthrough for an interview.
 - **A first-time guide to the traces**, in `docs/TRACING-GUIDE.md`, and `bookhound draw-graphs` to draw every graph from the code.
 
 ### Changed
 
 - Indexing gives way while you ask questions, and continues where it stopped.
+- The Mac mini services wait for Postgres when they start, instead of crashing until it answers. Reinstalling them no longer races launchd, and the Serve step leaves other entries alone.
 
 ### Fixed
 
 - An EPUB that was unpacked into a folder is added as one book, not as loose web pages.
 - The services keep working after Postgres restarts.
+- Summaries describe the book. Before, many repeated the author's thanks or the publisher's address. Titles no longer hold a whole cover, and authors named in the file name are found.
+- An answer from a model that could not be used now shows as a warning in its trace, and counts as an error on Quality.
+- A model or database that is down no longer uses up the three attempts of every document, and the worker waits longer between tries when the database is away.
+- Stopping a service no longer leaves a document locked for half an hour. The worker gives it back at once.
+- Errors say what happened and what to do. The reader no longer sees Python or database messages, and a failed request always quotes its reference.
+- Logs no longer carry file names, folder names, questions or logins, and a model call that fails is logged once with its cause.
+- A damaged EPUB fails with a clear message, not with "'NoneType' object has no attribute 'group'".
 - Every cover on a shelf has the same height, and a book without a cover yet shows its title on its own page.
 
 ## What's New in Bookhound 0.3.0 - 2026-12-26
