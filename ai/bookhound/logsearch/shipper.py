@@ -125,8 +125,10 @@ class Shipper:
             self.state["totals"][key] += run[key]
         if run["newest"] > status.get("newest_shipped", ""):
             status["newest_shipped"] = run["newest"]
-        if run["accepted"] or run["rejected"]:
-            _log.info("logsearch.sent", count=run["accepted"], rejected=run["rejected"], skipped=run["too_old"] + run["bad"])
+        if run["accepted"]:
+            _log.info("logsearch.sent", count=run["accepted"], skipped=run["too_old"] + run["bad"])
+        if run["rejected"]:  # a field of the wrong type: the line is kept in its file, and the count says how many
+            _log.warning("logsearch.rejected", count=run["rejected"])
         pending = self.pending_bytes()
         if not pending:
             status["pending_since"] = None

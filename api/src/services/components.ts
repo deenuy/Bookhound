@@ -61,8 +61,8 @@ export const COMPONENTS: Record<Key, Component> = {
   langfuse: { key: "langfuse", needs: ["colima"], label: "Langfuse", what: "Optional tracing, in containers under Colima",
     restart: null, refusal: "Langfuse runs in containers. Restart it with its own compose project, not from this page.",
     cve: [], cveNote: "The containers are images, and no free source matches their contents. A container scanner would be needed." },
-  opensearch: { key: "opensearch", needs: [], label: "OpenSearch", what: "Search server shared with other projects. Bookhound does not use it",
-    restart: null, refusal: "OpenSearch is not part of Bookhound and is shared, so it is shown only.",
+  opensearch: { key: "opensearch", needs: [], label: "OpenSearch", what: "Holds the service logs for the Logs page. Only when LOG_SEARCH is on",
+    restart: null, refusal: "OpenSearch holds the logs and may be shared with other projects, so it is not restarted from this page. Shown only.",
     cve: [{ program: "opensearch" }], cveNote: "" },
 };
 
