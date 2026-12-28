@@ -38,6 +38,7 @@ const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: 
   { href: "/", label: "New search", icon: "search", on: (p) => p === "/" },
   { href: "/notes", label: "Notes", icon: "notes", on: (p) => p === "/notes" },
   { href: "/add", label: "Add documents", icon: "add", on: (p) => p === "/add" },
+  { href: "/ingestion", label: "Ingestion", icon: "flow", on: (p) => p === "/ingestion" },
   { href: "/online", label: "Find books online", icon: "globe", on: (p) => p === "/online" },
   { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
   { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },

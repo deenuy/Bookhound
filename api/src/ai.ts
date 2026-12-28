@@ -74,6 +74,9 @@ export async function ai(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>("/runs/:id/live", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/live`));
   app.post<{ Params: { id: string } }>("/runs/:id/stop", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/stop`));
   app.get("/health", forward(() => "/health"));
+  app.get("/ingestion/stats", forward((r) => `/ingestion/stats?storage=${r.owner}`)); // sizes on the disk are the owner's business
+  app.get("/ingestion/graphs", forward(() => "/ingestion/graphs"));
+  app.get<{ Querystring: { state?: string; q?: string; offset?: string } }>("/ingestion/books", forward((r) => `/ingestion/books?${new URLSearchParams({ state: String(r.query.state ?? ""), q: String(r.query.q ?? "").slice(0, 200), offset: String(Math.max(0, Number(r.query.offset) || 0)) })}`));
   app.get("/recommend", forward(() => "/recommend"));
   app.get<{ Params: { id: string } }>("/similar/:id", forward((r) => `/similar/${Number(r.params.id) || 0}`));
   app.post<{ Params: { name: string } }>("/collections/:name", forward((r) => `/collections/${encodeURIComponent(r.params.name)}`));

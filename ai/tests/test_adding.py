@@ -179,8 +179,16 @@ def _book(path, buyer="", more=0):
     path.write_text("# The Harbour Handbook\n\n" + buyer + "\n\n" + text + "One more chapter about lamps and ropes. " * more)
 
 
-def test_extra_copies_are_set_aside_and_other_versions_stay(library, tmp_path, monkeypatch):
+@pytest.mark.parametrize("backwards", [False, True])
+def test_extra_copies_are_set_aside_and_other_versions_stay(library, tmp_path, monkeypatch, backwards):
+    """The first copy that is found stays. The order of folders differs between file systems, so both directions are tried."""
     from bookhound.config import settings
+
+    def walk(root, real=ingest.os.walk):
+        for folder, dirs, files in real(root):
+            dirs.sort(reverse=backwards)
+            yield folder, dirs, files
+    monkeypatch.setattr(ingest.os, "walk", walk)
     aside = tmp_path / "duplicate"
     monkeypatch.setattr(settings(), "duplicates_dir", str(aside))
     _book(tmp_path / "A" / "book.md")
@@ -193,7 +201,7 @@ def test_extra_copies_are_set_aside_and_other_versions_stay(library, tmp_path, m
     left = {r["path"] for r in db.rows("SELECT path FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))}
     assert len(left) == 2 and str(tmp_path / "D" / "longer.md") in left
     moved = sorted(p.relative_to(aside).as_posix() for p in aside.rglob("*.md"))
-    assert len(moved) == 2 and moved[-1] == "C/again.md" and len((aside / "moved.csv").read_text().splitlines()) == 3
+    assert len(moved) == 2 and moved == (["A/book.md", "B/book.md"] if backwards else ["B/book.md", "C/again.md"]) and len((aside / "moved.csv").read_text().splitlines()) == 3
     assert len(list(tmp_path.rglob("*.md"))) == 4                                  # nothing was deleted
     assert ingest.add_documents(tmp_path)["added"] == 0                            # and the folder is not read again
     db.rows("DELETE FROM documents WHERE starts_with(path, %s)", (str(tmp_path),))

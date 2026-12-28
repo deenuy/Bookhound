@@ -72,6 +72,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | `recommend.py`, `trending.py` | What to read next, and the part of it that comes from clicks |
 | **`ingestion/`** | |
 | `folders.py` | Watched folders, the worker loop and progress |
+| `pipeline.py` | What the Ingestion page shows: the graphs as they run, the history of the books and the numbers |
 | `ingest.py` | The pipeline and queue, chunking, embedding |
 | `extract.py`, `epub.py`, `ocr.py` | Text from files, EPUB pages and safe HTML, text from scans, with a vision model only where a classical engine agrees |
 | `identify.py` | Type, title, authors and topics: a LangGraph graph of rules, then a decision model, then vision |

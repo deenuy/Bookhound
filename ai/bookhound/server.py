@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Match
@@ -17,7 +17,7 @@ from starlette.routing import Match
 from . import db, errors, lifecycle, log, tracing
 from .agent import ask, live
 from .config import settings
-from .ingestion import epub, folders, ingest
+from .ingestion import epub, folders, ingest, pipeline
 from .llm import models
 from .online import covers as online_covers, errors as online_errors, graph as online, limits as online_limits, store as online_store
 from .retrieval import diagnose, recommend, search
@@ -286,6 +286,21 @@ class FolderIn(BaseModel):
 @app.get("/ingestion")
 def ingestion(x_user: str = Header()):
     return folders.progress(x_user)
+
+
+@app.get("/ingestion/graphs")
+def ingestion_graphs():
+    return pipeline.graphs()
+
+
+@app.get("/ingestion/stats")
+def ingestion_stats(storage: bool = False, x_user: str = Header()):
+    return pipeline.stats(x_user, storage)
+
+
+@app.get("/ingestion/books")
+def ingestion_books(state: str = "", q: str = Query("", max_length=200), offset: int = Query(0, ge=0, le=1_000_000), x_user: str = Header()):
+    return pipeline.books(x_user, state, q, offset)
 
 
 @app.post("/ingestion/pause")

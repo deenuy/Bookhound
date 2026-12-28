@@ -61,7 +61,7 @@ The automated test is "recently opened shows each book once" in `api/test/activi
 
 ## Ask your library
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -107,7 +107,7 @@ The automated tests are in `api/test/markdown.test.ts` and `ai/tests/`. Whether 
 
 ## Export a conversation
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -135,7 +135,7 @@ The automated test is "a conversation as a Markdown file" in `api/test/markdown.
 
 ## Feedback on answers
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -165,7 +165,7 @@ The automated tests are in `api/test/feedback.test.ts`. By hand: press the thumb
 
 ## Books that are ready
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -199,7 +199,7 @@ The automated tests are in `api/test/notify.test.ts` and `ai/tests/test_notify.p
 
 ## Your profile
 
-**State:** built, not yet released. Sign in with Google is the next step and is not built.
+**State:** built and in `main`. Sign in with Google is the next step and is not built.
 
 ### The need
 
@@ -254,7 +254,7 @@ The automated tests are in `api/test/account.test.ts`. By hand: change your name
 
 ## AI usage
 
-**State:** built, not yet released.
+**State:** built and in `main`.
 
 ### The need
 
@@ -298,3 +298,38 @@ The page uses `GET /api/usage`, `POST /api/usage/prices` and `PUT /api/usage/bud
 ### How to tell that it works
 
 The automated tests are in `ai/tests/test_usage.py` and `api/test/usage.test.ts`. By hand: ask a question, open AI usage, choose Ask, and see its calls. [USAGE-GUIDE.md](USAGE-GUIDE.md) explains the page.
+
+## The Ingestion page
+
+**State:** built and in `main`.
+
+### The need
+
+The parts of the pipeline could be seen in five places: the Add page, `make progress`, a command that prints the graph, the traces, and the shelf. The owner wants one page that says how big the library is, how a file becomes a book, and what became of each one.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| I1 | Big numbers at the top: documents, books, academic papers, articles, reports, passages and vectors |
+| I2 | The owner also sees the storage: vectors, database, original files and the total. Another reader does not, because sizes on the disk are of the whole library |
+| I3 | How many documents became ready in the last 7, 14 and 30 days, and a bar for each of the last 30 days. Reading a book again does not count it again |
+| I4 | A picture of the LangGraph graph, drawn from the graph that runs, so it can not go out of date. It can be looked at and not changed |
+| I5 | The step that runs now is marked, with its book and how many vectors are done. The page renews itself every five seconds while it is on the screen |
+| I6 | A history of the books, those in work first and then the last changed: state, pages, passages, vectors, catalogue entry, cover, and when |
+| I7 | The history can be cut down to one state and searched by title |
+| I8 | Something missing is named in words. A cover says whether it is the document's own or drawn |
+| I9 | Each reader sees only the collections they may open |
+
+### Data
+
+| Place | Holds |
+|---|---|
+| `documents.ready_at` | When a document could first be searched. For documents from before this column it is the last change, the best that is known |
+| `app_state`, key `step` | The document and the step in work. A hint for the page, and nothing decides by it |
+
+Everything else is counted when it is asked for. The page uses `GET /api/ingestion/stats`, `GET /api/ingestion/graphs` and `GET /api/ingestion/books`.
+
+### How to tell that it works
+
+The automated tests are in `ai/tests/test_pipeline.py`. By hand: add a document and watch its steps light up one after another.

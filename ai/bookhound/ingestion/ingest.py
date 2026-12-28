@@ -412,6 +412,8 @@ def _alive(node: Callable) -> Callable:
     @wraps(node)
     def run(s: Work) -> dict:
         lifecycle.alive()
+        # The Ingestion page lights this step up. It is a hint for people, and nothing decides by it
+        db.rows("INSERT INTO app_state VALUES ('step', %s) ON CONFLICT (key) DO UPDATE SET value=excluded.value", (Jsonb({"document": s["doc"]["id"], "name": node.__name__}),))
         return node(s)
     return run
 
@@ -430,7 +432,7 @@ def build():
     g.add_edge("split_passages", END)
     g.add_conditional_edges("embed_passages", lambda s: "embed_passages" if s["batch"] == EMBED_BATCH else "check_book", ["embed_passages", "check_book"])
     g.add_edge("check_book", END)
-    return g.compile()
+    return g.compile(name="ingestion")
 
 
 GRAPH = build()
