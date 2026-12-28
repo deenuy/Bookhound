@@ -10,7 +10,11 @@ import { after, test } from "node:test";
 const APP = process.env.BOOKHOUND_APP ?? join(import.meta.dirname, "../dist/light/mac-arm64/Bookhound.app");
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const tidy = [];
-after(async () => { for (const f of tidy.reverse()) await f(); });
+after(async () => {
+  const wrong = [];
+  for (const f of tidy.reverse()) await Promise.resolve().then(f).catch((e) => wrong.push(e)); // all of them, or an app stays open
+  if (wrong.length) throw wrong[0];
+});
 
 async function until(what, ask, seconds = 30) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(200)) {
@@ -39,9 +43,17 @@ function folder() {
 
 async function open(home) {
   const port = 20_000 + Math.floor(Math.random() * 20_000);
-  const child = spawn(join(APP, "Contents/MacOS/Bookhound"), [`--remote-debugging-port=${port}`], { env: { ...process.env, BOOKHOUND_HOME: home, BOOKHOUND_SERVER: "", BOOKHOUND_QUIET: "1" }, stdio: "ignore" });
-  const gone = new Promise((ok) => child.once("exit", ok));
-  const quit = async () => { child.kill("SIGTERM"); const slow = setTimeout(() => child.kill("SIGKILL"), 10_000); await gone; clearTimeout(slow); };
+  const child = spawn(join(APP, "Contents/MacOS/Bookhound"), [`--remote-debugging-port=${port}`], { env: { ...process.env, BOOKHOUND_HOME: home, BOOKHOUND_SERVER: "", BOOKHOUND_QUIET: "1" }, stdio: ["ignore", "ignore", "pipe"] });
+  const gone = new Promise((ok) => child.once("exit", (code, signal) => ok([code, signal])));
+  let said = "";
+  child.stderr.on("data", (d) => { said = (said + d).slice(-2000); });
+  /** It has to close by itself and without an error, also one that comes only while it quits. */
+  const quit = async () => {
+    child.kill("SIGTERM");
+    const slow = setTimeout(() => child.kill("SIGKILL"), 10_000), [code, signal] = await gone;
+    clearTimeout(slow);
+    assert.deepEqual([code, signal], [0, null], `the app did not quit cleanly: ${said}`);
+  };
   tidy.push(quit);
   /** Runs a line of code in the page that the window shows now. */
   const page = async (code) => {
