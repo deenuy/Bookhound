@@ -99,9 +99,21 @@ def _headline(pdf: pdfium.PdfDocument) -> str:
         page.close()
 
 
-def _scans(pdf: pdfium.PdfDocument, texts: list[str]) -> list[int]:
-    """Little text alone is not a scan: slides are sparse too. A scan is a page-sized picture with little text."""
-    return [i for i, t in enumerate(texts) if len(t) < MIN_CHARS_PER_PAGE and _is_picture(pdf, i)]
+def _is_drawn(pdf: pdfium.PdfDocument, i: int) -> bool:
+    page = pdf[i]
+    try:
+        return next(iter(page.get_objects(max_depth=1)), None) is not None
+    finally:
+        page.close()
+
+
+def _scans(pdf: pdfium.PdfDocument, texts: list[str] | dict[int, str]) -> list[int]:
+    """Little text alone is not a scan: slides are sparse too. A scan is a page-sized picture with little text.
+    Some programs draw each letter as a shape. When most pages have no letter at all, every page with something on it is read like a scan."""
+    pages = texts if isinstance(texts, dict) else dict(enumerate(texts))
+    silent = {i for i, t in pages.items() if not t.strip()}
+    drawn = silent if len(silent) > len(pages) / 2 else set()
+    return [i for i, t in pages.items() if len(t) < MIN_CHARS_PER_PAGE and (_is_picture(pdf, i) or (i in drawn and _is_drawn(pdf, i)))]
 
 
 def _best_reader(names: list[str]) -> str:

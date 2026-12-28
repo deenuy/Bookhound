@@ -39,6 +39,7 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 - **Code and tables keep their lines in passages.** They were joined into one line before. Books that were already read keep the old passages until `bookhound reprocess-document ID`.
 - **Books are finished one at a time, and scans wait until last.** Before, no book could be asked about by meaning until every book had been read.
+- PDFs that draw every letter as a shape were marked ready without any text. They are read like scans now.
 - Some EPUBs failed with "No text found" although they have text, because their package file writes its tags with a prefix. They are read now. Run `bookhound retry-failed` once.
 - A file without a chapter list gets one from its numbered headings, for the chapter shown with each passage.
 - Indexing gives way while you ask questions, and continues where it stopped.

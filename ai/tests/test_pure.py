@@ -284,3 +284,21 @@ def test_an_epub_whose_package_tags_have_a_prefix_is_read(tmp_path):
         z.writestr("a.xhtml", "<html><body><h1>Chapter 1</h1><p>The text of the first chapter can be read.</p></body></html>")
     book = epub.load(tmp_path / "prefixed.epub")
     assert book.title == "A Prefixed Book" and "first chapter can be read" in book.pages[0][1] and book.outline[0]["title"] == "Chapter 1"
+
+
+def test_a_page_whose_letters_are_shapes_is_read_like_a_scan():
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    from bookhound.ingestion.extract import _scans
+    pdf = pdfium.PdfDocument.new()
+    for shapes in (3, 3, 3, 0):  # the last page is blank
+        page = pdf.new_page(400, 600)
+        for n in range(shapes):
+            shape = raw.FPDFPageObj_CreateNewRect(20 + 30 * n, 300, 10, 12)
+            raw.FPDFPath_SetDrawMode(shape, raw.FPDF_FILLMODE_ALTERNATE, False)
+            raw.FPDFPage_InsertObject(page, shape)
+        page.gen_content()
+        page.close()
+    assert _scans(pdf, ["", "", "", ""]) == [0, 1, 2]
+    assert _scans(pdf, ["Text enough to say that this file has letters."] * 3 + [""]) == []

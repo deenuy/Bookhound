@@ -55,13 +55,13 @@ The **Add documents** page in the app shows the same progress, and can pause and
 
 | Mark | Counts | At least |
 |---|---|---|
-| pages with text | Pages where something could be read | 0.80 |
+| pages with text | Pages where something could be read. A low share with a book that has pictures of pages means text recognition did not run | 0.80 |
 | words kept | Words of the pages that are found in the passages | 0.99 |
 | layout kept | Lines of code and tables that are still lines | 0.95 |
 | readable | Passages without broken characters | 0.99 |
 | with a vector | Passages that search by meaning can find | 1.00 |
 
-"Own page" takes a sentence from a passage and searches for it. That is easy, so a low number means something is broken, and a high one does not prove that search is good. For that, write or review questions and run `uv run bookhound eval retrieval`: see the [eval runbook](AI-EVAL-RUNBOOK.md).
+"Own page" searches by meaning for passages that are in the library, and looks for their page. That is easy, so a low number means something is broken, and a high one does not prove that search is good. For that, write or review questions and run `uv run bookhound eval retrieval`: see the [eval runbook](AI-EVAL-RUNBOOK.md).
 
 **In Langfuse**, each book is a session named `document` and its number, with a trace for each stage. Filter on the score `book: complete` with value 0 to see the books that need a look. The scores `book: words kept`, `book: layout kept` and the others say why.
 

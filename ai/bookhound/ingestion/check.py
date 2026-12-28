@@ -1,7 +1,7 @@
 """Whether a book arrived whole. Counted by code from what was stored, so it costs no model call and gives the same answer twice.
 
 It runs as the last step of every book, and its results are scores on the trace of that book. `bookhound eval ingestion` runs it again for
-the whole library, and adds one question that only search can answer: does a sentence from a book lead back to its page?
+the whole library, and adds one question that only search can answer: does a passage lead back to its own page?
 """
 import re
 

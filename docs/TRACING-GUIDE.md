@@ -188,7 +188,7 @@ Useful searches in Tracing:
 
 Two kinds of score arrive in Langfuse:
 
-- **On every real run:** `answered`, `statements supported` and `identification confidence`.
+- **On every real run:** `answered`, `statements supported` and `identification confidence`, and for each finished book `book: complete` with the shares behind it.
 - **From a test you start:** a trace named `eval: ...` with every metric as a score. Each graded answer also gets `eval: passed`, so you can open a failure and see which step broke. These are in the environment `eval`, so choose `default` to see only real use.
 - **From you:** a verdict on the page **Review answers** puts `reader: good` and `reader: failed first` on the trace of that answer. Filter by them to go through your failures. Your note stays in Bookhound.
 - **From a model that failed:** an answer that could not be used is marked `WARNING` and names the field that was wrong. Filter by level to find them. The version of a call to a model is the version of its prompt.

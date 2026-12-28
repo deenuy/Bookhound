@@ -80,6 +80,7 @@ Any use makes one: a question makes `ask`, a search `search page`, the home page
 | `answered` | Code | It gave an answer, and did not decline |
 | `statements supported` | The AI checker | The share of statements that their source backs. An opinion, until you have tested the checker |
 | `identification confidence` | Rules or a model | How sure it was about the kind of document. Not whether the title is right |
+| `book: complete`, and `book: words kept`, `book: layout kept` and others | Code, at the end of every book | Whether the book arrived whole. Not whether search finds the right page |
 | `eval: passed` | A test | This test question went right |
 | `reader: good`, `reader: failed first` | You | Your verdict, sent from **Review answers** |
 

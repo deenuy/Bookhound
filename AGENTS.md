@@ -102,7 +102,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 
 **`desktop/`** has `src/main.js` for the window, `src/services.js` to start and stop everything, `src/preload.cjs` for the two abilities the page is given, and `scripts/build-runtime.sh`, which bundles Postgres, Python and the built services.
 
-**`Makefile`** is the short way to run everything, and `infra/dev.sh` holds its longer steps. Both must work with make 3.81 and bash 3.2, which come with macOS. `infra/release.mjs` keeps the version and the documents consistent. The rest of **`infra/`** sets up a Mac mini. **`.claude/`** holds the safety hook and the `bookhound-change-cycle` skill, which `.agents/` links to for other agents. **`docs/`** holds the architecture and the numbered decisions.
+**`Makefile`** is the short way to run everything, and `infra/dev.sh` holds its longer steps. Both must work with make 3.81 and bash 3.2, which come with macOS. `infra/release.mjs` keeps the version and the documents consistent. The rest of **`infra/`** sets up a Mac mini. **`.claude/`** holds the safety hook and the `bookhound-change-cycle` and `bookhound-evals` skills, which `.agents/` links to for other agents. **`docs/`** holds the architecture and the numbered decisions.
 
 ## Two paths worth knowing
 

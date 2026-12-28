@@ -27,8 +27,7 @@ def _pictures(path: str) -> tuple[bool, int]:
         try:
             n = len(pdf)
             at = sorted({int(n * (i + 0.5) / SAMPLE) for i in range(SAMPLE)})
-            texts = {i: _page_text(pdf, i) for i in at}
-            found = len(_scans(pdf, [texts.get(i, "x" * 1000) for i in range(n)]))
+            found = len(_scans(pdf, {i: _page_text(pdf, i) for i in at}))
         finally:
             pdf.close()
     except (pdfium.PdfiumError, OSError):
