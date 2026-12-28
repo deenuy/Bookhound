@@ -1,0 +1,141 @@
+# Settings: what goes in `.env`
+
+Bookhound reads its settings from one file, `.env`, in the root folder of the repository. This page shows three complete samples, then every setting with an example.
+
+**Your own `.env` is private.** It can hold a database password, keys and your address. Git ignores it. Never commit it, and never paste it into an issue or a chat. The file in the repository is [`.env.example`](../.env.example), which has safe values only.
+
+## Start
+
+```bash
+make setup    # creates .env for this computer, if there is none
+```
+
+Rules for the file: one setting on each line, no spaces around `=`, and a comment on a line of its own. Put a value with spaces in quotes. Restart Bookhound after a change.
+
+A setting that is not in your file has the default value from the tables below, so a short file is fine.
+
+## Three samples
+
+### 1. On your own Mac
+
+This is what `make setup` writes, without the comments. Everything stays on the computer.
+
+```ini
+DATABASE_URL=postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound
+DATA_DIR=/Users/you/.bookhound
+LIBRARY_DIR=/Users/you/Books
+MODEL_PROVIDER=openai_compatible
+MODEL_BASE_URL=http://127.0.0.1:11434/v1
+MODEL_API_KEY=ollama
+CHAT_MODEL=qwen3.5:9b
+VISION_MODEL=qwen3.5:9b
+EMBED_BASE_URL=http://127.0.0.1:11434/v1
+EMBED_MODEL=qwen3-embedding:0.6b
+ALLOWED_USERS=
+DEV_USER=local
+```
+
+### 2. To learn, with no models
+
+Search, the library and the evals work. Answers come from a simple baseline. `make demo` does the same without a file.
+
+```ini
+DATABASE_URL=postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound
+DATA_DIR=/Users/you/.bookhound
+LIBRARY_DIR=/Users/you/Bookhound/library-sample
+MODEL_PROVIDER=offline
+ALLOWED_USERS=
+DEV_USER=you
+```
+
+### 3. As a server, with every part on
+
+For a Mac mini on your own Tailscale network. Replace each value that starts with `your` or `you`. `infra/setup.sh` reads this file, so keep the quotes.
+
+```ini
+DATABASE_URL=postgresql://bookhound:your-long-password@127.0.0.1:5432/bookhound
+DATA_DIR=/Users/you/.bookhound
+LIBRARY_DIR=/Users/you/Books
+DUPLICATES_DIR=/Users/you/Books/duplicate
+MODEL_PROVIDER=openai_compatible
+MODEL_BASE_URL=http://127.0.0.1:11434/v1
+MODEL_API_KEY=ollama
+CHAT_MODEL=qwen3.5:9b
+VISION_MODEL=qwen3.5:9b
+OCR_MODEL=glm-ocr
+EMBED_BASE_URL=http://127.0.0.1:11434/v1
+EMBED_MODEL=qwen3-embedding:0.6b
+HOST_LABEL="the Mac mini"
+ALLOWED_USERS=you@example.com
+DEV_USER=
+LANGFUSE_PUBLIC_KEY=pk-lf-your-public-key
+LANGFUSE_SECRET_KEY=sk-lf-your-secret-key
+LANGFUSE_BASE_URL=http://127.0.0.1:3100
+TRACE_CONTENT=false
+ONLINE_SEARCH=on
+ONLINE_SOURCES=openlibrary,internet_archive
+MCP_SERVER=on
+MCP_USER=you@example.com
+MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
+```
+
+## Every setting
+
+### Your library
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `DATABASE_URL` | the local `bookhound` database | Where Postgres is: `postgresql://USER:PASSWORD@HOST:PORT/DATABASE` |
+| `DATA_DIR` | `~/.bookhound` | Page images, covers and files that you drop in the window |
+| `LIBRARY_DIR` | empty | One folder to add at the first start. The Add page adds more |
+| `DUPLICATES_DIR` | empty | Extra copies of a book are moved here. Empty leaves every file where it is |
+| `WEB_PORT`, `API_PORT`, `AI_PORT` | 3000, 4000, 8000 | For `make start`, when another program has the port |
+
+### Models
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `MODEL_PROVIDER` | `openai_compatible` | `offline` uses no models at all |
+| `MODEL_BASE_URL`, `MODEL_API_KEY` | Ollama on this computer, `ollama` | Any endpoint that speaks the OpenAI format. With one in the cloud, passages from your books are sent there |
+| `CHAT_MODEL`, `VISION_MODEL` | `qwen3.5:9b` | Answers, and first pages that are hard to read |
+| `REASONING_EFFORT` | `none` | Empty when the endpoint does not accept it |
+| `EMBED_BASE_URL`, `EMBED_MODEL` | Ollama, `qwen3-embedding:0.6b` | Search by meaning. It has to give 1024 numbers. After a change, run `bookhound regenerate-embeddings` |
+| `VISION_MODE` | `uncertain` | When the vision model looks at the first pages: `always`, `uncertain` or `off` |
+| `OCR_MODEL` | empty | A second reader for scanned pages, such as `glm-ocr` |
+| `MIN_SIMILARITY` | `0.15` | A match by meaning below this is dropped |
+| `RERANK_MODEL` | empty | Reorders the best results, such as `BAAI/bge-reranker-v2-m3` |
+| `DECISION_MODEL`, `DECISION_BASE_URL`, `DECIDE_YES_AT`, `DECIDE_NO_AT` | off | A small model for yes or no steps. Measure it first with `bookhound eval decisions` |
+
+### Who may use it
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALLOWED_USERS` | empty | Tailscale logins, with commas. The first one is the owner, who may add folders |
+| `DEV_USER` | empty | Your name when there is no Tailscale, such as `local`. Leave it empty on a server |
+| `HOST_LABEL` | empty | What the interface calls this computer, for a server |
+
+### Optional parts
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | off | Traces of each AI step. See the [tracing guide](TRACING-GUIDE.md) |
+| `TRACE_CONTENT` | `false` | `true` sends questions and passages to Langfuse too, and not only timings |
+| `NATS_URL`, `NATS_TOKEN` | off | Clicks through an event stream. See the [clicks guide](CLICKSTREAM-GUIDE.md) |
+| `ONLINE_SEARCH`, `ONLINE_SOURCES`, `ONLINE_CONTACT` | `off` | Finding books you do not have. See the [online search guide](ONLINE-SEARCH-GUIDE.md) |
+| `FIRECRAWL_MCP_URL`, `FIRECRAWL_API_KEY` | empty | One more source for that search |
+| `MCP_SERVER`, `MCP_USER`, `MCP_CLIENTS` | `off` | Read-only search for your other AI tools. See the [set-up runbook](MCP-SETUP-RUNBOOK.md) |
+| `MCP_PORT`, `MCP_ALLOWED_HOSTS` | 8600, empty | Where the connector listens |
+| `MCP_CALLS_PER_MINUTE`, `MCP_DAILY_TEXT_LIMIT` | 30, 100000 | How much one project may read |
+
+### In the shell, not in the file
+
+`LOG_FORMAT=text LOG_LEVEL=debug make start` shows readable and more detailed logs for one run.
+
+## If it does not work
+
+| You see | Do this |
+| --- | --- |
+| "The database ... is not set up on this server yet" | `make db` |
+| "Port 3000 for the web app is used by ..." | Set another `WEB_PORT` |
+| "Set DEV_USER=local in .env" | Do that when you use one computer without Tailscale |
+| A new value has no effect | Restart Bookhound, and look for a second line with the same name. The last one counts |

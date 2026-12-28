@@ -122,7 +122,7 @@ make start    # your own library, on http://localhost:3000
 | Some have a fix | `make audit-fix`, then `make check`. `make audit-fix FORCE=1` updates every package to the newest version the project allows |
 | You forgot a command | `make` lists them all |
 
-Bookhound shares the Postgres server that is already on the computer and only touches databases whose name starts with `bookhound`. If a port is taken, choose another with `WEB_PORT`, `API_PORT` or `AI_PORT` in `.env`.
+Bookhound shares the Postgres server that is already on the computer and only touches databases whose name starts with `bookhound`. Settings are in `.env`, which `make setup` creates from [.env.example](.env.example). The [settings guide](docs/SETTINGS-GUIDE.md) explains each one, with three complete samples. Your `.env` stays on your computer.
 
 ### By hand, or on Linux
 
@@ -230,7 +230,7 @@ Bookhound has a read-only MCP connector. Claude Code, Claude Desktop, an agent f
 | Guide | What it covers |
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md) | How it is built, and why |
-| [Operations](docs/OPERATIONS-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
+| [Settings](docs/SETTINGS-GUIDE.md), [Operations](docs/OPERATIONS-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |
 | [Tracing](docs/TRACING-GUIDE.md), [Evals](docs/EVALS-GUIDE.md), [Eval runbook](docs/AI-EVAL-RUNBOOK.md) | Following each AI step, and measuring the answers |
 | [Clicks and reviews](docs/CLICKSTREAM-GUIDE.md), [Notifications](docs/NOTIFICATIONS-GUIDE.md), [Online search](docs/ONLINE-SEARCH-GUIDE.md) | How these features work |
 

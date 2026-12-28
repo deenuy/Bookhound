@@ -228,3 +228,16 @@ def test_no_test_question_is_in_a_prompt():
     for name, key in (("golden.jsonl", "question"), ("decisions.jsonl", "claim")):
         for line in (evals.SAMPLES / name).read_text().splitlines():
             assert json.loads(line)[key].lower().rstrip("?.") not in told
+
+
+def test_every_setting_is_in_the_example_file_and_the_guide_without_a_secret():
+    import re
+    from pathlib import Path
+
+    from bookhound.config import Settings
+    root = Path(__file__).resolve().parents[2]
+    example, guide = (root / ".env.example").read_text(), (root / "docs" / "SETTINGS-GUIDE.md").read_text()
+    names = {n.upper() for n in Settings.model_fields} - {"LOCAL_KEY"}  # the desktop app makes that one at each start
+    assert not {n for n in names if not re.search(rf"^{n}=", example, re.M)}
+    assert not {n for n in names if f"`{n}`" not in guide}
+    assert not re.search(r"^(LANGFUSE_(PUBLIC|SECRET)_KEY|FIRECRAWL_API_KEY|NATS_TOKEN|MCP_CLIENTS)=.", example, re.M)
