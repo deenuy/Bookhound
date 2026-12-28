@@ -26,6 +26,16 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 - Prevented a result from looking reviewed when it used questions that nobody has reviewed, because each run now records which questions it used.
 
+## What's New in Bookhound 0.5.1 - 2026-12-28
+
+### UX Improvements
+
+- Improved the row of recently opened books: each cover stands alone under a short age such as 7h or 2d, so more of your books fit and a single press opens one again.
+
+### Bug Fixes
+
+- Fixed warnings that were counted under two names on the Logs page, so that one press shows all of them.
+
 ## What's New in Bookhound 0.5.0 - 2026-12-28
 
 Bookhound's own logs can now be searched like its books.

@@ -583,6 +583,11 @@ def test_model_output_that_mentions_a_load_is_not_a_model_event():
     assert docs == [] and drops == Counter({"routine": 2})
 
 
+def test_warn_and_warning_are_one_level():
+    raw = json.dumps({"ts": stamp(TODAY), "level": "warn", "service": "web", "event": "upstream.unreachable"}).encode()
+    assert sh.json_doc(raw, S.oldest_kept(TODAY, 45), "web", 0)[1][2]["level"] == "warning"
+
+
 @pytest.fixture
 def toronto(monkeypatch):
     """A line without a zone is in the computer's own time, so the test says which time that is."""
