@@ -96,6 +96,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 | `activity.ts`, `stream.ts` | Clicks: taking them in, storing them once, the Activity page and its live view, the switch and the deletion. Then the optional stream in between |
 | `shelves.ts` | Want to read, reading now, finished, and a reader's own collections, stored as tags |
 | `notebooks.ts` | Notebooks, recent questions and searches, conversations |
+| `feedback.ts` | Thumbs up or down on an answer, with reasons and a comment |
 | `add.ts`, `ai.ts` | Uploads, folders and models, then requests forwarded to Python and the quality page |
 
 **`web/`** has pages in `app/`, shared parts in `components/`, and `lib.ts` for types and API calls. `Shell.tsx` is the sidebar, account menu and sign-in page. `Shelf.tsx` has covers in rows, cards and the timeline, and collections. `Ask.tsx` is the conversation. `Reader.tsx` uses `PdfPage.tsx` and `EpubPage.tsx`. All colours are in `app/globals.css`. `prefs.ts` keeps theme and sidebar state in cookies. `clicks.ts` notes what is pressed, in ids and codes.

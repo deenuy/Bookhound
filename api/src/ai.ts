@@ -76,11 +76,6 @@ export async function ai(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>("/similar/:id", forward((r) => `/similar/${Number(r.params.id) || 0}`));
   app.post<{ Params: { name: string } }>("/collections/:name", forward((r) => `/collections/${encodeURIComponent(r.params.name)}`));
 
-  app.post<{ Params: { id: string }; Body: { feedback: 1 | -1 } }>("/runs/:id/feedback", async (req) => {
-    await rows(`UPDATE agent_runs SET feedback = $1 WHERE id = $2 AND user_id = $3`, [req.body.feedback, req.params.id, req.user]);
-    return { ok: true };
-  });
-
   app.get("/quality", async (req) => {
     const [[search], usage, evals, stages, missed, decisions, failed, reports] = await Promise.all([
       rows(`SELECT count(*)::int AS searches, avg((results = 0)::int)::float AS zero_rate, avg((clicked_rank IS NOT NULL)::int)::float AS click_rate,

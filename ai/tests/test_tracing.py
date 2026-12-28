@@ -135,6 +135,23 @@ def test_a_readers_verdict_reaches_the_trace_once(traces):
     assert "private words" not in json.dumps(sent)
 
 
+def test_a_thumb_reaches_the_trace_without_the_comment(traces):
+    from fastapi.testclient import TestClient
+
+    from bookhound.server import app
+    run = ask("Why does reciprocal rank fusion use ranks instead of scores?", Scope("reader@example.org"))["id"]
+    web = TestClient(app)
+    db.rows("""INSERT INTO answer_feedback (run_id, user_id, page, workflow, good, reasons, comment)
+               VALUES (%s, 'reader@example.org', 'ask', 'ask', false, '{too_long,inaccurate}', 'private words')""", (run,))
+    assert web.post(f"/runs/{run}/feedback/trace", headers={"x-user": "someone@example.org"}).json() == {"ok": False}
+    assert web.post(f"/runs/{run}/feedback/trace", headers={"x-user": "reader@example.org"}).json() == {"ok": True}
+    db.rows("DELETE FROM answer_feedback WHERE run_id=%s", (run,))
+    web.post(f"/runs/{run}/feedback/trace", headers={"x-user": "reader@example.org"})
+    sent = [s for s in traces.scores if s["name"].startswith("reader: ")]
+    assert [s["value"] for s in sent] == ["down", "inaccurate, too_long", "taken back", "nothing"]
+    assert len({s["score_id"] for s in sent}) == 2 and "private words" not in json.dumps(sent)
+
+
 def test_search_runs_only_the_retriever_it_needs(traces):
     search_passages('"rank fusion"', Scope("me"))
     assert "by_words" in traces.names() and "by_meaning" not in traces.names()
