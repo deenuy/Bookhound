@@ -250,6 +250,9 @@ test("the message that processing has stopped is read once work goes on again, a
   await q(`UPDATE documents SET updated_at = $2 WHERE id = $1`, [d.id, new Date(later + 60_000)]);
   await pipelinePass(owner, log, "/nowhere", later + 90_000, fakeDisk as any);
   assert.deepEqual(await state(), [true]);
+  await addNotice(db, { user: owner, kind: "stalled", key: `stalled:old-${tag}`, facts: { waiting: 1, reason: "idle" } });
+  await pipelinePass(owner, log, "/nowhere", later + 120_000, fakeDisk as any);
+  assert.deepEqual(await state(), [true, true], "one that was left behind is read as well");
   assert.equal((await q(`SELECT 1 FROM notices WHERE user_id = $1 AND kind = 'disk' AND read_at IS NULL`, [owner])).length, 1);
   await q(`DELETE FROM documents WHERE id = $1`, [d.id]);
 });
