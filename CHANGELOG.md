@@ -53,6 +53,7 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Changed
 
+- **A quieter Ingestion page and sidebar.** Cards of one size, lines instead of boxes in the table, a filter that reads at a glance, and the same look in light and dark. Every colour, space and size is in one file, `web/app/tokens.css`. Nothing works differently, and no database change.
 - **A calmer home page.** The three suggested questions under the search box are gone.
 - **An answer is not cut off when you close the page.** It is made to the end and saved. Before, leaving stopped it.
 - **Code and tables keep their lines in passages.** They were joined into one line before. Books that were already read keep the old passages until `bookhound reprocess-document ID`.

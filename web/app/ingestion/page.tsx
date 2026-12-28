@@ -5,6 +5,7 @@ import { useMe } from "@/components/Shell";
 import { Problem, useApi } from "@/components/ui";
 import { type Graph, Workflow } from "@/components/Workflow";
 import { FAULTS, TYPE_NAMES } from "@/lib";
+import css from "./page.module.css";
 
 type Book = {
   id: number; title: string; doc_type: string; file_ext: string; collection: string; stage: string; failed_stage: string | null; error: string | null; pages: number; extractor: string | null; faults: string[];
@@ -31,15 +32,15 @@ function Numbers() {
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) reload(); }, 60_000); return () => clearInterval(t); }, [reload]);
   if (!s) return <Problem text={error} />;
   const all = Object.values(s.types).reduce((a, n) => a + n, 0), top = Math.max(1, ...s.days.map((d) => d.n));
-  const Tile = ({ n, name, note, href }: { n: string; name: string; note?: string; href?: string }) => <div><dt>{href ? <Link href={href}>{name}</Link> : name}</dt><dd>{n}</dd>{note && <dd className="quiet">{note}</dd>}</div>;
+  const Tile = ({ n, name, note, href }: { n: string; name: string; note?: string; href?: string }) => <div className={css.card}><dt>{href ? <Link href={href}>{name}</Link> : name}</dt><dd>{n}</dd>{note && <dd>{note}</dd>}</div>;
   return (
     <>
-      <section><h2 className="hush">The library in numbers</h2>
-        <dl className="tiles big kinds">
+      <section><h2>The library in numbers</h2>
+        <div className={css.stats}><dl>
           <Tile n={all.toLocaleString()} name="Documents" note={`${short(s.added.pages)} pages`} href="/library" />
           {KINDS.filter(([k], i) => i < 4 || s.types[k]).map(([k, name]) => <Tile key={k} n={(s.types[k] ?? 0).toLocaleString()} name={name} href={`/library?type=${k}`} />)}
         </dl>
-        <dl className="tiles big">
+        <dl>
           <Tile n={short(s.passages)} name="Passages" note="pieces that search can find" />
           <Tile n={short(s.vectors)} name="Vectors" note={s.passages ? `for ${s.vectors === s.passages ? "all" : `${Math.floor((s.vectors / s.passages) * 1000) / 10}% of`} passages` : undefined} />
           {s.storage && <>
@@ -48,7 +49,7 @@ function Numbers() {
             <Tile n={size(s.storage.files)} name="Your files" note="the originals, never changed" />
             <Tile n={size(s.storage.files + s.storage.database + s.storage.pictures)} name="Total storage" note={`with ${size(s.storage.pictures)} of cover pictures`} />
           </>}
-        </dl>
+        </dl></div>
       </section>
       <section><h2>Added</h2>
         <dl className="tiles big"><Tile n={s.added.d7.toLocaleString()} name="Last 7 days" /><Tile n={s.added.d14.toLocaleString()} name="Last 14 days" /><Tile n={s.added.d30.toLocaleString()} name="Last 30 days" /></dl>
@@ -66,7 +67,7 @@ const readBy = (x: string | null) => (!x ? "" : x.startsWith("vision:") ? `read 
 
 function Cover({ b }: { b: Book }) {
   const [none, setNone] = useState(false);
-  return none || b.cover === "none" ? <span className="mini" /> : <img className="mini" src={`/api/covers/${b.id}`} alt="" loading="lazy" onError={() => setNone(true)} />;
+  return none || b.cover === "none" ? <span className={css.cover} /> : <img className={css.cover} src={`/api/covers/${b.id}`} alt="" loading="lazy" onError={() => setNone(true)} />;
 }
 
 export default function Page() {
@@ -79,42 +80,44 @@ export default function Page() {
   const graph = graphs.data?.find((g) => g.name === shown), step = data?.step, busy = data?.books.find((b) => b.id === step?.document);
   const total = data ? (data.counts[filter || "all"] ?? 0) : 0;
   return (
-    <div className="quality ingestion">
+    <div className={`ingestion ${css.page}`}>
       <h1>Ingestion</h1>
-      <p className="quiet">How a file becomes a book that you can search and ask, and what became of each one.{me.owner && <> <Link href="/add">Add documents</Link></>}</p>
+      <p className={css.note}>How a file becomes a book that you can search and ask, and what became of each one.{me.owner && <> <Link href="/add">Add documents</Link></>}</p>
       <Numbers />
       <section>
         <h2>Workflow</h2>
         <Problem text={graphs.error} />
-        {graphs.data && <div className="segmented" role="group" aria-label="Which graph">{graphs.data.map((g) => <button key={g.name} aria-pressed={shown === g.name} onClick={() => setShown(g.name)}>{GRAPHS[g.name] ?? g.name}</button>)}</div>}
+        <div className={css.box}>
+        {graphs.data && <div className={css.pills} role="group" aria-label="Which graph">{graphs.data.map((g) => <button key={g.name} aria-pressed={shown === g.name} onClick={() => setShown(g.name)}>{GRAPHS[g.name] ?? g.name}</button>)}</div>}
         {graph && <>
-          <p className="now" aria-live="polite">{step && busy ? <>Now: {STEPS[step.name] ?? step.name}, for <Link href={`/doc/${busy.id}`}>{busy.title}</Link>{step.name === "embed_passages" && busy.passages > 0 && `, ${busy.vectors.toLocaleString()} of ${busy.passages.toLocaleString()} passages`}</> : data ? data.counts.waiting ? `${data.counts.waiting.toLocaleString()} waiting. No step is running at this moment.` : "Nothing is waiting." : ""}</p>
+          <p className={css.now} aria-live="polite">{step && busy ? <>Now: {STEPS[step.name] ?? step.name}, for <Link href={`/doc/${busy.id}`}>{busy.title}</Link>{step.name === "embed_passages" && busy.passages > 0 && `, ${busy.vectors.toLocaleString()} of ${busy.passages.toLocaleString()} passages`}</> : data ? data.counts.waiting ? `${data.counts.waiting.toLocaleString()} waiting. No step is running at this moment.` : "Nothing is waiting." : ""}</p>
           <Workflow graph={graph} names={STEPS} rows={ROWS} now={step?.name} />
-          <p className="quiet">The LangGraph graph <code>{graph.name}</code> from <code>{graph.file}</code>, drawn from the code that runs. A dashed line is taken only sometimes: a collection without AI skips every step that makes a vector.</p>
+          <p className={css.foot}>The LangGraph graph <code>{graph.name}</code> from <code>{graph.file}</code>, drawn from the code that runs. A dashed line is taken only sometimes: a collection without AI skips every step that makes a vector.</p>
           <details><summary>Show the steps as a list</summary><ol>{graph.nodes.filter((n) => !n.startsWith("__")).map((n) => <li key={n}>{STEPS[n] ?? n} <code>{n}</code></li>)}</ol></details>
         </>}
+        </div>
       </section>
       <section>
         <h2>History</h2>
-        <div className="controls">
-          <div className="segmented" role="group" aria-label="State">{FILTERS.map(([k, name, n]) => <button key={k} aria-pressed={filter === k} onClick={() => { setFilter(k); setOffset(0); }}>{name}{data && ` ${(data.counts[n] ?? 0).toLocaleString()}`}</button>)}</div>
+        <div className={css.controls}>
+          <div className={css.pills} role="group" aria-label="State">{FILTERS.map(([k, name, n]) => <button key={k} aria-pressed={filter === k} onClick={() => { setFilter(k); setOffset(0); }}>{name}{data && <span className={css.count}>{` ${(data.counts[n] ?? 0).toLocaleString()}`}</span>}</button>)}</div>
           <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Find a title" aria-label="Find a title" />
         </div>
         <Problem text={error} />
-        {data && (data.books.length ? <div className="sideways"><table><thead><tr><th>Book</th><th>State</th><th>Pages</th><th>Passages</th><th>Vectors</th><th>Catalogue entry</th><th>Cover</th><th>Last step</th></tr></thead>
+        {data && (data.books.length ? <div className={css.panel}><table><thead><tr><th>Book</th><th>State</th><th>Pages</th><th>Passages</th><th>Vectors</th><th>Catalogue entry</th><th>Cover</th><th>Last step</th></tr></thead>
           <tbody>{data.books.map((b) => { const has = data.metadata.length - b.missing.length; return <tr key={b.id}>
-            <th><span className="bookcell"><Cover b={b} /><span><Link href={`/doc/${b.id}`}>{b.title}</Link><small>{TYPE_NAMES[b.doc_type]}, {b.file_ext.slice(1).toUpperCase()}, {b.collection}</small></span></span></th>
-            <td><span className={`state ${b.working ? "busy" : b.stage === "failed" ? "failed" : b.stage !== "ready" ? "waiting" : b.faults.length ? "gaps" : "ready"}`}>{state(b)}</span>
+            <th><span className={css.book}><Cover b={b} /><span><Link href={`/doc/${b.id}`}>{b.title}</Link><small>{TYPE_NAMES[b.doc_type]}, {b.file_ext.slice(1).toUpperCase()}, {b.collection}</small></span></span></th>
+            <td><span className={`${css.state} ${b.working ? css.busy : b.stage === "failed" ? css.failed : b.stage !== "ready" ? css.waiting : b.faults.length ? css.gaps : ""}`}>{state(b)}</span>
               <small>{b.stage === "failed" ? b.error : b.working ? (step?.document === b.id ? STEPS[step.name] : "") : b.stage !== "ready" ? next[b.stage] : b.faults.map((f) => FAULTS[f] ?? f).join(", ")}</small></td>
             <td>{b.pages.toLocaleString()}<small>{readBy(b.extractor)}</small></td>
             <td>{b.passages.toLocaleString()}</td>
             <td>{!b.ai ? "off" : b.passages ? (b.vectors === b.passages ? "all" : `${b.vectors.toLocaleString()} of ${b.passages.toLocaleString()}`) : b.stage === "ready" ? "none" : "none yet"}<small>{b.ai && b.stage === "ready" && !b.book_vector ? "none for the book itself" : ""}</small></td>
-            <td>{b.stage === "added" ? "none yet" : `${has} of ${data.metadata.length}`}<small>{b.stage !== "added" && b.missing.length > 0 && `no ${b.missing.join(", ")}`}</small></td>
+            <td className={css.entry}>{b.stage === "added" ? "none yet" : `${has} of ${data.metadata.length}`}<small>{b.stage !== "added" && b.missing.length > 0 && `no ${b.missing.join(", ")}`}</small></td>
             <td>{{ own: "its own", drawn: "drawn", none: "none yet" }[b.cover]}</td>
             <td><time dateTime={b.at}>{when(b.at)}</time></td></tr>; })}</tbody></table></div>
           : <p className="empty">{q ? "No title matches." : filter ? "None at the moment." : "No books yet."}</p>)}
-        {data && total > data.page && <p className="actions pager"><button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - data.page))}>Newer</button><span className="quiet">{(offset + 1).toLocaleString()} to {Math.min(offset + data.page, total).toLocaleString()} of {total.toLocaleString()}</span><button disabled={offset + data.page >= total} onClick={() => setOffset(offset + data.page)}>Older</button></p>}
-        <p className="quiet">A catalogue entry can hold {data?.metadata.join(", ") ?? "several things"}. Not every document has them all: a paper has no publisher. A drawn cover is made by Bookhound when a document has none.</p>
+        {data && total > data.page && <p className={css.pager}><button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - data.page))}>Newer</button><span>{(offset + 1).toLocaleString()} to {Math.min(offset + data.page, total).toLocaleString()} of {total.toLocaleString()}</span><button disabled={offset + data.page >= total} onClick={() => setOffset(offset + data.page)}>Older</button></p>}
+        <p className={css.foot}>A catalogue entry can hold {data?.metadata.join(", ") ?? "several things"}. Not every document has them all: a paper has no publisher. A drawn cover is made by Bookhound when a document has none.</p>
       </section>
     </div>
   );

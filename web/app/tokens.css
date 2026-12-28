@@ -1,0 +1,61 @@
+/* Every value of the Ingestion page and the sidebar: colours, spaces, sizes and type. The styles that use them hold no numbers of their own.
+   light-dark() follows the colour choice on the Account page, and the computer's own setting when that is chosen there. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
+  --radius-xs: 4px; --radius-bar: 6px; --radius-sm: 8px; --radius-md: 10px; --radius-lg: 14px; --radius-pill: 16px;
+
+  --bg-page: light-dark(#f5f5f7, #000000);
+  --surface-raised: light-dark(#ffffff, #1c1c1e);
+  --surface-grouped: light-dark(rgba(255, 255, 255, .72), rgba(28, 28, 30, .72));
+  --separator: light-dark(rgba(60, 60, 67, .12), rgba(84, 84, 88, .65));
+  --surface-hover: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08));
+
+  --label-primary: light-dark(#1d1d1f, #f5f5f7);
+  --label-secondary: light-dark(#6e6e73, #a1a1a6);
+  --label-tertiary: light-dark(#6f6f74, #98989d); /* #86868b has 3.6 to 1 on white. This is the lightest grey that text may have */
+  --label-inverse: light-dark(#ffffff, #1d1d1f);
+  --accent: light-dark(#0071e3, #0a84ff);
+  --accent-tint: light-dark(rgba(0, 113, 227, .1), rgba(10, 132, 255, .18));
+  --accent-text: light-dark(#0066cc, #409cff); /* the accent for words, dark enough on the tint and on the page */
+  --focus: var(--accent);
+  --row-hover: color-mix(in srgb, var(--accent-tint) 50%, var(--surface-raised));
+
+  --status-ready: #34c759; --status-progress: #0071e3; --status-warn: #ff9f0a; --status-error: #ff3b30; --status-waiting: #8e8e93;
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .06);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, .06), 0 8px 24px rgba(0, 0, 0, .1);
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
+  --font-code: ui-monospace, "SF Mono", Menlo, monospace;
+  --type-title: 700 34px/41px var(--font-ui);
+  --type-section: 600 22px/28px var(--font-ui);
+  --type-hero: 700 40px/48px var(--font-ui);
+  --type-stat: 600 28px/34px var(--font-ui);
+  --type-body: 400 15px/20px var(--font-ui);
+  --type-strong: 600 15px/20px var(--font-ui);
+  --type-label: 500 13px/18px var(--font-ui);
+  --type-caption: 400 13px/18px var(--font-ui);
+  --type-head: 600 12px/16px var(--font-ui);
+  --type-axis: 400 12px/16px var(--font-ui);
+  --type-code: 400 13px/18px var(--font-code);
+  --type-node: 400 12px/16px var(--font-code);
+  --type-field: 400 15px/20px var(--font-ui);
+
+  --hair: 1px; --ring: 2px; --dot: 8px; --lift: -1px;
+  --row: 28px; --control: 32px; --icon: 17px; --glyph: 13px;
+  --page-width: 1240px; --card-width: 180px; --chart: 140px; --cover-width: 34px; --cover-height: 46px; --book-width: 300px; --note-width: 220px; --panel: 80vh;
+  --blur: blur(20px);
+  --move: 160ms ease-out;
+}
+/* A finger needs more room than a pointer, and iOS enlarges the page for a field with smaller letters. */
+@media (pointer: coarse) { :root { --row: 44px; --control: 44px; --radius-pill: 22px; --type-field: 400 16px/20px var(--font-ui); } }
+
+/* The same names with the values of the brand. For comparison only: nothing in the app sets this. */
+:root[data-look="brand"] {
+  --bg-page: light-dark(#f8f9fa, #131314); --surface-raised: light-dark(#ffffff, #1e1f20); --surface-grouped: light-dark(#ffffff, #1e1f20);
+  --separator: light-dark(#e3e3e3, #333537); --surface-hover: light-dark(#f3f6fc, #333537);
+  --label-primary: light-dark(#000000, #e8eaed); --label-secondary: light-dark(#444746, #c4c7c5); --label-tertiary: light-dark(#5f6368, #a8abb0); --label-inverse: light-dark(#ffffff, #131314);
+  --accent: light-dark(#0b57d0, #a8c7fa); --accent-tint: light-dark(#d3e3fd, #1f3760); --accent-text: light-dark(#0b57d0, #a8c7fa); --focus: light-dark(#000000, #ffffff);
+  --status-ready: light-dark(#006c35, #8fdba6); --status-progress: light-dark(#0b57d0, #a8c7fa); --status-warn: #e37400; --status-error: light-dark(#b3261e, #f2b8b5); --status-waiting: light-dark(#80868b, #8e918f);
+  --font-ui: "Google Sans Flex Variable", "Google Sans Flex", "Google Sans Text", "Google Sans", sans-serif;
+}

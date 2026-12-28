@@ -1,13 +1,15 @@
-.scroll { overflow-x: auto; padding: 4px 0; border: 1px solid var(--bh-border-card); border-radius: 20px; background: var(--bh-bg-card); }
-.graph { display: block; margin: 0 20px; font-family: inherit; }
-.graph text { fill: var(--bh-ink-primary); font-size: 14px; font-weight: 500; text-anchor: middle; }
-.graph text.row { font-size: 13px; font-weight: 600; text-anchor: start; fill: var(--bh-ink-secondary); }
-.graph text.code { font: 400 11px ui-monospace, Menlo, monospace; fill: var(--bh-ink-secondary); }
-.node rect { fill: var(--bh-bg-canvas); stroke: var(--bh-border-card); }
-.now rect { fill: var(--bh-chip-bg); stroke: var(--bh-accent-link); stroke-width: 2; }
-.edge, .maybe { fill: none; stroke: var(--bh-ink-secondary); stroke-width: 1.4; }
-.maybe { stroke-dasharray: 5 4; }
-.tip, .dot { fill: var(--bh-ink-secondary); }
-.ring { fill: none; stroke: var(--bh-ink-secondary); stroke-width: 2; }
+/* All values come from app/tokens.css. */
+.scroll { overflow-x: auto; border-radius: var(--radius-md); background: var(--bg-page); }
+.graph { display: block; margin: 0 var(--space-4); }
+.graph text { fill: var(--label-primary); font: var(--type-label); text-anchor: middle; }
+.graph text.row { fill: var(--label-secondary); text-anchor: start; }
+.graph text.code { fill: var(--label-secondary); font: var(--type-node); }
+.node rect { fill: var(--surface-raised); stroke: var(--separator); }
+.graph .now text.code { fill: var(--label-primary); }
+.now rect { fill: var(--accent-tint); stroke: var(--accent); stroke-width: var(--ring); }
+.edge, .maybe { fill: none; stroke: var(--label-tertiary); stroke-width: var(--hair); }
+.maybe { stroke-dasharray: var(--space-1); }
+.tip, .dot { fill: var(--label-tertiary); }
+.ring { fill: none; stroke: var(--label-tertiary); stroke-width: var(--ring); }
 @media (prefers-reduced-motion: no-preference) { .now rect { animation: glow 1.8s ease-in-out infinite alternate; } }
 @keyframes glow { to { stroke-opacity: .35; } }
