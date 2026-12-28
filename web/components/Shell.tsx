@@ -166,14 +166,15 @@ function AccountMenu() {
   return (
     <div className="account" ref={box}>
       {open && <div className="menu">
-        <div className="who"><Avatar size={56} /><p><b>{me.name}</b></p>{me.user !== "local" && <p className="quiet">{me.user}</p>}{me.location && <p className="quiet">{me.location}</p>}</div>
-        <Appearance />
-        <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Profile and account</span></Link>
-        <Link href="/account/notifications" className="item" onClick={() => setOpen(false)}><Icon name="bell" /><span>Notification settings</span></Link>
-        {me.password && <button className="item" onClick={() => api("/signout", { method: "POST", body: {} }).then(reload)}><Icon name="out" /><span>Sign out</span></button>}
+        <div className="who"><Avatar size={40} /><p><b>{me.name}</b><small>{me.user === "local" ? "On this computer" : me.user}</small></p></div>
+        <hr />
+        <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="user" /><span>Account</span></Link>
+        <Link href="/account#preferences" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Preferences</span></Link>
+        <Link href="/account/notifications" className="item" onClick={() => setOpen(false)}><Icon name="bell" /><span>Notifications</span></Link>
+        <a href="https://github.com/deenuy/Bookhound#readme" target="_blank" rel="noreferrer" className="item" onClick={() => setOpen(false)}><Icon name="help" /><span>Help</span></a>
+        {me.password && <><hr /><button className="item" onClick={() => api("/signout", { method: "POST", body: {} }).then(reload)}><Icon name="out" /><span>Sign out</span></button></>}
       </div>}
-      <button className="item me" aria-expanded={open} aria-label={`Account, ${me.name}`} onClick={() => setOpen(!open)}><Avatar /><span className="label"><b>{me.name}</b><small>{me.user === "local" ? "On this computer" : me.owner ? "Owner" : "Reader"}</small></span></button>
-      <Link href="/account" className="plain label" aria-label="Account settings" title="Account settings"><Icon name="settings" /></Link>
+      <button className="item me" aria-expanded={open} aria-label={`Account, ${me.name}`} onClick={() => setOpen(!open)}><Avatar /><span className="label"><b>{me.name}</b><small>{me.user === "local" ? "On this computer" : me.owner ? "Owner" : "Reader"}</small></span><Icon name="more" /></button>
     </div>
   );
 }

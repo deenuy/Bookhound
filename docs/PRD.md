@@ -220,6 +220,7 @@ Everything a reader does belongs to that reader: questions, searches, books open
 | P13 | The Library part shows the role, the computer that keeps the library, the collections the reader may see, and when the history began |
 | P14 | The Security part shows how the reader signs in, the password, and the devices that are signed in. The reader can sign out every other device. A session token never leaves the server |
 | P15 | Each reader sees and changes only their own profile, zone and devices. Another reader's are never shown |
+| P16 | The page is made of cards with one row for each fact, and long forms stay closed until they are asked for. The menu at the lower left leads to the account, preferences, notifications and help, and signs out |
 
 ### Sign in with Google, when it is built
 
