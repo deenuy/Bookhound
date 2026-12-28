@@ -4,11 +4,13 @@ The worker finishes the batch it is in, gives its lease back and exits, so a res
 for half an hour. launchd was seen to send a second signal after five seconds, and one answer from a model can take
 longer than that. So after GRACE seconds the lease is given back from another thread and the process ends.
 """
+import faulthandler
 import os
 import signal
 import sys
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 
 from . import log
 
@@ -16,6 +18,29 @@ GRACE = 3.0  # seconds, less than the five that launchd gives
 _stop = threading.Event()
 _give_back: Callable[[], None] | None = None
 _log = log.get()
+_silence: float | None = None  # seconds that the work in hand may go without a sign of life
+
+
+@contextmanager
+def guarded(seconds: float):
+    """Ends the process when the work inside gives no sign of life for this long, and writes down where it hung.
+
+    A library that never returns can not be interrupted from Python, and it may hold the lock that every Python thread needs.
+    The timer of faulthandler runs outside both. launchd then starts the worker again, and the try has been counted."""
+    global _silence
+    _silence = seconds
+    alive()
+    try:
+        yield
+    finally:
+        _silence = None
+        faulthandler.cancel_dump_traceback_later()
+
+
+def alive() -> None:
+    """A sign of life: a step began, or a page or a batch is done. Does nothing outside `guarded`."""
+    if _silence is not None:
+        faulthandler.dump_traceback_later(_silence, exit=True, file=sys.__stderr__)
 
 
 def stopping() -> bool:

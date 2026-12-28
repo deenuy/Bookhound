@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS documents (
     setweight(to_tsvector('english', title), 'A') ||
     setweight(to_tsvector('english', coalesce(summary,'')), 'B')) STORED
 );
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS read_version int;                       -- READ_VERSION in passages.py when its pages were read and split
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS faults text[] NOT NULL DEFAULT '{}';     -- what the check at the end of ingestion found missing
 CREATE INDEX IF NOT EXISTS documents_queue ON documents (stage, priority DESC, id);
 CREATE INDEX IF NOT EXISTS documents_fts ON documents USING gin (fts);
 CREATE INDEX IF NOT EXISTS documents_topics ON documents USING gin (topics);

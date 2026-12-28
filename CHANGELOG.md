@@ -9,6 +9,8 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 ### Added
 
 - **How far is my library?** `make progress` says how many books are ready, what is being read, what failed and about how long the rest takes. `make progress ASK="when will it finish?"` asks your local model. See `docs/INGESTION-RUNBOOK.md`.
+- **What is missing, said out loud.** The Add page, `make progress` and the message at the end of an import now name the books that are ready but not complete. They also say how many files of a kind Bookhound can not read, such as PowerPoint, are in your folders. The database gets two new columns by itself.
+- **Read old books again after an update.** Each book remembers which version read it. `bookhound read-outdated-again` queues the older ones. Nothing is stored twice.
 - **A database for experiments.** `docs/OPERATIONS-GUIDE.md` shows how to keep `bookhound_dev` next to the library, and how to rename the library's database. `make server` now uses the name in `.env` and no longer assumes `bookhound`.
 - **Every book is checked when it is done.** Its words, its code and tables and its vectors are counted against its pages. The results are scores in Langfuse, and `bookhound eval ingestion` checks the whole library.
 - **A Services page.** It shows what runs and whether each part answers, with a version and, for the owner, the counts of Critical, High, Medium, Low and unrated advisories. The owner can restart a part on the Mac mini and scan now. Non-owners see names and status only. See `docs/SERVICES-GUIDE.md`.
@@ -48,6 +50,8 @@ Sections are Security, Added, Changed, Fixed and Removed. While the version star
 
 ### Fixed
 
+- One bad file can no longer hold up the library. A file that crashes the worker, or keeps it busy for 25 minutes without a finished page, is left out after three tries.
+- A scanned page that was once stored blank is read again, and a document that failed gets a drawn cover.
 - An EPUB that was unpacked into a folder is added as one book, not as loose web pages.
 - The services keep working after Postgres restarts.
 - Summaries describe the book. Before, many repeated the author's thanks or the publisher's address. Titles no longer hold a whole cover, and authors named in the file name are found.

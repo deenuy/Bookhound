@@ -124,6 +124,12 @@ def reprocess_document(document_id: int):
 
 
 @app.command()
+def read_outdated_again():
+    """Read the books again that an older version read. Titles, scanned pages and notes stay, and no book is stored twice."""
+    typer.echo(f"{ingest.read_outdated_again()} queued again")
+
+
+@app.command()
 def retry_failed():
     typer.echo(f"{ingest.retry_failed()} queued again")
 

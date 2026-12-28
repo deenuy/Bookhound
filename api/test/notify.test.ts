@@ -9,6 +9,7 @@ import pg from "pg";
 import { instantOf, wallAt, nextOccurrence, inQuiet, quietEnd, knownZone } from "../src/clock.ts";
 import { addNotice, batchOf, fileArrived, fileFailed, listNotices, NoticeError, remindable, sealBatch, setReminder } from "../src/notify.ts";
 import { fireReminders, pipelinePass, sweepUploads, IMPORT_MIN, UPLOAD_STOP_AFTER } from "../src/notify-jobs.ts";
+import { describe } from "../src/notify-text.ts";
 
 const url = process.env.DATABASE_URL ?? "";
 assert.match(url, /\/bookhound_(test|notify)$/, "Only a test database may be used here. Run: make test");
@@ -230,7 +231,14 @@ test("500 books in the background make one import message, not hundreds", async 
   const [imp] = await noticesOf(owner, "import");
   assert.equal(imp.facts.total, 500);
   assert.ok(imp.facts.total >= IMPORT_MIN);
+  assert.equal(imp.facts.incomplete, 0);
   await q(`DELETE FROM documents WHERE title LIKE 'Bulk %'`);
+});
+
+test("an import says how many books are ready with something missing", () => {
+  const notice = (facts: object) => describe({ id: 1, kind: "import", facts, document_id: null, sealed: false } as any, { zone: "UTC" } as any).body;
+  assert.match(notice({ total: 30, ready: 30, failed: 0, incomplete: 2 }), /2 documents can be searched but something is missing\. Open the Add page/);
+  assert.doesNotMatch(notice({ total: 30, ready: 30, failed: 0, incomplete: 0 }), /missing|Open the Add page/);
 });
 
 test("the log names what happened, never a title", async () => {

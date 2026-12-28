@@ -20,6 +20,7 @@ CODES = {
     "EPUB_DAMAGED": (422, "This EPUB is damaged. Its contents file is missing or can not be read."),
     "NO_TEXT": (422, "No text found in this file"),
     "OCR_UNAVAILABLE": (422, "This file is a scan and needs text recognition. Install Tesseract, or on a Mac use the standard install, then try again"),
+    "READER_STOPPED": (422, "Reading this file stopped the worker every time it was tried. It was left out so that the other books can go on."),
     "DRM": (422, "This EPUB is protected by DRM and can not be read"),
     "INTERNAL": (500, "Something went wrong. Quote the reference when you ask for help."),
 }

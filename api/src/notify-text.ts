@@ -59,7 +59,7 @@ export function describe(n: NoticeRow, ctx: Context): Described {
     }
     case "import": return {
       ...base, title: "A library import finished", href: "/add",
-      body: join([`${plural(f.total ?? 0, "document")} were added: ${f.ready ?? 0} ready and ${f.failed ?? 0} failed`, f.failed ? "Open the Add page to see the failures" : ""]),
+      body: join([`${plural(f.total ?? 0, "document")} were added: ${f.ready ?? 0} ready and ${f.failed ?? 0} failed`, f.incomplete ? `${plural(f.incomplete, "document")} can be searched but something is missing` : "", f.failed || f.incomplete ? "Open the Add page to see which" : ""]),
     };
     case "stalled": return {
       ...base, title: "Processing has stopped", href: "/add",
