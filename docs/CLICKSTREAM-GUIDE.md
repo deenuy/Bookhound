@@ -41,7 +41,7 @@ flowchart LR
 4. **Checked.** The API accepts only the listed fields and patterns. It adds the reader from the sign-in, never from the message, and uses its own clock.
 5. **Stored.** One SQL statement writes the click. It leaves out documents the reader may not open, and notes the first result pressed after a search.
 6. **Shown.** The stored row wakes the live view, which runs the page's own query again and sends the new lines to the browser.
-7. **Used.** `trending()` scores what the reader returns to, and the recommendations graph uses it as one of five sources.
+7. **Used.** `trending()` scores what the reader returns to, and the recommendations graph uses it as one of five sources. **Recently opened** on the home page is a list of the last ten books.
 
 ### What is stored
 
@@ -67,6 +67,14 @@ The older `events` table holds what a click led to: a document opened, a page re
 | Highlighted in it | 3 |
 
 Each day's value halves every 7 days. Days are counted, not clicks, so one long evening does not decide the list. Clicks in **Read next** and in **What you come back to** are stored but not counted. Otherwise a document would rise because Bookhound suggested it.
+
+### How Recently opened is made
+
+The home page shows the last ten books on a line of dates, newest first. It reads `document.click` and `page.click`, keeps the latest click for each book, and stores nothing of its own.
+
+Under a book are the words of the search that led to it. Opening a result carries the search, but pressing **Read** on the book's page does not. So the query looks for the last search that led to that book in the same session. A search taken out of **Recent** takes its words with it, and the book stays.
+
+When recording is off, no new books are added, and the page says so. A book opened by typing its address is not a click and is not listed.
 
 ### How reviews work
 
@@ -117,6 +125,7 @@ SELECT step, mode, count(*) FROM reviews WHERE NOT good GROUP BY 1, 2 ORDER BY 3
 |---|---|
 | `POST /api/clicks` | Takes a batch of up to 50 clicks. Answers 202 |
 | `GET /api/activity` | Totals, trends and the latest clicks for the signed-in reader |
+| `GET /api/activity/opened` | The ten books opened last, each once, with the time and the search that led to it |
 | `GET /api/activity/live` | New clicks as server-sent events |
 | `PUT /api/activity/recording` | Turns recording on or off |
 | `GET /api/activity/export` | Everything recorded, as JSON |

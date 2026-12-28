@@ -10,7 +10,7 @@ import { consume, forget, publish, streaming } from "./stream.ts";
 
 type Click = { id: string; session_id: string; seq: number; ago: number; name: string; surface: string; target?: string; position?: number; document_id?: number; page_no?: number; search_id?: string };
 
-const KEEP_DAYS = 400, BATCH = 50;
+const KEEP_DAYS = 400, BATCH = 50, OPENED = 10;
 const NAMES = ["document.click", "page.click", "link.click", "button.click"];
 // Codes only. A title or a typed query does not fit these patterns, and a field that is not listed is dropped before the route runs.
 const code = { type: "string", pattern: "^[a-z][a-z0-9.-]{0,39}$" }, whole = { type: "integer", minimum: 1, maximum: 2 ** 31 - 1 }, uuid = { type: "string", format: "uuid" };
@@ -77,6 +77,22 @@ export async function activity(app: FastifyInstance) {
       rows(`SELECT ${LINE} ${MINE} ORDER BY c.n DESC LIMIT 30`, [req.user]),
     ]);
     return { recording: on, streaming: streaming(), days, surfaces, trending: rising, recent };
+  });
+
+  // The books opened last, one entry each, from the clicks alone. The words are those of the last search that led to the book in the same sitting:
+  // a result opens the book's page first, and the press on Read that follows no longer carries the search.
+  app.get("/activity/opened", async (req) => {
+    const [on, items] = await Promise.all([
+      recording(req.user),
+      rows(`SELECT d.id, d.title, d.doc_type, d.authors, d.year, d.page_count, d.stage, o.clicked_at AS at, f.query, f.notebook_id
+            FROM (SELECT DISTINCT ON (document_id) document_id, clicked_at, n, session_id FROM clicks
+                  WHERE user_id = $1 AND document_id IS NOT NULL AND name IN ('document.click', 'page.click') ORDER BY document_id, clicked_at DESC, n DESC) o
+            JOIN documents d ON d.id = o.document_id
+            LEFT JOIN LATERAL (SELECT s.query, s.notebook_id FROM clicks c JOIN searches s ON s.id = c.search_id AND s.user_id = $1
+                  WHERE c.user_id = $1 AND c.document_id = o.document_id AND c.session_id = o.session_id ORDER BY c.clicked_at DESC, c.n DESC LIMIT 1) f ON true
+            WHERE ${VISIBLE} ORDER BY o.clicked_at DESC, o.n DESC LIMIT ${OPENED}`, [req.user]),
+    ]);
+    return { recording: on, items };
   });
 
   // Server-sent events. A stored click only wakes this up. What is sent comes from the same query as the page, so the rules can not differ.
