@@ -25,6 +25,17 @@ def is_offline() -> bool:
     return settings().model_provider == "offline"
 
 
+def _count(usage: dict, u) -> None:
+    """Reads the token counts of an answer. Some services leave thinking out of completion_tokens and only add it to the total."""
+    if not u:
+        return
+    done = getattr(u, "completion_tokens", 0) or 0
+    usage["in"] = u.prompt_tokens or 0
+    usage["out"] = max(done, (getattr(u, "total_tokens", 0) or 0) - usage["in"])
+    usage["cached"] = getattr(getattr(u, "prompt_tokens_details", None), "cached_tokens", 0) or 0
+    usage["thinking"] = max(getattr(getattr(u, "completion_tokens_details", None), "reasoning_tokens", 0) or 0, usage["out"] - done)
+
+
 @lru_cache
 def _client(base_url: str, timeout: float = CHAT_TIMEOUT) -> OpenAI:
     # Retries are bounded: two more tries with the SDK's backoff, then the error goes to the caller.
@@ -34,14 +45,14 @@ def _client(base_url: str, timeout: float = CHAT_TIMEOUT) -> OpenAI:
 def embed(texts: list[str], query: bool = False) -> np.ndarray:
     """Returns L2-normalised float32 vectors of shape (n, EMBED_DIMS)."""
     s = settings()
-    with model_call("embed_query" if query else "embed", s.embed_name, "embedding") as usage:
+    with model_call("embed_query" if query else "embed", s.embed_name, "embedding", address=s.embed_base_url) as usage:
         if is_offline():
             vecs = offline.embed(texts)
         else:
             inputs = [QUERY_INSTRUCTION + t for t in texts] if query else texts
             r = _client(s.embed_base_url, EMBED_TIMEOUT).embeddings.create(model=s.embed_model, input=inputs, encoding_format="float")
             vecs = np.array([d.embedding for d in r.data], dtype=np.float32)
-            usage["in"] = r.usage.prompt_tokens if r.usage else 0
+            _count(usage, r.usage)
     if vecs.shape != (len(texts), EMBED_DIMS):
         raise RuntimeError(f"Expected {(len(texts), EMBED_DIMS)} from {s.embed_name}, got {vecs.shape}")
     return vecs / np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-9)
@@ -141,8 +152,7 @@ def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str
         with model_call(purpose, model, input=user) as usage:
             r = _create_json(model, messages, fmt)
             text = usage["output"] = r.choices[0].message.content or ""
-            if r.usage:
-                usage["in"], usage["out"] = r.usage.prompt_tokens, r.usage.completion_tokens
+            _count(usage, r.usage)
             try:
                 return schema.model_validate_json(re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip())
             except ValidationError as e:
@@ -161,8 +171,7 @@ def read_page(image: bytes) -> str:
         r = _client(s.model_base_url).chat.completions.create(model=s.ocr_model, temperature=0, max_tokens=8192, messages=[{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(image).decode()}},
             {"type": "text", "text": "Text Recognition:"}]}])  # the wording this model was trained on
-        if r.usage:
-            usage["in"], usage["out"] = r.usage.prompt_tokens, r.usage.completion_tokens
+        _count(usage, r.usage)
     return re.sub(r"^```\w*$", "", r.choices[0].message.content or "", flags=re.M).strip()
 
 
@@ -170,15 +179,18 @@ def stream_text(purpose: str, system: str, user: str) -> Iterator[str]:
     s = settings()
     with model_call(purpose, s.chat_model, input=user) as usage:
         parts = []
-        for ev in _client(s.model_base_url).chat.completions.create(
-                model=s.chat_model, stream=True, stream_options={"include_usage": True},
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **_options()):
-            if ev.usage:
-                usage["in"], usage["out"] = ev.usage.prompt_tokens, ev.usage.completion_tokens
-            if ev.choices and (t := ev.choices[0].delta.content):
-                parts.append(t)
-                yield t
-        usage["output"] = "".join(parts)
+        try:
+            for ev in _client(s.model_base_url).chat.completions.create(
+                    model=s.chat_model, stream=True, stream_options={"include_usage": True},
+                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **_options()):
+                _count(usage, ev.usage)
+                if ev.choices and (t := ev.choices[0].delta.content):
+                    parts.append(t)
+                    yield t
+        finally:
+            usage["output"] = "".join(parts)
+            if parts and not usage["in"]:  # the reader stopped the answer before the count arrived. The tokens were used, so they are estimated
+                usage["in"], usage["out"] = (len(system) + len(user)) // 4, len(parts)
 
 
 @lru_cache
@@ -191,5 +203,5 @@ def rerank(query: str, passages: list[str]) -> list[float] | None:
     """Cross-encoder scores, or None when no reranker is configured."""
     if not settings().rerank_model or not passages:
         return None
-    with model_call("rerank", settings().rerank_model, "retriever"):
+    with model_call("rerank", settings().rerank_model, "retriever", address=""):
         return [float(x) for x in _cross_encoder().predict([(query, p) for p in passages], batch_size=16)]

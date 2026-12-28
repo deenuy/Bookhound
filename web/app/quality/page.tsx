@@ -65,9 +65,8 @@ export default function Quality() {
         {d ? <table><tbody>{Object.entries<any>(d.metrics).map(([k, v]) => <tr key={k}><th>{k}</th><td>{String(v)}</td></tr>)}</tbody></table> : <p className="quiet">Run <code>bookhound eval decisions</code> to measure its calibration.</p>}
       </section>
       <section>
-        <h2>Model use, last 30 days</h2>
-        <table><thead><tr><th>Step</th><th>Model</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Typical time</th><th>Errors</th></tr></thead>
-          <tbody>{data.usage.map((u: any) => <tr key={u.purpose + u.model}><th>{u.purpose.replace("_", " ")}</th><td>{u.model}</td><td>{u.calls.toLocaleString()}</td><td>{u.input_tokens.toLocaleString()}</td><td>{u.output_tokens.toLocaleString()}</td><td>{ms(u.p50)}</td><td>{u.errors}</td></tr>)}</tbody></table>
+        <h2>Model use</h2>
+        <p>Tokens, cost, prices and the budget are on <Link href="/usage">AI usage</Link>.</p>
       </section>
       <section>
         <h2>Pipeline</h2>

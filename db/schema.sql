@@ -521,3 +521,40 @@ CREATE TABLE IF NOT EXISTS identities (
   PRIMARY KEY (provider, subject)
 );
 CREATE INDEX IF NOT EXISTS identities_user ON identities (user_id);
+
+-- What a model costs, in US dollars for a million tokens, as the owner entered it. A new price is a new row with a later date, so
+-- old calls keep the price of their time. A model that runs on the owner's own computers needs no price and costs nothing.
+CREATE TABLE IF NOT EXISTS model_prices (
+  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  model          text NOT NULL,                   -- the name in .env, exactly
+  kind           text NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'embedding')),
+  input_usd      numeric(12,6) NOT NULL CHECK (input_usd >= 0),
+  cached_usd     numeric(12,6) NOT NULL CHECK (cached_usd >= 0),   -- input that the service had already seen
+  output_usd     numeric(12,6) NOT NULL CHECK (output_usd >= 0),   -- thinking is billed as output
+  source         text NOT NULL DEFAULT '',        -- the page the price was read from
+  effective_from timestamptz NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (model, effective_from)
+);
+CREATE OR REPLACE FUNCTION call_cost(p model_prices, input_tokens bigint, cached_tokens bigint, output_tokens bigint) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
+  SELECT ((input_tokens - cached_tokens) * p.input_usd + cached_tokens * p.cached_usd + output_tokens * p.output_usd) / 1000000
+$$;
+CREATE OR REPLACE FUNCTION price_at(name text, moment timestamptz) RETURNS SETOF model_prices LANGUAGE sql STABLE AS $$
+  SELECT * FROM model_prices WHERE model = name AND effective_from <= moment ORDER BY effective_from DESC LIMIT 1
+$$;
+
+-- model_calls is the ledger of AI use: one row for each call, written where the call is made. Who and what for are stamped then and
+-- never worked out later. The ids have no foreign key, so deleting a book or a question can not delete what it cost.
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS feature text;               -- ask, search, reading, recommend, online, eval, other
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS user_id text;               -- NULL is work that no reader asked for, such as reading a new book
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS cached_tokens int NOT NULL DEFAULT 0;    -- part of input_tokens
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS thinking_tokens int NOT NULL DEFAULT 0;  -- part of output_tokens
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS own boolean;                -- it ran on the owner's own computers. NULL is a call from before this column
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS price_id bigint;
+ALTER TABLE model_calls ADD COLUMN IF NOT EXISTS cost_usd numeric(16,10);    -- NULL is not known, which is never the same as free
+UPDATE model_calls m SET
+  user_id = (SELECT a.user_id FROM agent_runs a WHERE a.id = m.run_id AND a.user_id <> 'eval'),
+  feature = CASE WHEN EXISTS (SELECT 1 FROM agent_runs a WHERE a.id = m.run_id AND a.user_id = 'eval') THEN 'eval'
+                 WHEN m.run_id IS NOT NULL OR m.purpose IN ('plan', 'reflect', 'write', 'verify', 'suggest') THEN 'ask'
+                 WHEN m.purpose IN ('ocr', 'identify', 'embed') THEN 'reading' WHEN m.purpose = 'embed_query' THEN 'search' ELSE 'other' END
+  WHERE feature IS NULL;

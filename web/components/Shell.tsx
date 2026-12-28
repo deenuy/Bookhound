@@ -41,6 +41,7 @@ const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: 
   { href: "/online", label: "Find books online", icon: "globe", on: (p) => p === "/online" },
   { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
   { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },
+  { href: "/usage", label: "AI usage", icon: "usage", on: (p) => p === "/usage" },
   { href: "/services", label: "Services", icon: "services", on: (p) => p === "/services" },
 ];
 const at = (key: string, value: string) => (p: string, q: URLSearchParams) => p === "/library" && q.get(key) === value;

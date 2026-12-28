@@ -14,6 +14,7 @@ from psycopg_pool import PoolTimeout
 CODES = {
     "MODEL_UNAVAILABLE": (503, "The model service is not reachable. Check that Ollama is running, then try again."),
     "MODEL_TIMEOUT": (504, "The model took too long to answer. Try again, or ask a shorter question."),
+    "BUDGET_REACHED": (402, "This month's AI budget is spent, so no more paid model calls are made. The owner can change it on the AI usage page."),
     "DATABASE_UNAVAILABLE": (503, "The database is not reachable. It will be tried again."),
     "FILE_DAMAGED": (422, "This file could not be opened. It may be damaged."),
     "FILE_UNREADABLE": (422, "Bookhound can not read this file. Check that its folder is still there and allowed."),
@@ -26,7 +27,7 @@ CODES = {
 }
 # A failure that is not the document's fault: the document is tried again later and the attempt is not counted.
 # A model that runs out of time is counted, because one very long page can cause it every time.
-RETRY_LATER = {"MODEL_UNAVAILABLE", "DATABASE_UNAVAILABLE"}
+RETRY_LATER = {"MODEL_UNAVAILABLE", "DATABASE_UNAVAILABLE", "BUDGET_REACHED"}
 
 
 class AppError(ValueError):
