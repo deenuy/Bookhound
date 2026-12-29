@@ -11,6 +11,7 @@ from ..isbn import isbn13
 from ..limits import pace
 from ..model import Book
 from ..query import Query, lucene_terms
+from ..text import person
 
 ID = "internet_archive"
 NAME = "Internet Archive"
@@ -20,18 +21,19 @@ IDENT = re.compile(r"[A-Za-z0-9._-]{1,120}")
 FIELDS = ["identifier", "title", "creator", "year", "publisher", "isbn", "language"]
 TIMEOUT = 8.0
 
+# Scanned books of libraries. Without this, articles and leaflets that anyone uploaded come as books.
+BOOKS = " AND mediatype:texts AND collection:(internetarchivebooks OR americana OR europeanlibraries OR toronto OR gutenberg)"
+
 
 def configured() -> tuple[bool, str]:
     return True, ""
 
 
 def _lucene(query: Query) -> str:
-    if query.title:
-        parts = [f"title:({lucene_terms(query.title)})"]
-        if query.author:
-            parts.append(f"creator:({lucene_terms(query.author)})")
-        return " AND ".join(parts) + " AND mediatype:texts"
-    return f"({lucene_terms(query.text)}) AND mediatype:texts"
+    if query.title or query.author:
+        parts = [f"{field}:({lucene_terms(words)})" for field, words in (("title", query.title), ("creator", query.author)) if words]
+        return " AND ".join(parts) + BOOKS
+    return f"({lucene_terms(query.text)})" + BOOKS
 
 
 def applies(query: Query) -> bool:
@@ -56,7 +58,7 @@ def _book(d: dict) -> Book | None:
         return None
     return Book(
         title=title,
-        authors=[str(a) for a in _many(d.get("creator"))],
+        authors=[person(str(a)) for a in _many(d.get("creator"))],
         year=_year(_one(d.get("year"))),
         publisher=_one(d.get("publisher")),
         isbns=sorted({i for raw in _many(d.get("isbn"))[:40] for i in [isbn13(str(raw))] if i}),

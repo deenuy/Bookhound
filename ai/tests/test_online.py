@@ -10,8 +10,8 @@ import pytest
 from PIL import Image
 
 from bookhound import config
-from bookhound.online import covers, errors, graph, isbn, limits, merge, mcp, model, owned, query, safe_http, sources, store, text
-from bookhound.online.sources import firecrawl, internet_archive, openlibrary
+from bookhound.online import covers, errors, graph, history, isbn, limits, merge, mcp, model, owned, query, rank, safe_http, sources, store, text
+from bookhound.online.sources import firecrawl, internet_archive, openlibrary, web
 from bookhound.online.model import Book
 from bookhound import db
 
@@ -43,7 +43,8 @@ def online_on(monkeypatch):
 
 class Fake:
     """A source that answers with books, or raises the error it is given."""
-    def __init__(self, id, name, books=(), error=None, delay=0.0):
+    def __init__(self, id, name, books=(), error=None, delay=0.0, web=False):
+        self.WEB = web
         self.ID, self.NAME, self.books, self.error, self.delay = id, name, list(books), error, delay
         self.calls = 0
 
@@ -93,6 +94,9 @@ def test_typed_words_become_a_query_by_rule():
     assert query.parse('"Clean Code" by Robert Martin') == query.Query(text='"Clean Code" by Robert Martin', kind="title", title="Clean Code", author="Robert Martin")
     assert query.parse("Clean Code by Robert Martin").kind == "title"
     assert query.parse("vector databases").kind == "words"
+    for typed in ("books by Ann Lee", "by Ann Lee", "author Ann Lee", "Author: Ann Lee", "a book with author Ann Lee", "a book written by Ann Lee"):
+        assert query.parse(typed) == query.Query(text=typed, kind="author", author="Ann Lee"), typed
+    assert query.parse("the author of the tale").kind == "words" and query.parse("books by Ann Lee").words == ["ann", "lee"]
     assert query.lucene_terms('x) OR (y"') == "x y"  # OR is a Lucene operator, so it is dropped
 
 
@@ -257,32 +261,36 @@ def cover_transport(monkeypatch, body: bytes, ctype: str):
 
 def test_an_svg_cover_is_refused(monkeypatch, tmp_path):
     cover_transport(monkeypatch, b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "image/svg+xml")
-    assert covers.fetch("https://covers.openlibrary.org/b/id/1-M.jpg", "openlibrary") == ""
+    assert covers.fetch("https://covers.openlibrary.org/b/id/1-M.jpg", "openlibrary") is None
 
 
 def test_an_image_labelled_png_that_is_really_svg_is_refused(monkeypatch):
     cover_transport(monkeypatch, b'<svg xmlns="http://www.w3.org/2000/svg"/>', "image/png")
-    assert covers.fetch("https://covers.openlibrary.org/b/id/2-M.jpg", "openlibrary") == ""
+    assert covers.fetch("https://covers.openlibrary.org/b/id/2-M.jpg", "openlibrary") is None
 
 
 def test_a_real_cover_is_redrawn_as_a_jpeg(monkeypatch):
     cover_transport(monkeypatch, png(), "image/png")
-    key = covers.fetch("https://covers.openlibrary.org/b/id/3-M.jpg", "openlibrary")
-    assert key and re.fullmatch(r"[0-9a-f]{32}", key)
-    stored = store.cover_path(key).read_bytes()
+    stored = covers.fetch("https://covers.openlibrary.org/b/id/3-M.jpg", "openlibrary")
     assert stored[:2] == b"\xff\xd8"  # JPEG, redrawn here rather than copied
 
 
-def test_a_cover_key_that_is_not_hex_is_never_a_path():
-    assert store.cover_path("../../etc/passwd") is None
-    assert store.cover_path("0" * 32) is not None
+def test_a_logo_in_place_of_a_cover_is_refused(monkeypatch):
+    cover_transport(monkeypatch, png((640, 400)), "image/png")
+    assert covers.fetch("https://archive.org/services/img/x", "internet_archive") is None
+
+
+def test_a_folder_that_is_not_hex_is_never_a_path():
+    assert store.cover_path("../../etc", 1) is None and store.get_cover("..", 0) is None
+    store.close_covers("../temp")  # does nothing
+    assert store.cover_path("0" * 32, 1) is not None and (store.root() / "temp").is_dir()
 
 
 def test_a_huge_picture_is_refused(monkeypatch):
     big = io.BytesIO()
     Image.new("L", (6000, 6000), 255).save(big, "PNG", optimize=False)
     cover_transport(monkeypatch, big.getvalue(), "image/png")
-    assert covers.fetch("https://covers.openlibrary.org/b/id/4-M.jpg", "openlibrary") == ""
+    assert covers.fetch("https://covers.openlibrary.org/b/id/4-M.jpg", "openlibrary") is None
 
 
 # ---- sources ----------------------------------------------------------------
@@ -300,7 +308,7 @@ def test_open_library_answers_are_read_into_plain_fields(monkeypatch, online_on)
     books = openlibrary.search(query.parse("clean code"), 5)
     b = books[0]
     assert b.title == "Clean Code: A Handbook" and b.year == 2008 and b.isbns == ["9780132350884"]
-    assert b.cover_url.startswith("https://covers.openlibrary.org/b/id/9001-M.jpg")
+    assert b.cover_url.startswith("https://covers.openlibrary.org/b/id/9001-L.jpg")
     assert b.link == "https://openlibrary.org/works/OL123W"
 
 
@@ -312,7 +320,7 @@ def test_an_unexpected_shape_is_a_bad_response(monkeypatch, online_on):
 
 def test_internet_archive_query_cannot_be_changed_by_typed_syntax():
     q = internet_archive._lucene(query.parse('clean code) OR (mediatype:movies'))
-    assert q == "(clean code mediatype movies) AND mediatype:texts"  # the words are searched, the syntax is not
+    assert q == "(clean code mediatype movies)" + internet_archive.BOOKS  # the words are searched, the syntax is not
     assert internet_archive.applies(query.parse("9781449373320")) is False  # ISBN lookups are not sent here at all
 
 
@@ -501,19 +509,21 @@ def test_a_reader_has_a_search_limit_per_window(monkeypatch):
     assert [limits.reader_allows("limit-test") for _ in range(4)] == [True, True, True, False]
 
 
-def test_the_feature_has_no_model_on_its_path():
-    """Text from the web is data. No file in this feature may import a model, a prompt or the agent."""
+def test_only_one_step_may_use_a_model_and_it_has_no_tools():
+    """Text from the web is data. The graph gives it to the local model to name the books in it, and nothing here may reach the agent or its tools."""
     root = Path(__file__).resolve().parents[1] / "bookhound" / "online"
     for f in root.rglob("*.py"):
         src = f.read_text()
-        assert not re.search(r"from \.\.+(llm|prompts|agent|tools)\b", src), f.name
+        assert not re.search(r"from \.\.+(agent|tools)\b", src), f.name
+        assert f.name == "graph.py" or not re.search(r"from \.\.+(llm|prompts)\b", src), f.name
+    assert (root / "graph.py").read_text().count("models.ask_json(") == 1
 
 
 def test_the_server_refuses_a_bad_cover_key_and_says_off(monkeypatch, online_on, library):
     from fastapi.testclient import TestClient
     from bookhound import server
     c = TestClient(server.app)  # no "with": the app's startup would close the shared database pool for the other tests
-    assert c.get("/online/covers/not-a-key", headers={"x-user": "ben"}).status_code == 404
+    assert c.get("/online/covers/not-a-key/0", headers={"x-user": "ben"}).status_code == 404
     assert c.get("/online/status", headers={"x-user": "ben"}).json()["enabled"] is True
     monkeypatch.setattr(config.settings(), "online_search", False)
     r = c.post("/online/search", json={"q": "clean code"}, headers={"x-user": "ben"})
@@ -524,3 +534,241 @@ def test_no_source_set_up_says_so(monkeypatch, online_on, library):
     r = graph.search("clean code", "ben", cache=False)
     assert r["results"] == [] and r["failed"] is False
     assert r["notes"] == ["No source is set up on this library. Ask the owner to check the settings file."]
+
+
+# ---- the web search: found by an MCP server, read by the local model, confirmed in the catalogue ----
+
+def page(title, words="", link="https://lists.example/a"):
+    return Book(title=title, description=words, link=link, kind="web", source="web", source_name="Web search")
+
+
+class Asked(Fake):
+    """A source that remembers what it was asked, and answers through a function."""
+    def __init__(self, id, name, reply, web=False):
+        super().__init__(id, name, web=web)
+        self.reply, self.asked = reply, []
+
+    def search(self, q, limit):
+        self.asked.append(q.text)
+        return self.reply(q)
+
+
+def reads(monkeypatch, *replies):
+    """The local model, replaced. Returns what it was given."""
+    given, left = [], list(replies)
+    monkeypatch.setattr(graph.models, "is_offline", lambda: False)
+    monkeypatch.setattr(graph.models, "ask_json", lambda purpose, schema, system, user: given.append(user) or left.pop(0))
+    return given
+
+
+def names(*books, next=()):
+    return graph.Names(books=[graph.Named(title=t, author=a) for t, a in books], search_next=list(next))
+
+
+def test_books_named_on_the_web_are_confirmed_and_come_first(monkeypatch, online_on, library):
+    listed = page("Ten books on rivers", "1. The Quiet Delta by Ann Lee 2. Silt and Time by Bo Marsh")
+    found = {"The Quiet Delta": Book(title="The Quiet Delta: A River Story", authors=["Ann Lee"], year=2019, isbns=["9780306406157"], source="openlibrary", source_name="Open Library")}
+    catalogue = Asked("openlibrary", "Open Library", lambda q: [found[q.title]] if q.title in found else [])
+    use(monkeypatch, catalogue, Asked("web", "Web search", lambda q: [listed], web=True))
+    given, said = reads(monkeypatch, names(("The Quiet Delta", "Ann Lee"), ("Silt and Time", "Bo Marsh"), ("Never Written", "Nobody"))), []
+    r = graph.search("rivers", "ben", cache=False, emit=said.append)
+    assert [(b["title"], b["year"]) for b in r["results"]] == [("The Quiet Delta: A River Story", 2019), ("Silt and Time", None)]  # a made up name is dropped
+    assert all(b["cover"] for b in r["results"])  # both are drawn, because neither has one
+    assert "rivers" in given[0] and "Ten books on rivers" in given[0]
+    assert [e["type"] for e in said].count("books") == 1 and any("Checking 2 books" in e.get("text", "") for e in said)
+
+
+def test_too_few_books_start_one_more_search_and_never_a_third(monkeypatch, online_on, library):
+    pages = {"best books about rivers": page("The Quiet Delta"), "river history books": page("Silt and Time")}
+    finder = Asked("web", "Web search", lambda q: [pages[q.text]] if q.text in pages else [], web=True)
+    use(monkeypatch, finder)
+    reads(monkeypatch, names(("The Quiet Delta", ""), next=["river history books"]), names(("Silt and Time", ""), next=["even more"]))
+    r = graph.search("rivers", "ben", cache=False)
+    assert [b["title"] for b in r["results"]] == ["The Quiet Delta", "Silt and Time"]
+    assert finder.asked.count("river history books") == 1 and "even more" not in finder.asked
+
+
+def test_the_model_sees_nothing_of_the_library(monkeypatch, online_on, library):
+    doc = db.one("SELECT title FROM documents WHERE stage='ready' ORDER BY id LIMIT 1")["title"]
+    use(monkeypatch, Asked("web", "Web search", lambda q: [page("The Quiet Delta")], web=True))
+    given = reads(monkeypatch, names(("The Quiet Delta", "")))
+    graph.search("rivers", "ben", cache=False)
+    assert doc not in given[0]
+
+
+def test_a_model_that_fails_leaves_the_catalogues_and_says_so(monkeypatch, online_on, library):
+    use(monkeypatch, Fake("openlibrary", "Open Library", [Book(title="Rivers", source="openlibrary")]), Asked("web", "Web search", lambda q: [page("x y z")], web=True))
+    reads(monkeypatch)  # no reply is left, so the call raises
+    r = graph.search("rivers", "ben", cache=False)
+    assert [b["title"] for b in r["results"]] == ["Rivers"] and graph.NOT_READ in r["notes"] and not r["failed"]
+
+
+def test_an_isbn_is_never_sent_to_the_web_search(monkeypatch, online_on, library):
+    finder = Asked("web", "Web search", lambda q: [], web=True)
+    use(monkeypatch, Fake("openlibrary", "Open Library", [Book(title="Clean Code", isbns=["9780132350884"], source="openlibrary")]), finder)
+    assert graph.search("9780132350884", "ben", cache=False)["results"][0]["title"] == "Clean Code" and finder.asked == []
+
+
+def test_an_author_search_shows_only_what_that_person_wrote(monkeypatch, online_on, library):
+    shelf = [Book(title="The Quiet Delta", authors=["Ann Lee"], source="openlibrary"), Book(title="Silt and Time", authors=["Annabel Lee"], source="openlibrary"),
+             Book(title="A Life of Ann Lee", authors=["Bo Marsh"], source="openlibrary"), Book(title="Two Hands", authors=["Ann Marsh", "Bo Lee"], source="openlibrary")]
+    finder = Asked("web", "Web search", lambda q: [], web=True)
+    use(monkeypatch, Fake("openlibrary", "Open Library", shelf), finder)
+    assert [b["title"] for b in graph.search("books by Ann Lee", "ben", cache=False)["results"]] == ["The Quiet Delta", "Silt and Time"]
+    assert set(finder.asked) == {"books written by Ann Lee", "Ann Lee author books"}
+
+
+def test_a_search_needs_four_letters_or_digits(online_on):
+    for short in ("abc", " a b c ", "a-b-c!"):
+        with pytest.raises(errors.BadQuery):
+            graph.check(short)
+    graph.check("doug")
+
+
+def test_books_that_share_one_word_do_not_fill_the_list(monkeypatch, online_on, library):
+    shelf = [Book(title="Quiet River Systems", source="openlibrary"), Book(title="Electronic systems", source="openlibrary"), Book(title="Something else", source="openlibrary")]
+    use(monkeypatch, Fake("openlibrary", "Open Library", shelf))
+    assert [b["title"] for b in graph.search("quiet river systems", "ben", cache=False)["results"]] == ["Quiet River Systems"]
+    assert len(graph.search("quitt rivver", "ben", cache=False)["results"]) == 3  # misspelt: what the catalogue found is all there is
+
+
+def test_names_from_the_web_are_tidied_and_a_wrong_author_is_put_right(monkeypatch, online_on, library):
+    right = Book(title="The Quiet River Delta", authors=["Ann Lee"], year=2019, source="openlibrary", source_name="Open Library")
+    use(monkeypatch, Asked("openlibrary", "Open Library", lambda q: [right] if q.title == "The Quiet River Delta" and not q.author else []),
+        Asked("web", "Web search", lambda q: [page("The Quiet River Delta and Silt: A Long Story of ... by Marsh, Bo 2021. List by Cy Dow")], web=True))
+    reads(monkeypatch, graph.Names(books=[graph.Named(title="The Quiet River Delta", author="Cy Dow"), graph.Named(title="Silt: A Long Story of ...", author="Marsh, Bo", year=2021),
+                                          graph.Named(title="A Long Story", year=1999)]))
+    got = [(b["title"], b["authors"], b["year"]) for b in graph.search("rivers", "ben", cache=False)["results"]]
+    assert sorted(got) == [("A Long Story", [], None), ("Silt", ["Bo Marsh"], 2021), ("The Quiet River Delta", ["Ann Lee"], 2019)]
+
+
+def test_no_more_than_ten_books(monkeypatch, online_on, library):
+    use(monkeypatch, Fake("openlibrary", "Open Library", [Book(title=f"River number {chr(65 + i)}", source="openlibrary") for i in range(20)]))
+    assert len(graph.search("river", "ben", cache=False)["results"]) == 10
+
+
+def test_the_web_search_calls_one_tool_and_never_opens_pages(monkeypatch, online_on):
+    monkeypatch.setattr(config.settings(), "web_search_mcp_url", "http://127.0.0.1:9555/mcp")
+    calls = []
+
+    def server(req):
+        body = json.loads(req.content)
+        calls.append(body)
+        said = {"initialize": {}, "tools/list": {"tools": [{"name": "crawl"}, {"name": "search"}]},
+                "tools/call": {"content": [{"type": "text", "text": json.dumps({"results": [{"title": "The Quiet Delta", "url": "https://a.example/b", "content": "By Ann Lee"},
+                                                                                            {"title": "Free copy", "url": "https://libgen.example/x", "content": ""}]})}]}}.get(body["method"])
+        return httpx.Response(202) if said is None else httpx.Response(200, headers={"content-type": "application/json"}, json={"jsonrpc": "2.0", "id": body["id"], "result": said})
+    monkeypatch.setattr(web, "Client", lambda url, key, **kw: mcp.Client(url, key, transport=answer(server), allow_private=True, timeout=5))
+    assert [p.title for p in web.search(query.Query(text="rivers"), 10)] == ["The Quiet Delta"]
+    used = [c["params"] for c in calls if c["method"] == "tools/call"]
+    assert [u["name"] for u in used] == ["search"] and "include_content" not in used[0]["arguments"] and used[0]["arguments"]["engines"] == ["duckduckgo"]
+
+
+def test_the_search_engine_is_asked_directly_when_the_mcp_server_is_down(monkeypatch, online_on):
+    monkeypatch.setattr(config.settings(), "web_search_mcp_url", "http://127.0.0.1:9555/mcp")
+    asked = []
+
+    def handler(req):
+        asked.append(req.url)
+        if req.method == "POST":
+            raise httpx.ConnectError("down")
+        return httpx.Response(200, headers={"content-type": "application/json"}, json={"results": [{"title": "The Quiet Delta", "url": "https://a.example/b", "content": ""}]})
+    replay(monkeypatch, handler)
+    with pytest.raises(errors.Unavailable):
+        web.search(query.Query(text="rivers"), 10)
+    monkeypatch.setattr(config.settings(), "searxng_url", "http://127.0.0.1:8080/")
+    assert [p.title for p in web.search(query.Query(text="rivers"), 10)] == ["The Quiet Delta"]
+    assert asked[-1].path == "/search" and asked[-1].params["engines"] == "duckduckgo" and asked[-1].params["q"] == "rivers"
+
+
+def test_the_one_book_that_was_asked_for_ends_the_search(monkeypatch, online_on, library):
+    finder = Asked("web", "Web search", lambda q: [page("The Quiet Delta by Ann Lee")], web=True)
+    use(monkeypatch, finder)
+    reads(monkeypatch, names(("The Quiet Delta", "Ann Lee"), next=["more river books"]))
+    assert len(graph.search("the quiet delta", "ben", cache=False)["results"]) == 1 and "more river books" not in finder.asked
+
+
+def test_a_book_with_many_readers_comes_before_one_with_none():
+    q, known = query.parse("books by Ann Lee"), {"authors": ["Ann Lee"], "year": 2020, "source": "openlibrary"}
+    assert rank.score(Book(title="Read", readers=400, **known), q) > rank.score(Book(title="Not read", **known), q)
+    assert text.person("Lee, Ann.") == "Ann Lee" and text.person("Ann Lee et al.") == "Ann Lee" and text.person("Lee, Ann M., 1950- author") == "Ann M. Lee" and text.person("Ann Lee, Bo Marsh") == "Ann Lee, Bo Marsh"
+
+
+def test_a_place_high_on_the_web_beats_a_word_in_the_title():
+    q = query.parse("rivers")
+    assert rank.score(Book(title="The Quiet Delta", pick=1), q) > rank.score(Book(title="Rivers", source="openlibrary"), q)
+
+
+# ---- covers for the time of one list, and what the reader keeps ----
+
+@pytest.fixture
+def one_search(monkeypatch, online_on, library):
+    use(monkeypatch, Fake("openlibrary", "Open Library", [Book(title="The Quiet Delta", authors=["Ann Lee"], year=2019, link="https://a.example/1", source="openlibrary", cover_url="https://covers.openlibrary.org/b/id/1-L.jpg"),
+                                                          Book(title="Silt and Time", source="openlibrary")]))
+    monkeypatch.setattr(covers, "fetch", lambda url, source: covers._redraw(png()) if "/1-" in url else None)
+    yield lambda words="rivers", user="ben": graph.search(words, user, cache=False)
+    db.rows("DELETE FROM online_searches"), db.rows("DELETE FROM online_books")
+
+
+def test_covers_go_when_the_list_is_closed_and_when_a_browser_vanished(one_search):
+    r = one_search()
+    assert all(store.get_cover(r["covers"], n) for n in (0, 1))
+    store.close_covers(r["covers"])
+    assert store.get_cover(r["covers"], 0) is None and list((store.root() / "temp").iterdir()) == []
+    left = one_search()["covers"]
+    store.sweep()
+    assert store.get_cover(left, 0)  # still on a screen
+    store.sweep(0)
+    assert store.get_cover(left, 0) is None
+
+
+def test_only_the_last_thirty_searches_are_kept_and_each_once(one_search):
+    for i in range(33):
+        one_search(f"river {i}")
+    one_search("RIVER 20")
+    kept = [s["query"] for s in history.mine("ben")["searches"]]
+    assert len(kept) == 30 and kept[0] == "RIVER 20" and "river 20" not in kept and "river 2" not in kept
+    assert history.mine("ann")["searches"] == []
+
+
+def test_a_search_is_opened_again_without_asking_anyone(one_search, monkeypatch):
+    r = one_search()
+    monkeypatch.setattr(sources, "enabled", lambda: pytest.fail("asked again"))
+    again = graph.reopen("ben", r["id"])
+    assert [b["title"] for b in again["results"]] == [b["title"] for b in r["results"]] and again["covers"] != r["covers"]
+    assert graph.reopen("ann", r["id"]) is None  # somebody else's search does not exist
+
+
+def test_opened_and_saved_books_keep_a_real_cover_and_belong_to_one_reader(one_search):
+    r = one_search()
+    n = {b["title"]: b["n"] for b in r["results"]}
+    delta, silt = (history.note("ben", r["id"], n[t], r["covers"], save=True) for t in ("The Quiet Delta", "Silt and Time"))
+    history.note("ben", r["id"], n["The Quiet Delta"], r["covers"], save=False)
+    store.close_covers(r["covers"])
+    assert store.kept_path(delta["id"]).exists() and not store.kept_path(silt["id"]).exists()
+    assert history.cover("ben", silt["id"])[:2] == b"\xff\xd8"  # drawn again when it is asked for
+    assert history.cover("ann", delta["id"]) is None and history.mine("ann")["saved"] == []
+    assert history.note("ann", r["id"], 0, r["covers"], save=True) is None and history.note("ben", r["id"], 99, r["covers"], save=True) is None
+    mine = history.mine("ben")
+    assert {b["title"] for b in mine["saved"]} == set(n) and [b["title"] for b in mine["opened"]] == ["The Quiet Delta"]
+    assert {b["title"]: bool(b["saved"]) for b in graph.reopen("ben", r["id"])["results"]} == dict.fromkeys(n, True)
+    history.take_out("ann", delta["id"], saved=True)
+    history.take_out("ben", delta["id"], saved=True)
+    assert [b["title"] for b in history.mine("ben")["opened"]] == ["The Quiet Delta"] and store.kept_path(delta["id"]).exists()
+    history.take_out("ben", delta["id"], saved=False)
+    assert history.mine("ben")["opened"] == [] and not store.kept_path(delta["id"]).exists()
+
+
+def test_the_page_hears_steps_then_titles_then_covers(one_search):
+    from fastapi.testclient import TestClient
+    from bookhound import server
+    c, me = TestClient(server.app), {"x-user": "ben"}
+    said = [json.loads(x[6:]) for x in c.post("/online/search", json={"q": "rivers"}, headers=me).text.split("\n\n") if x.startswith("data: ")]
+    assert said[0]["type"] == "step" and said[-1]["type"] == "done" and any(e["type"] == "books" for e in said)
+    done = said[-1]
+    assert c.get(f"/online/covers/{done['results'][0]['cover']}", headers=me).headers["content-type"] == "image/jpeg"
+    kept = c.post("/online/books", json={"search": done["id"], "n": 0, "covers": done["covers"], "save": True}, headers=me).json()
+    assert c.get(f"/online/books/{kept['id']}/cover", headers=me).status_code == 200 and c.get(f"/online/books/{kept['id']}/cover", headers={"x-user": "ann"}).status_code == 404
+    assert c.delete(f"/online/covers/{done['covers']}", headers=me).json() == {"ok": True}
+    assert c.get(f"/online/covers/{done['results'][0]['cover']}", headers=me).status_code == 404
+    assert c.delete("/online/searches", headers=me).status_code == 200 and c.get("/online/mine", headers=me).json()["searches"] == []

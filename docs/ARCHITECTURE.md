@@ -1,5 +1,7 @@
 # Architecture
 
+In a hurry? [The architecture in pictures](ARCHITECTURE-AT-A-GLANCE.md) is the short version.
+
 ## The system on one page
 
 ```mermaid
@@ -202,12 +204,15 @@ The Mac mini runs each service as a launch agent, with its own label, and `infra
 
 ## Find books online (`ai/bookhound/online/`, `web/components/OnlineSearch.tsx`)
 
-A graph of seven steps: understand (rules only), gather (sources at once, each with its own time limit), combine (merge by ISBN, then by main title and author), own (compare with the reader's library under their permissions), rank, covers (fetched by the server, redrawn), finish. Every outbound call passes `safe_http.py`, which is the only way out to the internet. Answers are cached for a week under `DATA_DIR/online`, and the library comparison is never cached. Off until `ONLINE_SEARCH=on`. See `docs/ONLINE-SEARCH-GUIDE.md`.
+A graph that searches, reads, checks and, once, searches again. The catalogues and a web search are asked at the same time, each with its own time limit. The local model reads the titles and short texts of the web results and names the books in them, code drops every name that does not stand in that text, and Open Library confirms the rest. Results are merged, compared with the reader's library under their permissions, ranked and cut to ten. The page hears each step, the titles before the covers.
 
 ```
-words -> understand -> gather -> combine -> own -> rank -> covers -> finish
-           (rules)     (Open Library, Internet Archive, Firecrawl)  (reader's library)
+words -> understand -> gather -> read_names -> confirm -> combine -> own -> ranking -> finish
+           (rules)       ^      (local model)     |      (reader's library)           (covers)
+                         +---- search_again ------+   once, when the web named too few
 ```
+
+The model that reads the web has no tools and sees nothing of the library. Every outbound call passes `safe_http.py`, which is the only way out to the internet. Covers lie in a temporary folder that goes when the list is closed. The last 30 searches (`online_searches`) and the books a reader opened or saved (`online_books`) are in Postgres, for that reader only. Off until `ONLINE_SEARCH=on`. See `docs/ONLINE-SEARCH-GUIDE.md`.
 
 ## Desktop app (`desktop/`)
 

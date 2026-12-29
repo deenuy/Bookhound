@@ -128,7 +128,9 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `TRACE_CONTENT` | `false` | `true` sends questions and passages to Langfuse too, and not only timings |
 | `NATS_URL`, `NATS_TOKEN` | off | Clicks through an event stream. See the [clicks guide](CLICKSTREAM-GUIDE.md) |
 | `ONLINE_SEARCH`, `ONLINE_SOURCES`, `ONLINE_CONTACT` | `off` | Finding books you do not have. See the [online search guide](ONLINE-SEARCH-GUIDE.md) |
-| `FIRECRAWL_MCP_URL`, `FIRECRAWL_API_KEY` | empty | One more source for that search |
+| `WEB_SEARCH_MCP_URL`, `WEB_SEARCH_KEY`, `SEARXNG_URL` | empty | The web search of that page, through a server you run. Add `web` to `ONLINE_SOURCES` |
+| `WEB_SEARCH_ENGINES` | `duckduckgo` | The search engines that web search may ask |
+| `FIRECRAWL_MCP_URL`, `FIRECRAWL_API_KEY` | empty | Another web search for that page |
 | `MCP_SERVER`, `MCP_USER`, `MCP_CLIENTS` | `off` | Read-only search for your other AI tools. See the [set-up runbook](MCP-SETUP-RUNBOOK.md) |
 | `LOG_SEARCH`, `OPENSEARCH_URL`, `LOG_SEARCH_DAYS` | `off`, `http://127.0.0.1:9200`, `45` | Sends the service logs to OpenSearch for the Logs page, for the last 45 days. The server may be shared, so only Bookhound's own names are used. See the [logging guide](LOGGING-GUIDE.md) |
 | `MCP_PORT`, `MCP_ALLOWED_HOSTS` | 8600, empty | Where the connector listens |

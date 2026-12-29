@@ -49,6 +49,7 @@ function check() {
     if (file.endsWith(".md")) for (const [, link] of read(file).replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)#\s]+)[^)]*\)/g))
       if (!/^[a-z]+:/.test(link) && !existsSync(join(root, dirname(file), decodeURI(link)))) wrong.push(`${file}: the link to ${link} leads nowhere`);
   }
+  if (!read("docs/QUICKSTART.md").includes(read("infra/agent-prompt.txt").trim())) wrong.push("docs/QUICKSTART.md: the prompt for a coding agent is not the one in infra/agent-prompt.txt");
   if (wrong.length) { console.error(wrong.join("\n")); process.exit(1); }
   console.log(`Standards: version ${version} everywhere, links resolve, no em dashes, no books or logs`);
 }

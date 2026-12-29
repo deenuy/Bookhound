@@ -19,7 +19,7 @@ from .agent import ask, live
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
-from .online import covers as online_covers, errors as online_errors, graph as online, limits as online_limits, store as online_store
+from .online import errors as online_errors, graph as online, history as online_history, limits as online_limits, store as online_store
 from .retrieval import diagnose, recommend, search
 from .retrieval.search import Scope
 
@@ -35,6 +35,7 @@ async def lifespan(_):
         db.check_embedding_profile()
         if n := ingest.fill_in_records():
             _log.info("library.records_filled", n=n)
+        online_store.sweep(0)
     except Exception as e:
         _log.error("service.start_failed", exc=e)
         raise
@@ -104,6 +105,13 @@ def online_error(_, e: online_errors.OnlineError):
 
 class OnlineIn(BaseModel):
     q: str = Field(min_length=1, max_length=200)
+
+
+class OnlineBookIn(BaseModel):
+    search: uuid.UUID
+    n: int = Field(ge=0, lt=100)
+    covers: str = Field("", max_length=32)
+    save: bool = False
 
 
 class SearchIn(BaseModel):
@@ -243,17 +251,77 @@ def online_status(x_user: str = Header()):
 
 @app.post("/online/search")
 def online_search(body: OnlineIn, x_user: str = Header()):
+    """Server-sent events: the steps, the titles, and then all of it with covers. It is made to the end when the reader leaves, and is in their list then."""
+    online.check(body.q)
     if not online_limits.reader_allows(x_user):
         raise online_errors.RateLimited("You have searched online many times in the last few minutes. Try again shortly.")
-    return online.search(body.q, x_user)
+
+    def work(run: live.Live):
+        try:
+            run.emit({"type": "done", **online.search(body.q, x_user, emit=run.emit)})
+        except online_errors.OnlineError as e:
+            run.fail(e.message)
+        except Exception as e:
+            _log.error("online.failed", exc=e, code=type(e).__name__)
+            run.fail(online_errors.OnlineError.default)
+    return _events(live.begin(x_user, work))
 
 
-@app.get("/online/covers/{key}")
-def online_cover(key: str, x_user: str = Header()):
-    path = online_store.cover_path(key)
-    if path is None or not path.exists():
+@app.get("/online/covers/{folder}/{n}")
+def online_cover(folder: str, n: int, x_user: str = Header()):
+    if not (data := online_store.get_cover(folder, n)):
         raise HTTPException(404)
-    return Response(path.read_bytes(), media_type="image/jpeg", headers={"cache-control": "private, max-age=86400"})
+    return Response(data, media_type="image/jpeg", headers={"cache-control": "private, no-store"})
+
+
+@app.delete("/online/covers/{folder}")
+def close_online_covers(folder: str, x_user: str = Header()):
+    """The list of results is closed, so its covers go."""
+    online_store.close_covers(folder)
+    return {"ok": True}
+
+
+@app.get("/online/mine")
+def online_mine(x_user: str = Header()):
+    return online_history.mine(x_user)
+
+
+@app.post("/online/searches/{id}/open")
+def reopen_online_search(id: uuid.UUID, x_user: str = Header()):
+    return online.reopen(x_user, id) or _none("This search is not in your list any more.")
+
+
+@app.delete("/online/searches")
+def forget_online_searches(x_user: str = Header()):
+    online_history.forget(x_user)
+    return {"ok": True}
+
+
+@app.delete("/online/searches/{id}")
+def forget_online_search(id: uuid.UUID, x_user: str = Header()):
+    online_history.forget(x_user, id)
+    return {"ok": True}
+
+
+@app.post("/online/books")
+def note_online_book(body: OnlineBookIn, x_user: str = Header()):
+    """Opened, or saved to buy later. The book is named by its place in a search, so nothing that a browser writes is stored."""
+    return online_history.note(x_user, body.search, body.n, body.covers, body.save) or _none("This search is not in your list any more.")
+
+
+@app.delete("/online/books/{id}")
+def take_out_online_book(id: int, saved: bool = True, x_user: str = Header()):
+    online_history.take_out(x_user, id, saved)
+    return {"ok": True}
+
+
+@app.get("/online/books/{id}/cover")
+def online_book_cover(id: int, x_user: str = Header()):
+    return Response(online_history.cover(x_user, id) or _none(), media_type="image/jpeg", headers={"cache-control": "private, max-age=86400"})
+
+
+def _none(text: str = "Not Found"):
+    raise HTTPException(404, text)
 
 
 @app.get("/evals")

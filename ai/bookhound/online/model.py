@@ -1,4 +1,4 @@
-"""One book, as every source describes it after normalising. Text is plain data: it is never run, rendered as markup or sent to a model."""
+"""One book, as every source describes it after normalising. Text is plain data: it is never run or rendered as markup."""
 from dataclasses import asdict, dataclass, field
 from urllib.parse import urlsplit
 
@@ -40,7 +40,8 @@ class Book:
     source_name: str = ""
     found_by: list[str] = field(default_factory=list)  # names of every source that returned it, after merging
     editions: list[dict] = field(default_factory=list)  # other editions merged in: year, publisher, isbn
-    cover: str = ""           # key of the stored cover, set after the cover step
+    readers: int = 0          # people who have it on their reading list at Open Library
+    pick: int = 0             # 1 for the book that the web search names first. 0 when it was only found in a catalogue
 
     def __post_init__(self):
         self.title = clean(self.title, 300)

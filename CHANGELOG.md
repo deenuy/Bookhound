@@ -4,6 +4,38 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.8.0 - 2026-12-29
+
+### New Features
+
+- **Added a setup that shows its hand first.** `./setup.sh` lists every part, the version you have, the version it would install and how many known vulnerabilities that version has, by critical, high, medium and low. Then it asks once, and shows each step as it is done.
+- **Added a check that the installation works.** At the end of the setup, and any time with `make verify`, sample documents are read in, searched by words and by meaning, and asked a question. Each line is something that was really done.
+- **Added a prompt for coding agents.** The setup ends with the commands to start the app, and with a short text that lets a coding agent do all of it.
+- **Added three short runbooks.** From nothing to a running app, the architecture in pictures, and how to add documents. The README begins with them.
+- **Added a web search to Find books online.** It looks for what people recommend, reads the results with the model on your computer, checks each book in a public catalogue, and searches once more when it found too few. You see up to ten books with cover, title, author and year. The owner turns the web search on in the settings.
+- **Added saved books, opened books and recent searches to Find books online.** A heart keeps a book to buy later. Your last 30 searches can be opened again without asking the internet, and each list can be cleared. This release adds two tables to the database by itself.
+
+### UX Improvements
+
+- **Improved the look of Find books online.** It has the search box and the covers of the home page, titles appear while covers are still on their way, and a book without a cover gets a drawn one.
+- **Improved searching for an author.** "Books by" and a name shows only books that this person wrote. A search needs at least four letters.
+- **Improved what happens when a setup step fails.** The end of the log is shown at once, and the next run goes on from there.
+
+### Bug Fixes
+
+- **Fixed the setup on a new Mac.** Homebrew no longer offers search by meaning for PostgreSQL 17, so a new Mac now gets PostgreSQL 18. A server that you have already stays as it is.
+- **Fixed search by meaning in the sample library**, which found nothing because its limit was made for the real models.
+
+### Changed
+
+- Covers of online results are temporary. They are deleted when you close the results.
+
+### Known limitations
+
+- New books that only the web knows often come without an author or a year.
+- On Windows only the start of the setup is tested.
+- For some parts nobody publishes a count of known vulnerabilities. They show a dash, not a zero.
+
 ## What's New in Bookhound 0.7.2 - 2026-12-29
 
 Comparison tables put each fact under the right name, and leave out what the sources do not back.

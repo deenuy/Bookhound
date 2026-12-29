@@ -63,6 +63,11 @@ export async function askStream(body: unknown, onEvent: (e: any) => void, signal
   await follow(await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }), onEvent);
 }
 
+/** Find books online. The same kind of stream: steps, then titles, then everything with covers. */
+export async function onlineStream(q: string, onEvent: (e: any) => void, signal: AbortSignal) {
+  await follow(await fetch("/api/online/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }), signal }), onEvent);
+}
+
 /** The same events again from the first one, for an answer that is still being made. False when it is not. */
 export async function readAlong(run: string, onEvent: (e: any) => void, signal: AbortSignal) {
   const res = await fetch(`/api/runs/${run}/live`, { signal });

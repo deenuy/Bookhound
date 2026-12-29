@@ -54,6 +54,14 @@ def surnames(authors: list[str]) -> set[str]:
     return out
 
 
+def person(name: str) -> str:
+    """`Lee, Ann, 1949- author` is Ann Lee, and `et al.` is nobody."""
+    n = re.sub(r",?\s+(et al\.?|and others)$", "", name, flags=re.I)
+    n = re.sub(r",\s*(?:born\s+)?\d{4}\??(?:-\d{0,4})?\.?(?:,?\s+(?:author|editor))?$|,\s+(?:author|editor)$", "", n, flags=re.I)
+    m = re.fullmatch(r"([^\s,]+),\s+([^,\d]{2,40})", n)
+    return f"{re.sub(r'(?<=[a-z]{2})[.]$', '', m[2])} {m[1]}" if m else n
+
+
 def clean(text: str, limit: int) -> str:
     """Plain text from a source: no control characters, no markup, one line, cut at a word."""
     s = re.sub(r"<[^>]{1,500}>", " ", text or "")

@@ -206,7 +206,7 @@ probe_langfuse() {
 find_tool() {
   local d
   if command -v "$1" >/dev/null 2>&1; then command -v "$1"; return 0; fi
-  for d in /opt/homebrew/opt/postgresql@17/bin /usr/local/opt/postgresql@17/bin /opt/homebrew/bin /usr/local/bin; do
+  for d in /opt/homebrew/opt/postgresql@17/bin /opt/homebrew/opt/postgresql@18/bin /usr/local/opt/postgresql@17/bin /opt/homebrew/bin /usr/local/bin; do
     if [ -x "$d/$1" ]; then printf '%s' "$d/$1"; return 0; fi
   done
   return 1

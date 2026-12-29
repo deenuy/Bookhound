@@ -3,7 +3,7 @@ work, and its other editions are kept beside the first. Web results are never me
 from .model import Book
 from .text import same_title, surnames
 
-PRIORITY = ("openlibrary", "internet_archive", "firecrawl")  # which record is shown first when sources disagree
+PRIORITY = ("openlibrary", "internet_archive", "web", "firecrawl")  # which record is shown first when sources disagree
 
 
 def same_work(a: Book, b: Book) -> bool:
@@ -42,6 +42,8 @@ def _priority(b: Book) -> int:
 
 def _combine(group: list[Book]) -> Book:
     out = Book.from_dict(group[0].as_dict())
+    out.readers = max(b.readers for b in group)
+    out.pick = min((b.pick for b in group if b.pick), default=0)
     for other in group[1:]:
         out.authors = out.authors or other.authors
         out.year = out.year or other.year

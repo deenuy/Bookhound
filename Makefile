@@ -8,7 +8,7 @@ export PATH := $(PATH):$(HOME)/.local/bin
 
 # The ports are 3000, 4000 and 8000. Change them in .env, or for one run: make start WEB_PORT=3100 API_PORT=4100 AI_PORT=8100
 
-.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test eval-visual-ab standards version check app pack dmg mac-app mac-app-deploy mac-app-status mac-app-rollback mac-app-on-push runtime server server-start server-stop server-restart server-status server-test logs progress clean
+.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models verify components add index test eval-visual-ab standards version check app pack dmg mac-app mac-app-deploy mac-app-status mac-app-rollback mac-app-on-push runtime server server-start server-stop server-restart server-status server-test logs progress clean
 
 # The Mac mini services are launchd agents, and the server-* commands control them with infra/ctl.sh.
 # From another computer, REMOTE=user@host runs the same command over ssh, in REMOTE_DIR on that computer.
@@ -66,6 +66,12 @@ ai/.venv/.synced: ai/uv.lock ai/pyproject.toml
 
 .env: | .env.example
 	@$(DEV) env
+
+verify: install .env ## Does it work? Reads sample documents into the demo database, searches them and asks a question. MODELS=1 also tries your models
+	@$(DEV) verify
+
+components: ## What setup installs, what you have, and the known CVEs of each part. Changes nothing
+	@python3 infra/components.py
 
 ## Library
 db: doctor .env ## Add the bookhound role and database to the Postgres already on this Mac

@@ -1,0 +1,5 @@
+Set up and run Bookhound from this folder. Read AGENTS.md first and keep its rules.
+1. Run ./setup.sh --check. Show me the parts, their versions and their CVE counts, and wait for my yes.
+2. Run ./setup.sh --yes. If a step fails, read .dev/logs/setup.log, fix the cause and run it again. Never stop, restart or upgrade a PostgreSQL that is already running.
+3. Run make verify. Every line must say ok.
+4. Run make demo in the background, open http://localhost:3000, search for "rank fusion" and tell me what you see.
