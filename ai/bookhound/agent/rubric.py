@@ -272,6 +272,7 @@ def show(b: blocks.Marks, wrong: set[str], options: list[dict], before: list[str
     left = _backed(b, wrong)
     if not left.points:
         return None
+    left.points, left.mistakes = [p.model_copy(update={"said": "no"}) for p in left.points], []
     then = next((o for o in options if questions.one_question(o["question"]) and not questions.asked_before(o["question"], [*before, b.question])), None)
     left.next, left.next_about = (" ".join(then["question"].split()), then["about"]) if then else (None, None)
     return left

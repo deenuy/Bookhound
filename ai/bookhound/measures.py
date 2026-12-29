@@ -94,7 +94,7 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
     if (form := state.get("format")) and settings().answer_mode == "blocks":
         out["format_compliance"] = form["ok"]
     if state.get("kind") == "comparison" and checks["claims"]:
-        out["cells_withdrawn"] = float(sum(c.get("of") != "diagram" for c in checks.get("withdrawn", [])))
+        out["cells_withdrawn"] = float(sum("of" not in c for c in checks.get("withdrawn", [])))
     if checks["claims"] and checks.get("complete"):  # an unfinished check would count what it did not read as supported
         out["citation_support"] = checks["supported"] / checks["claims"]
     return out
