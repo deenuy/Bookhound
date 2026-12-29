@@ -170,7 +170,7 @@ def test_sure_decisions_skip_the_llm(live, monkeypatch):
     NOUL.update({"chunk": 0.97, "chunks": 0.96})
     REPLIES.update(Plan=[plan("large chunk size")], write=["Large chunks blur the vector [1]."])  # no Reflection or Verdicts queued
     r = ask("What about chunk size?", Scope("me"))
-    assert r["checks"] == {"answered": True, "claims": 1, "supported": 1, "unsupported": [], "complete": True, "measured": {"arguments_valid": True, "citation_support": 1.0}}
+    assert {k: v for k, v in r["checks"].items() if k != "labels"} == {"answered": True, "claims": 1, "supported": 1, "unsupported": [], "complete": True, "measured": {"arguments_valid": True, "citation_support": 1.0}}
 
 
 def test_unsure_decisions_escalate_and_become_labels(live, monkeypatch):

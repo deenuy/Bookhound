@@ -1,4 +1,4 @@
-"""Who a question asks about, found by comparing names with the catalogue. No model is involved.
+"""Who or which book a question asks about, found by comparing with the catalogue. No model is involved.
 
 Likeness only makes candidates. A name is taken as one person when it is written the same, or when exactly one author fits.
 When several fit, a title in the question or an earlier question decides, and otherwise the reader is asked.
@@ -21,13 +21,20 @@ BEFORE = re.compile(rf"(?P<n>(?:[^\s,?;:]+\s+){{0,3}}[^\s,?;:]+)\s+(?:{SAY})\b",
 OWNS = re.compile(r"(?P<n>(?:[^\s,?;:]+\s+){0,3}[^\s,?;:]+?)['’]s\s+(?:\w+\s+)?(?:books?|views?|advice|opinions?|ideas?|approach|definition|explanation|arguments?|work|chapters?|writing)\b", re.I)
 BY = re.compile(r"\b(?:by|from)\s+(?P<n>[^,?;:]+)", re.I)
 PRONOUN = re.compile(r"\b(?:he|she|they|this author|the author)\b", re.I)
+WORK = r"(?:books?|titles?|views?|advice|opinions?|ideas?|approach|definition|explanation|arguments?|work|chapters?|writing|co-?authors?)"
+# "his books", "which titles are his", "what else has she written"
+THEIRS = re.compile(rf"\b(?:his|her|their|(?:this|the) author['’]s)\s+(?:[\w-]+\s+)?{WORK}\b|\b{WORK}\s+(?:are|is|were)\s+(?:his|hers|theirs)\b|\b(?:has|have|did)\s+(?:he|she|they)\s+(?:also\s+)?(?:written|wrote|write|published|publish)\b", re.I)
+# Where a title can only be the source. "In Machine Learning" is a subject as often as a book, so "in" alone is not here.
+SOURCE = re.compile(r"\b(?i:according to|(?:use|using|search|from)\s+only|only\s+(?:use|from|in|search)|only|does|(?:in|from|of)\s+the\s+(?:book|paper|report))\s+[\"“']?(?=(?P<t>[A-Z0-9].*))")
+EDITION = re.compile(r"[\s,(]*\b(?:MEAP(?:\s+V\d+)?|(?:\w+\s+)?(?:Edition|Draft))\b.*$", re.I)
+INITIAL = re.compile(r"^(?:[A-Z]\.)+$")
 TITLES = {"jr", "sr", "phd", "ii", "iii", "dr", "prof", "md"}
 NOT_NAMES = set("is are be all with not no as at a an the this that these those my your our his her their it its he she they we you i author authors book books paper papers what how who when where why which and or of in on for to".split())
 
 
 @dataclass
 class Named:
-    """`status` is known (one reading), ask (the reader has to choose) or unknown (nobody in the library)."""
+    """Either people or titles. `status` is known (one reading), ask (the reader has to choose) or unknown (nobody in the library)."""
     asked: str
     status: str
     people: list[str] = field(default_factory=list)
@@ -36,6 +43,12 @@ class Named:
     choices: list[dict] = field(default_factory=list)
     close: bool = True   # False when only half a name with a slip was given, which is a guess
     question: str = ""   # the question with the names as the catalogue writes them
+    titles: list[str] = field(default_factory=list)  # a book that the question names as its source, as the catalogue writes it
+
+    @property
+    def whose(self) -> str:
+        """After "books": by these people, or called this."""
+        return f"by {' and '.join(self.people)}" if self.people else "called " + " and ".join(f"“{t}”" for t in self.titles)
 
 
 def words(name: str) -> tuple[str, ...]:
@@ -43,6 +56,11 @@ def words(name: str) -> tuple[str, ...]:
     name = re.sub(r"\([^)]*\)?|\[[^\]]*\]?|['’]s\b", " ", name)
     plain = "".join(c for c in unicodedata.normalize("NFKD", name.lower()) if not unicodedata.combining(c))
     return tuple(w for w in re.findall(r"[^\W\d_]+", re.sub(r"['’.]", lambda m: " " if m[0] == "." else "", plain)) if w not in TITLES)
+
+
+def title_words(title: str) -> tuple[str, ...]:
+    """With numbers, because V14 and V15 are two editions."""
+    return tuple(re.findall(r"\w+", title.lower()))
 
 
 def near(a: str, b: str) -> bool:
@@ -59,8 +77,12 @@ class Catalogue:
     """The authors of the documents that this reader may ask about."""
 
     def __init__(self, documents: list[dict]):
-        self.names, self.books, self.surnames, self.other = {}, defaultdict(list), defaultdict(set), []
+        self.names, self.books, self.surnames, self.other, self.titles = {}, defaultdict(list), defaultdict(set), [], defaultdict(dict)
         for d in documents:
+            # The whole title, and without the subtitle and the edition. The short one stands for all editions.
+            for t in {d["title"], EDITION.sub("", d["title"]), re.split(r":|\s[–—-]\s", d["title"])[0], EDITION.sub("", re.split(r":|\s[–—-]\s", d["title"])[0])}:
+                if len(k := title_words(t)) >= 2:  # one word, such as Kubernetes, is a subject
+                    self.titles[k][d["id"]] = d["title"]
             mine = set()
             for a in d["authors"] or []:
                 k = words(a)
@@ -94,6 +116,16 @@ class Catalogue:
         return whole or {k for k in self.names if len(k) > len(w) and near(w[0], k[0]) and near(w[-1], k[-1])}
 
 
+def _named_books(question: str, c: Catalogue) -> dict[int, str]:
+    """The books whose title stands where only a source can stand. The longest title wins, so that an edition which is named is the only one."""
+    for m in SOURCE.finditer(question):
+        w = title_words(m["t"])
+        for n in range(min(len(w), 30), 1, -1):
+            if books := c.titles.get(w[:n]):
+                return books
+    return {}
+
+
 def catalogue(scope: Scope) -> Catalogue:
     where, params = scope.where()
     return Catalogue(db.rows(f"SELECT d.id, d.title, d.authors, d.publisher FROM documents d WHERE {where}", params))
@@ -113,7 +145,8 @@ def _windows(tokens: list[str], at_end: bool):
     for n in range(len(tokens), 0, -1):
         part = tokens[-n:] if at_end else tokens[:n]
         w = words(" ".join(part))
-        if w and not set(w) & NOT_NAMES:
+        # The "A." of an initial is a name, and the "a" of "a book" is not.
+        if w and not {x for t in part if not INITIAL.match(t) for x in words(t)} & NOT_NAMES:
             rest = tokens[:-n] if at_end else tokens[n:]
             beside = (rest[-1] if at_end else rest[0]) if rest else ""
             cut = beside[:1].isupper() and not set(words(beside)) & (NOT_NAMES | {"does", "did", "do"})
@@ -178,15 +211,19 @@ def resolve(question: str, c: Catalogue, earlier: list[str] = ()) -> Named | Non
             if len(w) >= 2 and not set(w) & NOT_NAMES and not c.a_title(w):
                 name = " ".join(tokens[:n]).strip(" .\"'“”")
                 unknown += [name] if name not in unknown else []
+    titled = _named_books(question, c)
     if known:
         known = list(dict.fromkeys(known))
+        ids = {b["id"] for k in known for b in c.books[k]}
         why += [f"I found no book by “{u}”." for u in unknown]
-        return Named(" and ".join(asked), "known", [c.names[k] for k in known], sorted({b["id"] for k in known for b in c.books[k]}), " ".join(why), question=corrected)
+        return Named(" and ".join(asked), "known", [c.names[k] for k in known], sorted(ids & titled.keys() or ids), " ".join(why), question=corrected)
+    if titled:
+        return Named("", "known", [], sorted(titled), question=question, titles=sorted(set(titled.values())))
     if unknown:
         return Named(" and ".join(unknown), "unknown", unknown, question=question)
-    if any(PRONOUN.search(m["n"]) for p in (AFTER, BETWEEN, BEFORE) for m in p.finditer(question)):
+    if THEIRS.search(question) or any(PRONOUN.search(m["n"]) for p in (AFTER, BETWEEN, BEFORE) for m in p.finditer(question)):
         for q in earlier:  # "What does he say about X?"
-            if (n := resolve(q, c)) and n.status == "known":
+            if (n := resolve(q, c)) and n.status == "known" and n.people:
                 return Named("", "known", n.people, n.documents, f"I searched the books by {' and '.join(n.people)}, as earlier in this conversation.", question=question)
     return None
 
@@ -196,6 +233,6 @@ FILLER = re.compile(r"\b(?:according to|author|title|subject)\b\s*:?|\b(?:AND|OR
 
 def topic(text: str, n: Named) -> str:
     """Search words without the name. The books are chosen already, and a name in the words pulls up reference lists."""
-    drop = {w for name in (*n.people, n.asked) for w in words(name)} - {"and"}
+    drop = {w for name in (*n.people, *n.titles, n.asked) for w in words(name)} - {"and"}
     kept = [t for t in FILLER.sub(" ", text).split() if not (set(words(t.replace("’s", "").replace("'s", ""))) & drop and set(words(t.replace("’s", "").replace("'s", ""))) <= drop)]
     return " ".join(kept).strip(" ,.;:?()")

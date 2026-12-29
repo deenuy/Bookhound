@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { Candidates } from "./Candidates";
 import { Prose } from "@/components/Prose";
 import { Problem, useApi } from "@/components/ui";
 import { api, readHref, type Run } from "@/lib";
@@ -8,7 +9,8 @@ import { api, readHref, type Run } from "@/lib";
 type Count = { name: string; n: number };
 type Failed = { id: string; question: string; step: string | null; note: string; mode: string | null };
 type Opinion = { evaluator: "analyst" | "judge"; verdicts: Record<string, string>; step: string | null; failure: string | null; why: string };
-type Reviews = { next: (Run & { chosen: string | null }) | null; waiting: number; done: number; good: number; modes: Count[]; paths: Count[]; failed: Failed[] };
+type Next = Run & { chosen: string | null; reasons: string[] | null; comment: string | null; correction: string | null; trace: string | null };
+type Reviews = { next: Next | null; waiting: number; done: number; good: number; modes: Count[]; paths: Count[]; failed: Failed[] };
 
 // In the order they happen, because only the first thing that went wrong counts. What follows from it is not a second mistake.
 const STEPS: [string, string][] = [["library", "The books do not hold it, or the page was read badly"], ["plan", "It looked for the wrong thing"], ["act", "The right page was not found"],
@@ -36,6 +38,9 @@ export default function Page() {
         <h2>{r.question}</h2>
         {r.chosen && <p className="quiet">{CHOSEN[r.chosen]}</p>}
         <Prose text={r.answer} cite={(n, key) => <span key={key} className="cite">{n}</span>} />
+        {(r.comment || r.correction || !!r.reasons?.length) && <section><h3>What you said when you read it</h3>
+          {!!r.reasons?.length && <p>{r.reasons.map(words).join(", ")}</p>}{r.comment && <p>{r.comment}</p>}{r.correction && <p><b>It should have said:</b> {r.correction}</p>}</section>}
+        {r.trace && <p><a href={r.trace} target="_blank" rel="noreferrer">Open the trace in Langfuse</a></p>}
         <details><summary>{r.sources.length} passages it had</summary><ol>{r.sources.map((s) => <li key={s.n} value={s.n}><Link href={readHref(s, "review")} target="_blank">{s.title}, page {s.page}</Link>{s.cited ? "" : <span className="quiet"> not cited</span>}<p className="quiet">{s.text}</p></li>)}</ol></details>
         <details><summary>{r.steps.length} steps it took</summary><ol>{r.steps.map((s, i) => <li key={i}><b>{s.name}</b> {s.text} {s.query && <span className="quiet">{s.query}</span>}</li>)}</ol></details>
         <p><button className="primary" disabled={busy} data-click="review.good" onClick={() => save(r.id, { good: true })}>Good answer</button></p>
@@ -57,6 +62,7 @@ export default function Page() {
         <ul>{data.failed.map((f) => <li key={f.id}>{f.note} <span className="quiet">{f.question}</span> <input aria-label={`Kind of mistake: ${f.note}`} list="modes" maxLength={60} defaultValue={f.mode ?? ""} placeholder="Name it"
           onBlur={(e) => { const name = e.target.value.trim(); if (name !== (f.mode ?? "")) save(f.id, { good: false, step: f.step ?? undefined, note: f.note, mode: name || undefined }); }} /></li>)}</ul>
       </section>}
+      <Candidates />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 // Reading answers one at a time and saying what went wrong first. This is where the evals get their questions from.
 import type { FastifyInstance } from "fastify";
 import { rows } from "./db.ts";
+import { examples } from "./examples.ts";
 import { toLangfuse } from "./outbox.ts";
 
 const STEPS = ["library", "plan", "act", "reflect", "write", "verify"];
@@ -8,18 +9,26 @@ type Review = { good: boolean; step?: string; note?: string; mode?: string };
 const BODY = { type: "object", required: ["good"], additionalProperties: false, properties: {
   good: { type: "boolean" }, step: { enum: STEPS }, note: { type: "string", maxLength: 1000 }, mode: { type: "string", maxLength: 60 } } };
 
-/** Why the evaluators ask for a person, newest version first. A thumb down asks by itself. */
-const CHOSEN = `coalesce((SELECT e.chosen FROM evaluations e WHERE e.run_id = r.id AND e.evaluator = 'code' AND e.status = 'done' ORDER BY e.created_at DESC LIMIT 1), CASE WHEN r.feedback = -1 THEN 'thumb' END)`;
+/** Why a person is asked: what the evaluators said, newest version first. Without them the same is told from the random share, the thumb and the check by code,
+ *  so the labels that are collected before the evaluators are turned on can be used to test them. */
+const CHOSEN = `coalesce((SELECT e.chosen FROM evaluations e WHERE e.run_id = r.id AND e.evaluator = 'code' AND e.status = 'done' ORDER BY e.created_at DESC LIMIT 1), CASE WHEN in_random_share(r.id) THEN 'random' WHEN r.feedback = -1 THEN 'thumb' WHEN r.checks->'labels'->>'failure' = 'wrong_author' THEN 'author' END)`;
+
+/** Where a browser opens the trace of an answer. Langfuse has its own sign-in. The address that the services use is often not one that a browser can reach. */
+const LANGFUSE = (process.env.LANGFUSE_LINK ?? "").replace(/\/+$/, "");
+const trace = (run: string) => (/^https?:\/\//.test(LANGFUSE) ? `${LANGFUSE}/trace/${run.replaceAll("-", "")}` : null);
 
 /** The step that finished before the one that failed. The same step fails for different reasons after different ones. */
 const before = (steps: { name: string }[], failed: string) => { const i = steps.findIndex((s) => s.name === failed); return i > 0 ? steps[i - 1].name : "start"; };
 
 export async function reviews(app: FastifyInstance) {
+  await examples(app);
+
   app.get("/reviews", async (req) => {
     const [[next], [counts], failed] = await Promise.all([
       // Those that the evaluators or a thumb picked come first. The rest is in a fixed random order: newest first would only show today's subject.
       // What the evaluators said is not sent with it, because the person's own verdict comes first.
-      rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.created_at, ${CHOSEN} AS chosen FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id
+      rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.created_at, ${CHOSEN} AS chosen, f.reasons, f.comment, f.correction
+            FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id LEFT JOIN answer_feedback f ON f.run_id = r.id AND f.user_id = r.user_id
             WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND v.run_id IS NULL ORDER BY ${CHOSEN} IS NULL, md5(r.id::text) LIMIT 1`, [req.user]),
       rows(`SELECT count(*) FILTER (WHERE v.run_id IS NULL)::int AS waiting, count(v.good)::int AS done, count(*) FILTER (WHERE v.good)::int AS good
             FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL`, [req.user]),
@@ -31,7 +40,7 @@ export async function reviews(app: FastifyInstance) {
       if (f.mode) modes[f.mode] = (modes[f.mode] ?? 0) + 1;
     }
     const most = (o: Record<string, number>) => Object.entries(o).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n);
-    return { next: next ?? null, ...counts, modes: most(modes), paths: most(paths), failed: failed.map(({ steps: _, ...f }) => f) };
+    return { next: next ? { ...next, trace: trace(next.id) } : null, ...counts, modes: most(modes), paths: most(paths), failed: failed.map(({ steps: _, ...f }) => f) };
   });
 
   app.put<{ Params: { id: string }; Body: Review }>("/reviews/:id", { schema: { params: { type: "object", properties: { id: { type: "string", format: "uuid" } } }, body: BODY } }, async (req, reply) => {

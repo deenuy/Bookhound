@@ -162,7 +162,7 @@ function Failures({ q }: { q: Quality }) {
       title="Failure classification"
       state={<p className="quiet">Of the answers in the last test, the step that broke first.</p>}
       figures={<>
-        <Stat name="Answers that failed" value={total.toLocaleString()} sub={of(total, run.config.questions ?? total) + " questions"} />
+        <Stat name="Answers that failed" value={total.toLocaleString()} sub={of(total, run.config.answers ?? run.config.questions ?? total)} />
         <Stat name="Most often" value={rows[0][1].toLocaleString()} sub={`${plural(rows[0][1], "question")}: ${FAILED_AT_NAME(rows[0][0]).toLowerCase()}`} />
       </>}
       all={<>
@@ -210,7 +210,7 @@ function Reliability({ q }: { q: Quality }) {
             ))}</tbody>
           </table>
         </div>
-        <p className="quiet">Dataset versions are not recorded yet. A result can only be compared with a run of the same questions, made at about the same time, and each run shows its own size and time.</p>
+        <p className="quiet">Each run keeps a fingerprint of its questions, and two runs are only compared when it is the same. The comparison is under <Link href="/quality?tab=scorecard">Scorecard</Link>.</p>
       </>}
     />
   );

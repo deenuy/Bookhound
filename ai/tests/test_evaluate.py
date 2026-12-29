@@ -23,16 +23,19 @@ judgement = lambda **o: json.dumps(FINE | {"supported": "pass", "every_part": "p
 def on(live, monkeypatch):  # noqa: F811
     monkeypatch.setattr(settings(), "judge_model", "another-model")
     monkeypatch.setattr(evaluate, "make_room", lambda: False)
-    monkeypatch.setattr(evaluate, "RANDOM_SHARE", 0)
     db.rows("DELETE FROM agent_runs")
     yield
     db.rows("DELETE FROM agent_runs")
 
 
-def answer(text="Fusion uses ranks [1].", user="judged", feedback=None, doc=None, **checks):
+def an_id(share: bool) -> str:
+    return next(r["id"] for _ in range(500) if (r := db.one("SELECT x::text AS id, in_random_share(x) AS share FROM gen_random_uuid() x"))["share"] == share)
+
+
+def answer(text="Fusion uses ranks [1].", user="judged", feedback=None, doc=None, share=True, **checks):
     d = doc or db.one("SELECT d.id, d.title FROM documents d JOIN collections c ON c.name=d.collection WHERE c.ai_enabled AND c.members='{}' AND EXISTS (SELECT 1 FROM chunks WHERE document_id=d.id) LIMIT 1")
     c = db.one("SELECT page_no, text FROM chunks WHERE document_id=%s LIMIT 1", (d["id"],)) or {"page_no": 1, "text": "x"}
-    rid = str(uuid.uuid4())
+    rid = an_id(share)
     db.rows("INSERT INTO agent_runs (id, user_id, question, answer, sources, steps, checks, feedback) VALUES (%s,%s,'Why ranks?',%s,%s,%s,%s,%s)",
             (rid, user, text, Jsonb([{"n": 1, "document_id": d["id"], "title": d["title"], "page": c["page_no"], "text": c["text"][:1200]}]), Jsonb([{"name": "plan", "text": "THE-PLAN"}]),
              Jsonb({"answered": True, "claims": 1, "supported": 1, "unsupported": [], "complete": True} | checks), feedback))
@@ -44,7 +47,7 @@ def rows(run):
 
 
 def test_each_evaluator_sees_only_what_it_may(on):
-    run = answer(unsupported=[{"text": "x", "reason": "SECRET-CHECK"}], feedback=-1)
+    run = answer(unsupported=[{"text": "x", "reason": "SECRET-CHECK"}], feedback=-1, share=False)
     REPLIES.update(Analysis=[analysis()], Judgement=[judgement()])
     assert evaluate.next_one() and not evaluate.next_one()  # once for each version
     asked = {b["response_format"]["json_schema"]["name"]: (b["model"], json.dumps(b["messages"])) for b in SEEN if "response_format" in b}
@@ -124,12 +127,16 @@ def test_off_means_nothing_happens(on, monkeypatch):
 def test_why_a_person_is_asked():
     ok, bad = {"verdicts": {"acceptable": "pass", "right_author": "pass"}}, {"verdicts": {"acceptable": "fail", "right_author": "pass"}}
     facts = {"cited": "pass", "right_author": "pass"}
-    never = next(r for r in (str(uuid.uuid4()) for _ in range(1000)) if evaluate.reason_to_ask(r, None, facts, ok, ok) is None)
-    ask = lambda *a: evaluate.reason_to_ask(never, *a)  # noqa: E731
+    ask = lambda *a: evaluate.reason_to_ask(False, *a)  # noqa: E731
+    assert ask(None, facts, ok, ok) is None and evaluate.reason_to_ask(True, -1, facts, ok, bad) == "random"  # also when there is another reason, or the sample would not be fair
     assert ask(None, facts, ok, bad) == "disagreement" and ask(-1, facts, ok, ok) == "thumb" and ask(None, facts | {"right_author": "fail"}, ok, ok) == "author"
     assert ask(None, facts, ok, None) is None and ask(None, facts, {"verdicts": {"acceptable": "unclear", "right_author": "pass"}}, None) == "unclear"
-    share = sum(evaluate.reason_to_ask(str(uuid.uuid4()), -1, facts, ok, bad) == "random" for _ in range(2000)) / 2000
-    assert .15 < share < .25  # also among those with another reason, or the sample would not be fair
+
+
+def test_only_a_share_is_read_and_what_has_a_reason(on):
+    plain, down, refused, faulty = answer(share=False), answer(share=False, feedback=-1), answer(nodes.NOT_FOUND, share=False, answered=False), answer(share=False, unsupported=[{"text": "x", "reason": "y"}])
+    assert {evaluate.claim() for _ in range(4)} == {down, refused, faulty, None} and not rows(plain)
+    assert .15 < db.one("SELECT avg(in_random_share(gen_random_uuid())::int)::float AS x FROM generate_series(1, 5000)")["x"] < .25
 
 
 def test_unclear_is_no_score_and_a_later_step_is_not_blamed():

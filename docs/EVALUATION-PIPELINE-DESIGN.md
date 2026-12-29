@@ -86,6 +86,8 @@ A review never makes a test question by itself. It makes a candidate, as in the 
 
 ## The queue is a question to Postgres
 
+**Not every answer is read.** Two calls to a model for an answer that shows no problem teach little. So the worker takes the random fifth, and any answer with a thumb down, a refusal, or a statement without support. The database function `in_random_share` chooses the fifth, so the worker and the Review page always mean the same answers. The checks by code run inside Ask, on every answer.
+
 No event is sent and no broker is needed. The worker asks which finished answers have no evaluation from this version, and takes one with `SKIP LOCKED`, as it does for books. So Ask is not changed, an event can not be lost, and old answers are judged again when a version changes.
 
 | Wanted | How |

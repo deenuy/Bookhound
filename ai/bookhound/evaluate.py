@@ -26,7 +26,6 @@ from .llm import models
 RULES = "1"          # a new number when check_by_code or compare changes, so that older answers are read again
 TRIES = 3
 DAYS = 30            # older answers are left alone
-RANDOM_SHARE = 20    # percent of all answers that a person is asked about whatever the evaluators say. Only these give fair rates
 SHARED = ("acceptable", "right_author")  # what both are asked, in the same words. Without it they could not disagree
 Mark = Literal["pass", "fail", "unclear"]
 _log = log.get()
@@ -64,6 +63,7 @@ class Evaluation(TypedDict, total=False):
     case: Case
     facts: dict
     thumb: int | None
+    share: bool
     skip: bool
     analyst: dict | None
     judge: dict | None
@@ -86,14 +86,17 @@ def versions() -> dict[str, str]:
 
 # --- the queue
 
+
 def claim() -> str | None:
-    """Takes one answer under a lease. A thumb down goes first, then refusals, then the newest. An answer whose worker died is taken again."""
+    """Takes one answer under a lease: the random share, and those with a reason, such as a thumb down, a refusal or a statement without support. The others
+    cost two calls to a model and teach little. A thumb down goes first, then refusals, then the newest. An answer whose worker died is taken again."""
     v = versions()["code"]
     db.rows("""UPDATE evaluations SET status='failed', lease_until=NULL WHERE evaluator='code' AND version=%s AND status='running' AND tries >= %s
                AND (lease_until IS NULL OR lease_until < now())""", (v, TRIES))
     r = db.one(f"""INSERT INTO evaluations (run_id, evaluator, version, status, lease_until)
                    SELECT r.id, 'code', %(v)s, 'running', now() + interval '15 minutes' FROM agent_runs r LEFT JOIN evaluations e ON e.run_id=r.id AND e.evaluator='code' AND e.version=%(v)s
                    WHERE r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND r.user_id <> 'eval' AND r.created_at > now() - interval '{DAYS} days'
+                     AND (e.run_id IS NOT NULL OR in_random_share(r.id) OR r.feedback = -1 OR NOT coalesce((r.checks->>'answered')::boolean, true) OR coalesce(jsonb_array_length(r.checks->'unsupported'), 0) > 0)
                      AND (e.run_id IS NULL OR (e.status='running' AND e.tries < {TRIES} AND (e.lease_until IS NULL OR e.lease_until < now())))
                    ORDER BY r.feedback = -1 DESC NULLS LAST, (r.checks->>'answered')::boolean, r.created_at DESC LIMIT 1 FOR UPDATE OF r SKIP LOCKED
                    ON CONFLICT (run_id, evaluator, version) DO UPDATE SET tries = evaluations.tries + 1, lease_until = excluded.lease_until
@@ -117,7 +120,7 @@ def _store(run: str, name: str, model: str, status: str, verdicts: dict | None =
 
 def load(s: Evaluation) -> Evaluation:
     """From Postgres and not from Langfuse, where the text is withheld. Left out when a passage comes from a book that no model, or not this reader, may see now."""
-    r = db.one("SELECT user_id, question, answer, sources, steps, checks, feedback FROM agent_runs WHERE id=%s", (s["run"],))
+    r = db.one("SELECT user_id, question, answer, sources, steps, checks, feedback, in_random_share(id) AS share FROM agent_runs WHERE id=%s", (s["run"],))
     ids = list({p["document_id"] for p in r["sources"]})
     open_ = {d["id"]: d["authors"] for d in db.rows("""SELECT d.id, d.authors FROM documents d JOIN collections c ON c.name=d.collection
                                                         WHERE d.id = ANY(%s) AND c.ai_enabled AND (c.members='{}' OR %s = ANY(c.members))""", (ids, r["user_id"]))}
@@ -126,7 +129,7 @@ def load(s: Evaluation) -> Evaluation:
     # The answer keeps the first 1,200 characters of a passage, and the writer saw more. A verdict on less than it saw would be unfair.
     whole = lambda p: next((c["text"] for c in db.rows("SELECT text FROM chunks WHERE document_id=%s AND page_no=%s AND left(text, 1200)=%s LIMIT 1", (p["document_id"], p["page"], p["text"]))), p["text"])  # noqa: E731
     passages = [{"n": p["n"], "title": p["title"], "page": p["page"], "authors": open_[p["document_id"]] or [], "text": whole(p)[:2400]} for p in r["sources"]]
-    return {"skip": False, "thumb": r["feedback"], "facts": r["checks"],
+    return {"skip": False, "thumb": r["feedback"], "share": r["share"], "facts": r["checks"],
             "case": {"question": r["question"], "answer": r["answer"], "passages": passages, "refused": r["answer"].startswith(NOT_FOUND), "steps": r["steps"]}}
 
 
@@ -191,9 +194,9 @@ def run_judge(s: Evaluation) -> Evaluation:
     return {"judge": _run(s, "judge", JUDGE, {k: v for k, v in s["case"].items() if k != "steps"}, settings().judge_model)}
 
 
-def reason_to_ask(run: str, thumb: int | None, facts: dict, analyst: dict | None, judge_: dict | None) -> str | None:
+def reason_to_ask(share: bool, thumb: int | None, facts: dict, analyst: dict | None, judge_: dict | None) -> str | None:
     """Why a person should read this answer, or None. The random share comes first, so that it stays a fair sample of all answers."""
-    if int(hashlib.md5(run.encode()).hexdigest(), 16) % 100 < RANDOM_SHARE:
+    if share:
         return "random"
     if thumb == -1:
         return "thumb"
@@ -215,7 +218,7 @@ def compare(s: Evaluation) -> Evaluation:
     if a or j:
         outbox.put(run, scores(a, j))
     db.rows("UPDATE evaluations SET status='done', verdicts=%s, chosen=%s, lease_until=NULL WHERE run_id=%s AND evaluator='code' AND version=%s",
-            (Jsonb(s["facts"]), reason_to_ask(run, s["thumb"], s["facts"], a, j), run, v))
+            (Jsonb(s["facts"]), reason_to_ask(s["share"], s["thumb"], s["facts"], a, j), run, v))
     return {}
 
 

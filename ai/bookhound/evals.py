@@ -2,6 +2,7 @@
 
 Golden questions live in golden.jsonl: {question, document, page, answerable, reviewed}.
 `document` is a title, so the file survives a rebuilt database. An unanswerable question has no document.
+Questions that the owner approved on the review page join them from the table examples, and are shown by number, because everyone can open the results.
 The files in ai/evals are about the sample library. Questions and claims from a real library go to DATA_DIR/evals,
 which wins when it exists, because text from someone's books does not belong in this repository. docs/EVALS-GUIDE.md has the method.
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
-from . import db, prompts, tracing
+from . import db, prompts, provenance, tracing
 from .agent import ask, authors, nodes
 from .config import settings
 from .ingestion.check import check
@@ -60,14 +61,36 @@ def interval(hits: int, n: int) -> list[float]:
 
 
 def load_golden(include_unreviewed: bool = False) -> list[dict]:
-    return [i for i in _items("golden.jsonl") if i.get("reviewed") or include_unreviewed]
+    return [i for i in _items("golden.jsonl") if i.get("reviewed") or include_unreviewed] + approved()[0]
 
 
-def _save(suite: str, metrics: dict, failures: list, scores: dict | None = None, **config) -> dict:
-    """`scores` are the figures that also have a name in measures.SCORES."""
+def approved() -> tuple[list[dict], int]:
+    """The test questions from the review page, and how many had to be left out because a book of theirs is gone or not open to everyone."""
+    found, open_ = [], {d["sha256"]: d for d in db.rows("SELECT d.sha256, d.id, d.title FROM documents d JOIN collections k ON k.name=d.collection WHERE d.stage='ready' AND k.ai_enabled AND k.members='{}'")}
+    asked = db.rows("SELECT id, question, answerable, book, pages, half FROM examples WHERE status='approved' ORDER BY id")
+    for e in asked:
+        if any(f not in open_ for f in (*([e["book"]] if e["book"] else []), *(p["file"] for p in e["pages"]))):
+            continue
+        right = [[open_[p["file"]]["title"], p["page"]] for p in e["pages"]]
+        found.append({"question": e["question"], "answerable": e["answerable"] != "no", "document": right[0][0] if right else None, "page": right[0][1] if right else None, "right": right, "reviewed": True,
+                      "shown": f"{'Held out question' if e['half'] == 'held_out' else 'Test question'} {e['id']}", "held_out": e["half"] == "held_out", "book": open_[e["book"]]["id"] if e["book"] else None})
+    return found, len(asked) - len(found)
+
+
+def _shown(g: dict) -> str:
+    return g.get("shown") or g["question"]
+
+
+def _right(g: dict) -> list:
+    return g.get("right") or [[g["document"], g["page"]]]
+
+
+def _save(suite: str, metrics: dict, failures: list, scores: dict | None = None, cases: list[dict] = (), **config) -> dict:
+    """`scores` are the figures that also have a name in measures.SCORES. `cases` is the result of each question, so that two runs can be lined up."""
     s = settings()
+    config |= {"made_with": provenance.made_with()}
     config |= {"embed": s.embed_name, "chat": "offline" if models.is_offline() else s.chat_model, "rerank": s.rerank_model}
-    db.rows("INSERT INTO eval_runs (suite, config, metrics, failures) VALUES (%s,%s,%s,%s)", (suite, Jsonb(config), Jsonb(metrics), Jsonb(failures)))
+    db.rows("INSERT INTO eval_runs (suite, config, metrics, failures, cases) VALUES (%s,%s,%s,%s,%s)", (suite, Jsonb(config), Jsonb(metrics), Jsonb(failures), Jsonb(list(cases))))
     with tracing.trace(f"eval: {suite}", "evaluator", input=config, output=metrics):
         for name, value in metrics.items():
             for part, v in value.items() if isinstance(value, dict) else [("", value)]:
@@ -80,7 +103,7 @@ def _save(suite: str, metrics: dict, failures: list, scores: dict | None = None,
 
 
 def _hit(p, g: dict) -> bool:
-    return p.title == g["document"] and p.page == g["page"]
+    return [p.title, p.page] in _right(g)
 
 
 def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
@@ -91,14 +114,15 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
         ranks, ms, deep = [], [], []
         for g in golden:
             t = time.perf_counter()
-            hits = search_passages(g["question"], Scope(USER), k=k, mode=mode)
+            scope = Scope(USER, document_id=g.get("book"))
+            hits = search_passages(g["question"], scope, k=k, mode=mode)
             ms.append((time.perf_counter() - t) * 1000)
             rank = next((r for r, p in enumerate(hits, 1) if _hit(p, g)), None)
             ranks.append(rank)
             # A miss is looked for further down, outside the timing: just below the first page and nowhere at all are different faults.
-            deep.append(rank or next((r for r, p in enumerate(search_passages(g["question"], Scope(USER), k=DEEP, mode=mode), 1) if _hit(p, g)), None))
-            if rank is None and mode == "hybrid":
-                failures.append({"question": g["question"], "rank": deep[-1], "expected": f"{g['document']} p{g['page']}", "got": [f"{p.title} p{p.page}" for p in hits[:3]]})
+            deep.append(rank or next((r for r, p in enumerate(search_passages(g["question"], scope, k=DEEP, mode=mode), 1) if _hit(p, g)), None))
+            if rank is None and mode == "hybrid" and not g.get("held_out"):
+                failures.append({"question": _shown(g), "rank": deep[-1], "expected": f"{g['document']} p{g['page']}", "got": [f"{p.title} p{p.page}" for p in hits[:3]]})
         by_mode[mode] = ranks
         n = max(len(ranks), 1)
         metrics[mode] = {"recall@1": sum(r == 1 for r in ranks) / n, "recall@5": sum(r is not None and r <= 5 for r in ranks) / n,
@@ -107,28 +131,30 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
                          "p50_ms": statistics.median(ms or [0]), "p95_ms": sorted(ms or [0])[int(len(ms) * 0.95) - 1 if len(ms) > 1 else 0]}
         metrics[mode] = {a: round(b, 3) for a, b in metrics[mode].items()}
     # An average can rise while some questions get worse. Those are the ones a user will report.
-    moves = [(g["question"], k_ or k + 1, h or k + 1) for g, k_, h in zip(golden, by_mode["keyword"], by_mode["hybrid"])]
+    moves = [(_shown(g), k_ or k + 1, h or k + 1) for g, k_, h in zip(golden, by_mode["keyword"], by_mode["hybrid"])]
     helped = [q for q, old, new in moves if new < old]
-    hurt = [{"question": q, "keyword rank": old, "hybrid rank": new} for q, old, new in moves if new > old]
+    hurt = [{"question": q, "keyword rank": old, "hybrid rank": new} for q, old, new in moves if new > old and not q.startswith("Held out question ")]
     found = sum(r is not None and r <= 5 for r in by_mode["hybrid"])
     h = metrics["hybrid"]
     named = {"recall_at_20": h["recall@20"], "mrr": h["mrr"]} | ({"ndcg_at_10": h["ndcg@10"]} if k == 10 else {})
-    return _save("retrieval", metrics, failures, scores=named if golden else None, questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))}, unreviewed=include_unreviewed)
+    return _save("retrieval", metrics, failures, scores=named if golden else None, cases=[{"question": _shown(g), "passed": [r is not None and r <= 5], "rank": r} for g, r in zip(golden, by_mode["hybrid"])],
+                 set=provenance.questions(golden), questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))}, left_out=approved()[1], unreviewed=include_unreviewed)
 
 
-def answers(include_unreviewed: bool = False) -> dict:
-    """Runs the agent and blames each failure on the first component that broke. That column decides what to fix next."""
-    failures, rows = [], []
-    for g in load_golden(include_unreviewed):
-        r = ask(g["question"], Scope(USER))
+def answers(include_unreviewed: bool = False, times: int = 1) -> dict:
+    """Runs the agent and blames each failure on the first component that broke. That column decides what to fix next.
+    The same question can go right once and wrong the next time, so a comparison of two versions needs `times` of 3 or more."""
+    failures, rows, golden, passed, causes = [], [], load_golden(include_unreviewed), {}, Counter()
+    for g in golden * times:
+        r = ask(g["question"], Scope(USER, document_id=g.get("book")))
         answered, c = r["checks"]["answered"], r["checks"]
         row = {"answerable": g["answerable"], "answered": answered, "latency": r["latency_ms"], "claims": c["claims"], "supported": c.get("supported", 0)}
         cause = None
         if not g["answerable"]:
             cause = "should have declined" if answered else None
         else:
-            in_evidence = any(s["title"] == g["document"] and s["page"] == g["page"] for s in r["sources"])
-            row["cited_right_page"] = any(s["cited"] and s["title"] == g["document"] and s["page"] == g["page"] for s in r["sources"])
+            in_evidence = any([s["title"], s["page"]] in _right(g) for s in r["sources"])
+            row["cited_right_page"] = any(s["cited"] and [s["title"], s["page"]] in _right(g) for s in r["sources"])
             if not row["cited_right_page"]:
                 exists = db.one("SELECT 1 AS x FROM chunks c JOIN documents d ON d.id=c.document_id WHERE d.title=%s AND c.page_no=%s LIMIT 1", (g["document"], g["page"]))
                 cause = "extraction" if not exists else "retrieval" if not in_evidence else "writing"
@@ -138,20 +164,40 @@ def answers(include_unreviewed: bool = False) -> dict:
         tracing.score("task_success", cause is None, r["id"])
         if g["answerable"]:
             tracing.score("false_refusal", not answered, r["id"])
-        if cause:
-            failures.append({"question": g["question"], "cause": cause, "run": r["id"], "answer": r["answer"][:300]})
+        passed.setdefault(_shown(g), []).append(cause is None)
+        causes.update([cause] if cause else [])
+        if cause and not g.get("held_out"):  # a held out question that was looked at to repair something is not held out any more
+            failures.append({"question": _shown(g), "cause": cause, "run": r["id"], "answer": r["answer"][:300]})
         rows.append(row)
     yes, no = [r for r in rows if r["answerable"]], [r for r in rows if not r["answerable"]]
     claims = sum(r["claims"] for r in rows)
-    causes = {}
-    for f in failures:
-        causes[f["cause"]] = causes.get(f["cause"], 0) + 1
     metrics = {"cites the right page": _rate(yes, "cited_right_page"), "statements supported": round(sum(r["supported"] for r in rows) / claims, 3) if claims else None,
                "declines when it should": round(sum(not r["answered"] for r in no) / len(no), 3) if no else None,
                "refuses when it should not": round(sum(not r["answered"] for r in yes) / len(yes), 3) if yes else None,
-               "p50_ms": statistics.median([r["latency"] for r in rows] or [0]), "failure causes": causes}
+               "p50_ms": statistics.median([r["latency"] for r in rows] or [0]), "failure causes": dict(causes)}
+    if held := [p for q, p in passed.items() if q.startswith("Held out question ")]:
+        metrics["held out questions passed"] = round(sum(map(sum, held)) / sum(map(len, held)), 3)
     ranges = {"cites the right page": interval(sum(bool(r["cited_right_page"]) for r in yes), len(yes)), "declines when it should": interval(sum(not r["answered"] for r in no), len(no))}
-    return _save("answers", metrics, failures, questions=len(rows), answerable=len(yes), range=ranges, unreviewed=include_unreviewed, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+    return _save("answers", metrics, failures, cases=[{"question": q, "passed": p} for q, p in passed.items()], set=provenance.questions(golden), times=times, left_out=approved()[1], questions=len(golden), answers=len(rows), answerable=len(yes), range=ranges, unreviewed=include_unreviewed, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+
+
+def compare(suite: str) -> dict | None:
+    """The last two runs of a suite, question by question. None when there are no two that can be compared.
+
+    An average moves by itself between two runs of the same version, so it decides nothing here. Counted is each question that passed in most runs
+    before and fails in most now, and the other way round. A person decides."""
+    runs = db.rows("SELECT id, config, cases, created_at FROM eval_runs WHERE suite=%s AND cases <> '[]' ORDER BY id DESC LIMIT 20", (suite,))
+    if not runs:
+        return None
+    new = runs[0]
+    old = next((r for r in runs[1:] if r["config"].get("set") == new["config"].get("set")), None)
+    if not old:
+        return None
+    was, now = ({c["question"]: sum(c["passed"]) / len(c["passed"]) > 0.5 for c in r["cases"]} for r in (old, new))
+    worse, better = [q for q in now if was[q] and not now[q]], [q for q in now if now[q] and not was[q]]
+    a, b = old["config"]["made_with"], new["config"]["made_with"]
+    return {"suite": suite, "questions": len(now), "times": min(r["config"].get("times", 1) for r in (old, new)), "before": old["created_at"], "now": new["created_at"], "worse": worse, "better": better,
+            "passed": [sum(was.values()), sum(now.values())], "changed": sorted(k for k in b if a.get(k) != b[k]), "same_library": a["library"] == b["library"], "verdict": "look" if worse else "ok"}
 
 
 def _slip(word: str, rng: random.Random) -> str:

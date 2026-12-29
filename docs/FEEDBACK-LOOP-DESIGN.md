@@ -1,6 +1,6 @@
 # From a thumb to a test question
 
-**Status: of step 1, the outbox for scores is built, and the rest is approved for the test databases. Steps 2 to 4 are proposed.** The live database needs a separate yes for each step. This page says what is there, what is missing, and the smallest thing that closes the loop. The decision itself is number 50 in [DECISIONS.md](DECISIONS.md).
+**Status: steps 1 and 2 are built, with the comparison of two runs from step 3.** Numbered sets wait until about 20 questions are approved. The live database needs a separate yes before each version is installed. The decisions are numbers 50 and 53 in [DECISIONS.md](DECISIONS.md).
 
 ## The idea
 
@@ -31,11 +31,12 @@ flowchart LR
 | Reader's verdict in Langfuse | Done, with a fixed id for each score, so a later one replaces it. It waits in `score_outbox` until it has arrived |
 | A page where a person reads answers | Done: **Quality**, then **Review answers**, with the first step that failed |
 | Claims checked against their passages | Done for every answer, not for a sample |
-| Test questions, tuning and held out halves | In part. Questions are in a file in `DATA_DIR`. Only the labels for the checker are split in halves |
-| Comparing two versions | In part. Runs are stored, and nothing lines them up question by question |
-| Model, prompts, version and state of the library for each answer | **Missing.** The trace has some of it, the stored answer does not |
-| A correction by the reader | **Missing.** Only a comment |
-| Candidates, duplicates, numbered sets | **Missing** |
+| Test questions, tuning and held out halves | Done. Approved questions join those from the file in `DATA_DIR` |
+| Comparing two versions | Done: `bookhound eval compare`, and **Quality**, then **Scorecard** |
+| Model, prompts, version and state of the library for each answer | Done, in `made_with`. Answers from before it say nothing |
+| A correction by the reader | Done, beside the comment |
+| Candidates, duplicates, right pages | Done, on the page **Review answers** |
+| Numbered sets | **Not yet.** Each run keeps a fingerprint of its questions instead |
 
 ## Rules
 
@@ -49,119 +50,64 @@ flowchart LR
 
 ## Tables
 
-Three tables, one view and three columns. Everything is an addition, so older code runs on it unchanged.
+One table, one function and three columns. Everything is an addition, so older code runs on it unchanged. The definitions, with a comment for each column, are in [schema.sql](../db/schema.sql).
 
-```sql
--- What made this answer: app version, prompt labels, models, settings of the search, and a stamp of the library.
-ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS made_with jsonb NOT NULL DEFAULT '{}';
--- What the answer should have said, in the reader's words. The answer itself is never changed.
-ALTER TABLE answer_feedback ADD COLUMN IF NOT EXISTS correction text NOT NULL DEFAULT '' CHECK (char_length(correction) <= 4000);
+| What | Holds |
+| --- | --- |
+| `agent_runs.made_with` | What made the answer: app version, prompt labels, models, settings of the search, version of the checks, and a stamp of the library |
+| `answer_feedback.correction` | What the answer should have said, in the reader's words. The answer itself is never changed |
+| `eval_runs.cases` | The result of each test question, so that two runs can be lined up |
+| `examples` | One row for each question that a person decided about: approved, rejected, duplicate or taken out |
+| `question_key` | The same question again: its words, the open book, and the conversation when it was a follow-up |
+| `score_outbox` | Scores on their way to Langfuse |
 
--- Scores on their way to Langfuse. Written in the same statement as the vote, removed when they arrived. The newest value wins.
-CREATE TABLE IF NOT EXISTS score_outbox (
-  run_id   uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
-  name     text NOT NULL,
-  value    text NOT NULL,
-  tries    int NOT NULL DEFAULT 0,
-  next_try timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (run_id, name)
-);
+**A candidate has no row.** The first design had a table of candidates, a table that linked them to answers, a view that counted votes, and two triggers. A candidate is only a question that was judged and has no decision yet, so a query finds it. Then nothing can disagree with the votes: a vote that is taken back takes its candidate away, and a double click can not make two.
 
-CREATE TABLE IF NOT EXISTS examples (
-  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id      text NOT NULL,
-  question     text NOT NULL,
-  key          text NOT NULL,                     -- the same question again: words in small letters, the authors found, the open book
-  status       text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'needs_correction', 'approved', 'rejected', 'duplicate', 'archived')),
-  duplicate_of bigint REFERENCES examples ON DELETE SET NULL,
-  half         text CHECK (half IN ('tune', 'held_out')),
-  answerable   text CHECK (answerable IN ('yes', 'partly', 'no', 'ambiguous')),
-  intent       text,                              -- author, title, topic, comparison
-  authors      text[] NOT NULL DEFAULT '{}',      -- as the catalogue writes them, so two similar names stay two people
-  parts        jsonb NOT NULL DEFAULT '[]',       -- [{part, covered, claims: [..]}]
-  pages        jsonb NOT NULL DEFAULT '[]',       -- [{sha256, page, passage, grade}]. File, page and passage hash survive a new reading, a passage id does not
-  answer       text NOT NULL DEFAULT '',          -- the reference answer
-  checks       jsonb NOT NULL DEFAULT '{}',       -- {code: {..}, model: {..}, person: {..}}
-  reviewed_by  text,
-  reviewed_at  timestamptz,
-  created_at   timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (user_id, key),
-  CHECK (status <> 'approved' OR (half IS NOT NULL AND answerable IS NOT NULL AND reviewed_by IS NOT NULL)),
-  CHECK (status <> 'duplicate' OR duplicate_of IS NOT NULL)
-);
--- Every answer that this question got. This is the history, and nothing is merged away.
-CREATE TABLE IF NOT EXISTS example_runs (
-  example_id bigint NOT NULL REFERENCES examples ON DELETE CASCADE,
-  run_id     uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
-  PRIMARY KEY (example_id, run_id)
-);
--- Counted when asked and never stored, so a changed vote can not leave a wrong total.
-CREATE OR REPLACE VIEW example_votes AS
-  SELECT x.example_id, count(*) FILTER (WHERE f.good) AS up, count(*) FILTER (WHERE NOT f.good) AS down,
-         count(DISTINCT f.user_id) AS readers, min(f.created_at) AS first_seen, max(f.updated_at) AS last_seen
-  FROM example_runs x JOIN answer_feedback f USING (run_id) GROUP BY x.example_id;
+**The half can not be changed.** It is computed by the database from the question, so no trigger has to protect it.
 
--- One numbered set of test questions, as it was. A trigger refuses every change.
-CREATE TABLE IF NOT EXISTS eval_sets (
-  version    int PRIMARY KEY,
-  items      jsonb NOT NULL,
-  sha256     text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-```
-
-Two more triggers: an approved question can not change its half, and a candidate that lost its last answer is removed.
-
-**Why six states and not nine.** Being checked is a state of the work, not of the question, so it is not stored as a status. Reviewed, approved and golden would be one press of the same button.
+**Why four states.** Waiting is the absence of a decision. Being checked is a state of the work and not of the question. Reviewed, approved and golden would be one press of the same button.
 
 ## What is kept with each answer
 
 **What made it** (`made_with`): the version of the app, the prompt labels, the chat, embedding and reranking models, the settings of the search, the version of the checks, and a stamp of the library. The stamp is a hash over the files that are ready, so it changes when a book is added, removed or replaced.
 
-**Which passages it had** (`sources`, which exists): beside the document and the page, the place in the list, the score, the fingerprint of the file, and a hash of the passage. The hash is made from the words in small letters without signs and line breaks, so a new reading that only changes the layout gives the same one. When it is gone after a new reading, the file and the page still lead to the place, and the link is shown as "moved" and not as proven.
+**Which passages it had** (`sources`, which exists): beside the document and the page, the place in the list, the score, the fingerprint of the file, and a hash of the passage. The hash is made from the words in small letters without signs and line breaks, so a new reading that only changes the layout gives the same one. When it is gone after a new reading, the file and the page still lead to the place.
 
 **Labels** (`checks`, which exists): codes only, made by code. They go to Langfuse too, and the text does not.
 
 | Label | Values | Rule |
 | --- | --- | --- |
 | Topic | One of the 16 topics that books have, or `unclear` | The topic that most of the cited books share. Without a clear one it says `unclear`, and it never guesses |
-| Intent | `author`, `document`, `library` | An author was found, a book was open, or neither |
-| Outcome | `answered`, `partly`, `refused`, `asked_back`, `stopped`, `failed` | From the checks and the parts |
-| Failure | `no_evidence`, `wrong_author`, `unsupported`, `not_finished`, `error`, or empty | The first one that fits. A person's review can say otherwise and wins |
-| Outlier | `slow`, `all_rounds`, `no_words`, or empty | Simple facts with fixed limits, such as more than two minutes. A statistical rule needs far more answers |
+| Intent | `author`, `document`, `library` | An author was found, a book was open or named, or neither |
+| Outcome | `answered`, `partly`, `refused`, `asked_back` | From the checks and the parts. A question without an answer has no labels and is counted apart |
+| Failure | `wrong_author`, `unsupported`, `not_finished`, or `none` | The first one that fits. A refusal is an outcome and no failure, because it can be right. A person's review wins |
+| Outlier | `slow`, `all_rounds`, or `none` | Unusual is not wrong. Simple facts with fixed limits, such as more than two minutes. A statistical rule needs far more answers |
 
 **Three verdicts, never mixed.** Satisfied is the thumb. Correct is a person's review. Right pages are marked by a person. Each is empty until someone gives it.
 
 ## How it works
 
 ```text
-on a thumb (one transaction, no model):
+on a thumb (one statement, no model):
     save the vote, the reasons and the correction
-    put the score in the outbox
-    candidate = find by (reader, key) or make one, status pending
-    link the answer to the candidate
-    if the vote is down or there is a correction, and the candidate was approved: mark it for another look, change nothing else
+    put the score in the outbox. The comment and the correction are not in it
 
-every minute, in the ai service:
+every minute, in the worker:
     for each score in the outbox that is due, SKIP LOCKED:
         send it with its fixed id. When it arrived, remove it if its value is still the same
         otherwise wait longer each time, up to an hour, and never give up
-        after ten tries it is also shown on the Services page, with a button to try now
 
-when a candidate is opened for review:
-    code checks: citations exist, the author asked for wrote the cited book, the pages still exist, each part is covered, was it a refusal
-    model check: the verdicts stored with the answer, shown as "not proven" until the checker has enough labels
-    similar questions: nearest five by meaning, only as a hint. Different authors or a different open book: never offered as the same
+on the page Review answers, for the owner:
+    candidates = questions with a vote or a review and without a decision, those with a thumb down first
+    approve: is it answerable, at least one right page unless it is not, and a written answer when the wrong person was credited
+    a thumb down after the decision only asks for another look
 
-on approval:
-    needs: is it answerable, at least one right page unless it is not, a person
-    half = by the hash of the first question of its group, so near copies never stand on both sides
-
-make a set:
-    copy every approved question into eval_sets under the next number, with a hash
+in bookhound eval:
+    approved questions join those from the file, and are shown by number, because every reader can open the results
+    a question whose book is gone, or not open to everyone, is left out and counted
 ```
 
-**Which half.** A question about one book and a rewording of it must be in the same half, or the held out half is not unseen. The report on the held out half shows totals only, no questions. Anyone who opens a held out question to repair something moves it to the tuning half, and that is written down.
+**Which half.** The words of the question decide it. A rewording can land in the other half, and then the held out half is not unseen, so a person marks it as a duplicate and it stays out of the tests. The results of held out questions are shown as totals, and the list of failures leaves them out.
 
 ## Measures
 
@@ -184,12 +130,10 @@ Details that change the numbers:
 ## Comparing two versions
 
 ```text
-the same numbered set, the same library stamp, each question at least 3 times in both versions
+the same questions, by their fingerprint. A different library or fewer than 3 runs for each question is said beside the result
 for each question: how many of its runs passed, before and after
 
-STOP    a search without words, or a wrong attribution that a person confirmed
 LOOK    a question that passed in most runs before and fails in most runs now, listed one by one
-LOOK    questions that got worse outnumber those that got better
 OK      otherwise. A person still decides
 ```
 
@@ -204,9 +148,9 @@ A raw "lower than before" is not used. With a few dozen questions the average mo
 
 ## In what order
 
-1. **Nothing is lost.** What made each answer, passage hashes, labels, the correction, and the outbox. It needs two columns and one table.
-2. **Candidates and review.** The review page gets approve, reject, duplicate, and right pages. No second page. The triggers that protect the halves come with the tables they protect.
-3. **Numbered sets and the comparison.** The questions from the file are taken in with the state they have. The trigger that keeps a set unchanged comes here.
+1. **Nothing is lost.** Built: what made each answer, passage hashes, labels, the correction, and the outbox.
+2. **Candidates and review.** Built. The review page has approve, reject, duplicate, and right pages. No second page.
+3. **Numbered sets.** The comparison is built. A set that is copied and never changes is only needed when old results have to be run again.
 4. **More measures**, once there are labels to compute them from.
 
 Each step is of use alone. Step 3 waits until about 20 questions are approved. The answers that are saved already are read first, because no code can replace that.
@@ -232,12 +176,12 @@ Each step is of use alone. Step 3 waits until about 20 questions are approved. T
 | Changed or withdrawn vote | The counts follow at once |
 | Correction | Stored beside the answer, which stays as it was |
 | Wrong author in an answer | The code check is red, and approving needs a corrected answer |
-| Similar author names | Two candidates |
+| Similar author names | Two candidates, because the words differ |
 | Same question again | One candidate with both answers in its history |
-| Approved question | In the next set, and not in earlier ones |
-| Rejected question | In no set |
+| Approved question | In the next run, and the run before is not compared with it, because the fingerprint differs |
+| Rejected question | In no test |
 | Held out question | In no tuning list, no failure list and no prompt |
 | Langfuse away for a day | Every score arrives later, once |
-| A book read again | The marked passage is found by its hash, or shown as moved |
+| A book read again | The marked page still counts, because it is named by the file and not by a passage id |
 | Older code on the new tables | Asking, voting and reviewing work as before |
-| Another reader | No access to question, answer, passages or candidate |
+| Another reader | No access to question, answer, passages or candidate, and only a number in the results |

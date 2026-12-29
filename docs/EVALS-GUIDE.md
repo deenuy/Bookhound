@@ -74,6 +74,19 @@ uv run bookhound eval draft --n 50
 
 Each draft gets a different kind of question and a different wording, and must not be answered by the most similar other passage. The drafts go to `evals/golden.jsonl` in your `DATA_DIR`, never into the repository. Open the file, delete what nobody would ask, correct the rest and set `reviewed` to `true`. Add every real question that failed in step 1, and a few that your books do not answer, with `"answerable": false`. A hundred is a good aim.
 
+Questions can also come from real use. On **Quality**, then **Review answers**, a question that you voted on or reviewed becomes a test question when you mark the pages that answer it. The database puts half of them aside as held out: their results are only in the totals.
+
+### Did a change make something worse?
+
+```bash
+uv run bookhound eval answers --times 3
+# change one thing, then
+uv run bookhound eval answers --times 3
+uv run bookhound eval compare
+```
+
+It lists each question that passed in most runs before and fails in most now, and says what differed. It exits with 1 when something got worse.
+
 ### Is the checker right?
 
 `statements supported` is one model's opinion of another's work. Before you quote it, compare it with yours:

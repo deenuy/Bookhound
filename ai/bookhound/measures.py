@@ -14,7 +14,7 @@ WHEN = {"answer": "After each answer", "test": "In a test, where the right resul
 SCORES = {
     "entity_resolution_correct": ("author", "test", "A name from the catalogue, also with a slip in it, leads to that person."),
     "intent_correct": ("plan", "evaluator", "The plan asks what the reader asked, as the error analyst sees it."),
-    "constraint_preserved": ("plan", "answer", "When an author was named, every passage comes from that author's books."),
+    "constraint_preserved": ("plan", "answer", "When an author or a book was named, every passage comes from there."),
     "tool_correct": ("act", "evaluator", "The searches fitted the plan, as the error analyst sees it. No score when the plan was wrong already."),
     "arguments_valid": ("act", "answer", "Every plan of the model could be used as it was, without a repair."),
     "recall_at_20": ("search_passages", "test", "The right page is among the first 20 passages."),
@@ -29,13 +29,18 @@ SCORES = {
     "faithfulness": ("verify", "evaluator", "Every statement is supported, as a second model sees it that did not write the answer."),
     "task_success": ("", "test", "The answer passed: right page cited, nothing unsupported, or declined when it should."),
     "false_refusal": ("", "test", "The library holds the answer, and the reader was told that it does not."),
+    "topic": ("", "answer", "What most of the cited books are about, or unclear. Never a guess."),
+    "intent": ("", "answer", "Asked for an author's words, about one document that was open or named, or about the whole library."),
+    "outcome": ("", "answer", "Answered, partly, refused, or a question back to the reader. To refuse can be right."),
+    "failure": ("", "answer", "The first fault that code can prove: a wrong credit, an unsupported statement, or a check that did not finish."),
+    "outlier": ("", "answer", "Unusual, which is not the same as wrong: slow, or every round was used."),
     "latency": ("", "trace", "Langfuse times every trace and every step."),
     "cost": ("", "trace", "Tokens for each call. A price only for a model that is paid for, so with local models it is empty."),
 }
 
 # What each step of an answer has to make sure of, in the order in which they run.
 STEPS = {
-    "author": "Finds who is meant before any model runs. A slip in the name is read as the person it fits, and the reader is asked when several fit.",
+    "author": "Finds who is meant before any model runs. A slip in the name is read as the person it fits, and the reader is asked when several fit. A book that is named as the source limits the search in the same way.",
     "plan": "Splits the question in parts and keeps the author that was named. Each part gets a search.",
     "act": "Refuses a search without words, and one that only repeats an earlier one. An author who was named limits every search.",
     "search_passages": "Looks only in the documents that were chosen, and only in those the reader may see.",
@@ -84,6 +89,32 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
     if checks["claims"] and checks.get("complete"):  # an unfinished check would count what it did not read as supported
         out["citation_support"] = checks["supported"] / checks["claims"]
     return out
+
+
+SLOW = 120_000  # milliseconds. A fixed limit, because a statistical one needs far more answers
+
+
+def labels(state: dict, topics: list[list[str]], ms: int) -> dict[str, str]:
+    """What kind of answer it was, in codes. Only what code can tell: whether a refusal was right is for a person to say, so it is an outcome and no failure."""
+    checks, named, scope = state["checks"], state.get("named"), state["scope"]
+    counted = Counter(t for book in topics for t in set(book)).most_common(2)
+    clear = counted and counted[0][1] * 2 > len(topics) and (len(counted) == 1 or counted[0][1] > counted[1][1])
+    reasons = [c.get("reason", "") for c in checks.get("unsupported", [])]
+    return {"topic": counted[0][0] if clear else "unclear",
+            "intent": "author" if named and not named.titles else "document" if named or scope.document_id else "library",
+            "outcome": "asked_back" if checks.get("asked_back") else "refused" if not checks["answered"] else "partly" if state.get("gaps") else "answered",
+            "failure": "wrong_author" if any(r.startswith("the cited passage is not by") for r in reasons) else "unsupported" if reasons else "not_finished" if checks.get("complete") is False else "none",
+            "outlier": "slow" if ms > SLOW else "all_rounds" if state.get("rounds", 0) > 2 else "none"}
+
+
+def kinds(user: str) -> dict:
+    """The reader's answers by label. Answers from before the labels are counted as such, so that a share never pretends to cover them."""
+    rows = db.rows(f"""SELECT checks->'labels' AS labels, answer IS NULL AS stopped FROM agent_runs
+                       WHERE user_id=%s AND created_at > now() - interval '{DAYS} days' AND (answer IS NOT NULL OR created_at < now() - interval '10 minutes')""", (user,))  # one that still runs is not one that stopped
+    known = [r["labels"] for r in rows if r["labels"]]
+    return {"answers": len(rows), "labelled": len(known), "stopped": sum(r["stopped"] for r in rows),
+            "counts": {k: Counter(x[k] for x in known).most_common() for k in ("outcome", "intent", "topic", "failure", "outlier")},
+            "refused_by_intent": [[k, sum(x["intent"] == k and x["outcome"] == "refused" for x in known), n] for k, n in Counter(x["intent"] for x in known).most_common()]}
 
 
 def plans(run: str) -> tuple[int, int]:
@@ -137,7 +168,7 @@ def scorecard(user: str) -> dict:
         v = {"value": None, "n": 0, "source": None, "at": None, "needs": NEEDS.get(name)} | values.get(name, {})
         v["state"] = "missing" if v["value"] is None else "baseline" if goal is None else "few" if v["n"] < ENOUGH else "met" if (v["value"] >= goal if more else v["value"] <= goal) else "missed"
         goals.append({"dimension": dimension, "name": name, "goal": goal, "more": more, "unit": unit, **v})
-    return {"goals": goals, "days": DAYS, "enough": ENOUGH, "evaluators": evaluators(user), "unsent": outbox.stuck()}
+    return {"goals": goals, "days": DAYS, "enough": ENOUGH, "evaluators": evaluators(user), "kinds": kinds(user), "unsent": outbox.stuck()}
 
 
 def steps() -> list[dict]:

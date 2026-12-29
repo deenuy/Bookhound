@@ -37,9 +37,43 @@ export function Scorecard() {
         </div>
         <p className="quiet">The targets are proposals. What the checking model says about answers is an estimate until it has been compared with a person, which <Link href="/quality?tab=evaluations#checker">Evaluations</Link> shows.</p>
       </section>
+      <Kinds kinds={data.kinds} days={data.days} />
+      {data.compared.map((c) => <Versions key={c.suite} c={c} />)}
       <Evaluators card={data} />
       {data.unsent > 0 && <p className="qp-warn">{plural(data.unsent, "score")} could not be sent to Langfuse yet. They are kept here and tried again.</p>}
     </>
+  );
+}
+
+const LABELS = { outcome: "Outcome", intent: "Asked for", topic: "Topic", failure: "Fault that code can prove", outlier: "Unusual" } as const;
+const SAID: Record<string, string> = { asked_back: "asked back", library: "the whole library", author: "an author's words", document: "one document", none: "none", all_rounds: "used every round", not_finished: "check did not finish", wrong_author: "wrong credit", unsupported: "unsupported statement" };
+const said = (code: string) => SAID[code] ?? code.replaceAll("_", " ");
+
+/** What kind of answers these were. Counts and not percentages, because there are few of them. */
+function Kinds({ kinds: k, days }: { kinds: Card["kinds"]; days: number }) {
+  if (!k.labelled) return null;
+  return (
+    <section className="qp-card" aria-labelledby="qp-kinds">
+      <header className="qp-head"><h2 id="qp-kinds">What the answers were</h2><span className="quiet">{of(k.labelled, k.answers)} answers in {days} days have labels</span></header>
+      <div className="qp-scroll"><table className="qp-stack">
+        <tbody>{(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((name) => <tr key={name}><th scope="row">{LABELS[name]}</th><td data-label="Answers">{k.counts[name].map(([code, n]) => `${said(code)} ${n.toLocaleString()}`).join(", ")}</td></tr>)}
+          <tr><th scope="row">Refused, by what was asked for</th><td data-label="Answers">{k.refused_by_intent.map(([code, n, all]) => `${said(code)} ${of(n, all)}`).join(", ")}</td></tr></tbody>
+      </table></div>
+      <p className="quiet">A refusal can be right, and a slow answer can be good, so neither is counted as a fault.{k.stopped > 0 && ` ${plural(k.stopped, "question")} ended without an answer.`}</p>
+    </section>
+  );
+}
+
+/** The last two test runs on the same questions. An average is left out on purpose: with few questions it moves by itself. */
+function Versions({ c }: { c: Card["compared"][number] }) {
+  const list = (title: string, qs: string[]) => qs.length > 0 && <><h3>{title}</h3><ul className="qp-list">{qs.map((q) => <li key={q}>{q}</li>)}</ul></>;
+  return (
+    <section className="qp-card" aria-label={`Before and now: ${c.suite}`}>
+      <header className="qp-head"><h2>{c.suite === "answers" ? "Answers" : "Search"}, before and now</h2><Badge tone={c.verdict === "ok" ? "ok" : "warn"}>{c.verdict === "ok" ? "No question got worse" : "Look at what got worse"}</Badge></header>
+      <dl className="qp-stats"><Stat name="Passed before" value={of(c.passed[0], c.questions)} /><Stat name="Passed now" value={of(c.passed[1], c.questions)} /><Stat name="Got worse" value={c.worse.length} /><Stat name="Got better" value={c.better.length} /></dl>
+      <p className="quiet">The same questions, {plural(c.times, "time")} each. Changed: {c.changed.join(", ") || "nothing"}.{!c.same_library && " The library changed too, so a difference can come from the books."}{c.suite === "answers" && c.times < 3 && " A question that ran fewer than 3 times can go either way."}</p>
+      {list("Got worse", c.worse)}{list("Got better", c.better)}
+    </section>
   );
 }
 
@@ -69,7 +103,7 @@ function Evaluators({ card }: { card: Card }) {
       </> : <>
         {e.evaluators.map((x) => <Verdict key={x.name} x={x} enough={card.enough} />)}
         <dl className="qp-stats">
-          <Stat name="They differ" value={share(...e.differ)} sub={`${of(...e.differ)} answers that both read`} note="On the questions that both answer. A person looks at these first." />
+          <Stat name="They differ" value={e.differ[1] < card.enough ? of(...e.differ) : share(...e.differ)} sub={e.differ[1] < card.enough ? "answers that both read, too few for a rate" : `${of(...e.differ)} answers that both read`} note="On the questions that both answer. A person looks at these first." />
           <Stat name="Fails first, most often" value={e.steps[0]?.[0] ?? "none"} sub={e.steps[0] && plural(e.steps[0][1], "answer")} />
           <Stat name="Most common failure" value={e.failures[0]?.[0] ?? "none"} sub={e.failures[0] && plural(e.failures[0][1], "answer")} />
         </dl>

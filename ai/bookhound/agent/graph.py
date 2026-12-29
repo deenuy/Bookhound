@@ -23,7 +23,7 @@ from collections.abc import Callable
 from langgraph.graph import END, START, StateGraph
 from psycopg.types.json import Jsonb
 
-from .. import db, log, measures, tracing
+from .. import db, log, measures, provenance, tracing
 from ..llm import models
 from ..retrieval.search import Scope
 from . import nodes
@@ -110,7 +110,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
             tracing.score("answered", bool(state["checks"]["answered"]))
         if state["checks"].get("claims"):
             tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
-        for name, value in state["checks"]["measured"].items():
+        for name, value in (state["checks"]["measured"] | state["checks"]["labels"]).items():
             tracing.score(name, value)
     return result
 
@@ -123,21 +123,28 @@ def _earlier(rid: str, scope: Scope, thread_id: uuid.UUID | None) -> list[str]:
 
 def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None):
     """The question is kept from the start, without an answer, so that leaving the page or a restart never loses it."""
-    db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,thread_id,notebook_id)
-               VALUES (%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
-            (rid, scope.user, question, scope.document_id, thread_id, scope.user, scope.notebook_id, scope.user))
+    db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,made_with,thread_id,notebook_id)
+               VALUES (%s,%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
+            (rid, scope.user, question, scope.document_id, Jsonb(provenance.made_with()), thread_id, scope.user, scope.notebook_id, scope.user))
 
 
 def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float) -> dict:
     """Stores the checked answer with everything that led to it."""
     ms = int((time.monotonic() - start) * 1000)
     state["checks"]["measured"] = measures.of_run(state, measures.plans(rid))
-    # The Langfuse trace of this run has the same id, without dashes.
-    _log.info("ask.finished", run_id=rid, trace_id=uuid.UUID(rid).hex, ms=ms, steps=len(steps), outcome="answered" if state["checks"]["answered"] else "declined")
     cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}
     sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
+    books = {d["id"]: d for d in db.rows("SELECT id, sha256, topics FROM documents WHERE id = ANY(%s)", (list({x["document_id"] for x in sources}),))}
+    state["checks"]["labels"] = measures.labels(state, [books[i]["topics"] for i in {x["document_id"] for x in sources if x["cited"]} & books.keys()], ms)
+    if (named := state.get("named")) and named.status == "known":
+        state["checks"] |= {"authors": named.people} if named.people else {"books": named.titles}
+    # The Langfuse trace of this run has the same id, without dashes.
+    _log.info("ask.finished", run_id=rid, trace_id=uuid.UUID(rid).hex, ms=ms, steps=len(steps), outcome="answered" if state["checks"]["answered"] else "declined")
+    # Kept beside the text: the file and a hash of the passage, which survive a new reading when the ids do not, and where each search had it.
+    kept = [x | {"file": books.get(x["document_id"], {}).get("sha256"), "hash": provenance.passage(e["text"]), "ranks": {k: e["why"][k] for k in ("keyword_rank", "meaning_rank") if k in (e.get("why") or {})}}
+            for x, e in zip(sources, state["evidence"])]
     db.rows("UPDATE agent_runs SET answer=%s, sources=%s, steps=%s, checks=%s, latency_ms=%s WHERE id=%s",
-            (state["answer"], Jsonb(sources), Jsonb(steps), Jsonb(state["checks"]), ms, rid))
+            (state["answer"], Jsonb(kept), Jsonb(steps), Jsonb(state["checks"]), ms, rid))
     for doc in {x["document_id"] for x in sources if x["cited"]}:
         db.rows("INSERT INTO events (user_id, document_id, kind, source) VALUES (%s,%s,'cited','answer')", (scope.user, doc))
     return {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"], "latency_ms": ms}

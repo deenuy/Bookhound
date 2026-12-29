@@ -90,7 +90,7 @@ def test_a_person_without_a_book_is_reported():
 
 
 @pytest.mark.parametrize("question", [
-    "What is a delta?", "What does Lantern recommend for updates?", "According to the book, what is a delta?", "According to Quiet Machines, what is a delta?",
+    "What is a delta?", "What does Lantern recommend for updates?", "According to the book, what is a delta?",
     "What does this chapter say about deltas?", "How did Orla Penhallow influence geography?", "Does Harbour say anything?", "According to Rivers Are All You Need, what is a delta?", "What does Ohm's law say?", "",
 ])
 def test_questions_that_name_nobody_as_a_source(question):
@@ -201,3 +201,51 @@ def test_a_second_try_looks_another_way(library):
 ])
 def test_what_counts_as_a_refusal(text, refuses):
     assert nodes._refuses(text) is refuses
+
+
+TITLES = Catalogue([{"id": 1, "title": "Rivers of Data: A Field Guide", "authors": ["Orla Penhallow", "Tam Quist"]}, {"id": 2, "title": "Rivers of Data MEAP V14", "authors": ["Orla Penhallow"]},
+                    {"id": 3, "title": "Rivers of Data MEAP V15", "authors": ["Orla Penhallow"]}, {"id": 4, "title": "The Paper Moon Gardener", "authors": ["B. Stone"]}, {"id": 5, "title": "Kubernetes", "authors": ["A. Sample"]},
+                    {"id": 6, "title": "Machine Learning", "authors": ["Rohan Velde"]}])
+
+
+@pytest.mark.parametrize("question, documents", [
+    ("According to Rivers of Data, how should I prune an apple tree?", [1, 2, 3]),  # all editions
+    ("According to Rivers of Data MEAP V15, what is a delta?", [3]),
+    ("What does Rivers of Data: A Field Guide say about deltas?", [1]),
+    ("Use only The Paper Moon Gardener to explain the formula.", [4]),
+    ("What is a delta in the book “Rivers of Data MEAP V14”?", [2]),
+    ("Who grows quinces, according to Rivers of Data MEAP V14?", [2]),
+])
+def test_a_book_that_is_named_as_the_source_limits_the_search(question, documents):
+    n = resolve(question, TITLES)
+    assert (n.status, n.people, n.documents) == ("known", [], documents) and n.whose.startswith("called “")
+
+
+@pytest.mark.parametrize("question", ["What is regularisation in Machine Learning?", "What does Kubernetes recommend for updates?", "How do rivers of data form?", "Explain machine learning with only simple words."])
+def test_a_title_that_is_also_a_subject_limits_nothing(question):
+    assert resolve(question, TITLES) is None
+
+
+def test_an_author_and_a_book_together_are_both_kept():
+    n = resolve("What does Orla Penhallow say in the book Rivers of Data MEAP V15?", TITLES)
+    assert (n.people, n.documents) == (["Orla Penhallow"], [3])
+
+
+def test_an_initial_is_a_name():
+    assert resolve("What does A. Sample say about pods?", TITLES).people == ["A. Sample"] and resolve("What does a sample say about pods?", TITLES) is None
+
+
+@pytest.mark.parametrize("question", ["Which titles are his?", "Who are her co-authors on that one?", "What else has she written?", "Show me their other books", "What is the author's advice?"])
+def test_his_and_hers_are_the_author_of_this_conversation_only(question):
+    assert resolve(question, BOOKS, ["What does Rohan Velde say about change?"]).people == ["Rohan Velde"]
+    assert resolve(question, BOOKS) is None
+    assert resolve(question, BOOKS, ["Show books by Rohat Velde", "What does Rohan Velde say about change?"]).people == ["Rohat Velde"]  # the newest choice
+
+
+@pytest.mark.parametrize("text, wrong", [
+    ("Penelope Quillfeather recommends pruning in winter [1].", True), ("Penelope Quillfeather does not recommend pruning [1].", True),
+    ("The passage does not attribute this method to Penelope Quillfeather [1].", False), ("No book by Penelope Quillfeather is in the passages [1].", False),
+])
+def test_saying_that_somebody_is_not_a_source_credits_nobody(text, wrong):
+    named = authors.Named("Penelope Quillfeather", "unknown", ["Penelope Quillfeather"])
+    assert bool(nodes._credited_wrongly({"text": text, "refs": [1]}, {"named": named, "evidence": [{"title": "Quiet Machines", "authors": ["Rohan Velde"], "text": "Prune in winter."}]})) is wrong

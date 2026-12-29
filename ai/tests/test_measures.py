@@ -1,12 +1,13 @@
 """The scores of an answer and the scorecard: what happened is measured, and what nobody measured stays empty."""
 import random
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from psycopg.types.json import Jsonb
 
-from bookhound import db, evals, measures
+from bookhound import db, evals, measures, provenance
 from bookhound.agent import ask, authors
 from bookhound.retrieval.search import Scope
 
@@ -81,7 +82,7 @@ def test_what_nobody_measured_is_empty_and_says_what_it_needs(library):
 def test_names_and_titles_from_the_catalogue_are_found(library):
     r = evals.lookups(50)
     assert r["config"]["names"] and r["config"]["titles"] and r["metrics"]["author search mrr@5"] == 1 and r["metrics"]["title in top 5"] == 1
-    # "Sample Author" and "A. Sample" hold a word that is no name in a question. Every other name is found.
+    # "Sample Author" holds a word that is no name in a question. Every other name is found.
     assert all(set(authors.words(f["typed"])) & authors.NOT_NAMES for f in r["failures"] if f["cause"] == "name")
     assert {g["name"]: g for g in measures.scorecard("score-nobody")["goals"]}["Author resolution accuracy"]["value"] == r["metrics"]["author resolved"]
 
@@ -119,3 +120,79 @@ def test_the_outcome_of_the_evaluators_is_the_readers_own(library, answers):
     o, intent = card["evaluators"], next(g for g in card["goals"] if g["name"] == "Intent accuracy")
     assert o["answers"] == 1 and o["evaluators"][0]["step_right"] == [1, 1] and o["evaluators"][1]["caught"] == [1, 1]  # Ben's answer is not counted for Ann
     assert (intent["value"], intent["n"]) == (0, 1)
+
+
+def labels(topics=(), ms=1000, **over):
+    return measures.labels(state(scope=Scope("me"), **over), [list(x) for x in topics], ms)
+
+
+def test_labels_say_only_what_code_can_tell():
+    refused, wrong = {"answered": False, "unsupported": []}, {"answered": True, "unsupported": [{"reason": "has no citation"}, {"reason": "the cited passage is not by X and does not name them"}]}
+    assert labels([["search", "ai"], ["search"], ["law"]])["topic"] == "search" and labels([["search"], ["law"]])["topic"] == "unclear" and labels()["topic"] == "unclear"
+    assert labels(checks=refused) | {"topic": ""} == {"topic": "", "intent": "library", "outcome": "refused", "failure": "none", "outlier": "none"}  # to refuse can be right
+    assert labels(checks=wrong)["failure"] == "wrong_author" and labels(checks={"answered": True, "complete": False})["failure"] == "not_finished" and labels()["failure"] == "unsupported"
+    assert labels(ms=measures.SLOW + 1)["outlier"] == "slow" and labels(rounds=3)["outlier"] == "all_rounds" and labels(gaps=["x"])["outcome"] == "partly"
+
+
+def test_an_answer_keeps_what_made_it_and_where_each_passage_came_from(library):
+    r = ask("Why does fusion use ranks?", Scope("made"))
+    row = db.one("SELECT made_with, sources, checks FROM agent_runs WHERE id=%s", (r["id"],))
+    m, s = row["made_with"], row["sources"][0]
+    assert f'version = "{m["app"]}"' in (Path(__file__).parents[1] / "pyproject.toml").read_text()  # of the code, not of what is installed
+    assert m["library"] == provenance.library() and set(m["prompts"]) == {"plan", "reflect", "write", "verify"} and m["search"]["rrf"] == 60 and m["chat"] == "offline"
+    assert s["file"] == db.one("SELECT sha256 FROM documents WHERE id=%s", (s["document_id"],))["sha256"] and len(s["hash"]) == 16 and s["ranks"]
+    assert row["checks"]["labels"] == r["checks"]["labels"] and "file" not in r["sources"][0]  # the reader's page does not need it
+    k = measures.kinds("made")
+    assert (k["answers"], k["labelled"], k["counts"]["outcome"]) == (1, 1, [("answered", 1)]) and measures.kinds("made-nobody")["labelled"] == 0
+
+
+def test_a_passage_keeps_its_hash_when_only_the_layout_changes():
+    assert provenance.passage("Fusion uses\nranks.") == provenance.passage("fusion  uses ranks") != provenance.passage("fusion uses scores")
+    assert provenance.questions([{"question": "a"}, {"question": "b"}]) == provenance.questions([{"question": "b"}, {"question": "a"}]) != provenance.questions([{"question": "a"}])
+
+
+def test_two_runs_are_compared_question_by_question_and_only_on_the_same_questions(library):
+    def run(set_, **passed):
+        evals._save("answers", {}, [], cases=[{"question": q, "passed": p} for q, p in passed.items()], set=set_, times=3)
+    db.rows("DELETE FROM eval_runs WHERE suite='answers'")
+    try:
+        run("one", a=[True, True, False], b=[False, False, False], c=[True, True, True])
+        assert evals.compare("answers") is None
+        run("two", a=[False] * 3)
+        assert evals.compare("answers") is None  # other questions
+        run("one", a=[True, False, False], b=[True, True, True], c=[True, False, True])  # c failed once, which is chance
+        c = evals.compare("answers")
+        assert (c["worse"], c["better"], c["passed"], c["verdict"], c["changed"], c["same_library"]) == (["a"], ["b"], [2, 2], "look", [], True)
+    finally:
+        db.rows("DELETE FROM eval_runs WHERE suite='answers'")
+
+
+def test_approved_questions_join_the_tests_by_number_and_held_out_ones_stay_closed(library, monkeypatch):
+    d = db.one("SELECT d.sha256, d.title FROM documents d JOIN collections k ON k.name=d.collection WHERE k.members='{}' AND k.ai_enabled AND d.stage='ready' ORDER BY d.id LIMIT 1")
+    closed = db.one("SELECT d.sha256 FROM documents d JOIN collections k ON k.name=d.collection WHERE k.members<>'{}' LIMIT 1")
+
+    def add(key, status="approved", pages=(), answerable="yes"):
+        return db.one("INSERT INTO examples (user_id, key, question, status, answerable, pages, reviewed_by) VALUES ('ex', %s, %s, %s, %s, %s, 'ex') RETURNING id, half", (key, f"SECRET {key}", status, answerable, Jsonb(list(pages))))
+    try:
+        page = [{"file": d["sha256"], "page": 999, "hash": None}]  # nobody can find it, so each of these fails
+        made = [add(f"q{i}", pages=page) for i in range(8)]
+        add("no", status="rejected", answerable=None), add("closed", pages=[{"file": closed["sha256"], "page": 1, "hash": None}])
+        found, left_out = evals.approved()
+        assert len(found) == 8 and left_out == 1 and {m["half"] for m in made} == {"tune", "held_out"} and found[0]["right"] == [[d["title"], 999]]
+        monkeypatch.setattr(evals, "_items", lambda name: [])
+        for run in (evals.retrieval(), evals.answers()):
+            row = db.one("SELECT config, failures, cases FROM eval_runs ORDER BY id DESC LIMIT 1")
+            tune = {f"Test question {m['id']}" for m in made if m["half"] == "tune"}
+            assert {f["question"] for f in row["failures"]} == tune and len(row["cases"]) == 8 and row["config"]["left_out"] == 1 and "SECRET" not in str(row)
+        assert run["metrics"]["held out questions passed"] == 0 and sum(run["metrics"]["failure causes"].values()) == 8  # counted, and not listed
+    finally:
+        db.rows("DELETE FROM examples WHERE user_id='ex'")
+        db.rows("DELETE FROM eval_runs WHERE suite IN ('answers', 'retrieval')")
+
+
+def test_the_scorecard_page_gets_everything_it_shows(library):
+    from fastapi.testclient import TestClient
+
+    from bookhound.server import app
+    r = TestClient(app).get("/quality/scorecard", headers={"x-user": "nobody"})
+    assert r.status_code == 200 and r.json()["compared"] == [] and r.json()["kinds"]["labelled"] == 0 and r.json()["goals"]

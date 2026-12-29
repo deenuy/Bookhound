@@ -46,7 +46,7 @@ def author(s: State) -> State:
         _step("author", "Asking which author is meant", choices=n.choices)
         return {"named": n, "answer": text, "evidence": [], "revisions": 0, "checked": time.monotonic(),
                 "checks": {"answered": False, "asked_back": True, "claims": 0, "unsupported": []}}
-    books = f"{len(n.documents)} {'book' if len(n.documents) == 1 else 'books'} by {' and '.join(n.people)}"
+    books = f"{len(n.documents)} {'book' if len(n.documents) == 1 else 'books'} {n.whose}"
     _step("author", f"I found no book by “{n.asked}”, so I search the whole library" if n.status == "unknown" else f"{n.why} Searching the {books}".strip())
     return {"named": n, "question": n.question}
 
@@ -89,7 +89,7 @@ def plan(s: State) -> State:
             d = db.one("SELECT title FROM documents WHERE id=%s", (s["scope"].document_id,))
             context += f"\nThe reader has document {s['scope'].document_id} open ({d['title']}) at page {s.get('page') or 1}. Search only that document."
         if n:
-            context += f"\nThe books by {' and '.join(n.people)} are chosen already, and every search looks only there. Search for the topic, without the name."
+            context += f"\nThe books {n.whose} are chosen already, and every search looks only there. Search for the topic, without the name."
         try:
             p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST), f"{context}\n\nQuestion: {q}")
         except Exception as e:  # a failed plan degrades to plain search
@@ -178,7 +178,7 @@ def _refusal(s: State) -> str:
     if n and n.status == "unknown":
         return f"{NOT_FOUND} I found no book by “{n.asked}”. " + (f"{read} by other people, and none of them covers it." if e else "The search found no passage in other books either.")
     if n:
-        return " ".join(filter(None, [NOT_FOUND, n.why, f"{read} by {' and '.join(n.people)}, and none of them covers it." if e else f"The search found no passage in the books by {' and '.join(n.people)}."]))
+        return " ".join(filter(None, [NOT_FOUND, n.why, f"{read} {n.whose}, and none of them covers it." if e else f"The search found no passage in the books {n.whose}."]))
     return f"{NOT_FOUND} " + (f"{read}, and none of them covers it." if e else "The search found no passage on it.")
 
 
@@ -193,6 +193,8 @@ def _about_the_author(n: authors.Named | None) -> str:
         return ""
     if n.status == "unknown":
         return f"\n\nNo book by {n.asked} is in the library. Answer from the passages, and do not say that {n.asked} said it."
+    if n.titles:
+        return f"\n\nThe passages are from the book {n.whose}, which the question asks for."
     return f"\n\nThe passages are from books by {' and '.join(n.people)}. When a book has several authors, write what the book says, and not what one of them says."
 
 
@@ -287,10 +289,15 @@ def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> boo
     return all(i in verdicts for i, _ in claims)
 
 
+# "The passages do not mention X" credits nobody. "X does not recommend it" does, so a bare "not" is no denial.
+DENIES = re.compile(r"\b(?:no|none of the) (?:\w+ )?(?:books?|passages?|sources?|texts?|excerpts?)\b|\b(?:passages?|sources?|library|texts?|excerpts?)\b[^.]{0,40}\b(?:do|does|did|is|are)(?: not|n['’]t)\b"
+                    r"|\bnot (?:attributed?|credit(?:ed)?|mention(?:ed)?|named?|found)\b", re.I)
+
+
 def _credited_wrongly(c: dict, s: State) -> str:
     """A name in a statement has to come from the cited books: as an author, or in the passage itself. The question is no proof of it."""
     n = s.get("named")
-    if not n:
+    if not n or DENIES.search(c["text"]):
         return ""
     said, cited = f" {' '.join(authors.words(c['text']))} ", [s["evidence"][r - 1] for r in c["refs"]]
     for person in n.people:

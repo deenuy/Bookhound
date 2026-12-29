@@ -228,7 +228,8 @@ test("A reader reviews their own answers, and only those", async () => {
 });
 
 test("What the evaluators said is shown after the person has decided, and says why the answer was picked", async () => {
-  const [plain, picked] = [randomUUID(), randomUUID()];
+  // Outside the random share, which would be a reason by itself.
+  const [plain, picked] = (await q(`SELECT x FROM (SELECT gen_random_uuid() AS x FROM generate_series(1, 200)) y WHERE NOT in_random_share(x) LIMIT 2`)).map((r: any) => r.x);
   for (const id of [plain, picked]) await q(`INSERT INTO agent_runs (id, user_id, question, answer) VALUES ($1, $2, 'Why?', 'Because.')`, [id, ann]);
   await q(`INSERT INTO evaluations (run_id, evaluator, version, status, verdicts, chosen, why) VALUES ($1, 'code', '1', 'done', '{"cited":"pass"}', 'disagreement', ''), ($1, 'judge', '1', 'done', '{"acceptable":"fail"}', NULL, 'OPINION')`, [picked]);
   const before = (await call(direct, ann, "/reviews")).data;
