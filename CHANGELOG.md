@@ -4,6 +4,33 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.6.0 - 2026-12-29
+
+Questions about an author find the right author, and every answer can be measured, from the plan to the last sentence.
+
+### New Features
+
+- Added a search for the author before a question is answered. A name with a slip in it is still found, and Bookhound asks which person you mean when several fit, so words are not credited to the wrong one.
+- Added answers to the parts of a question that the library can answer, with a note on what is missing, instead of declining the whole question.
+- Added a Scorecard to the Quality page: a target and the present value for understanding, search, answers and speed, with the number of cases behind each. What nobody has measured says so.
+- Added two AI evaluators that read finished answers while the computer is free, so no answer gets slower. One looks for the first step that went wrong, the other judges the result with a different model. They are off until you choose a model for the judge in the settings.
+- Added the way of an answer to the picture on the Ingestion page, with a table of what each step makes sure of and how it is measured.
+- Added a test that types the names and titles of your own library, some with a slip, and shows whether they are found. It needs no preparation.
+
+### UX Improvements
+
+- Improved Review answers: it shows first the answers that most need a person, says why, and shows what the evaluators thought once you have decided.
+- Improved the list of missed test questions with the place where the right page was found, so a page that came late is told apart from one that never came.
+
+### Bug Fixes
+
+- Fixed thumbs and reviews that never reached their trace when Langfuse was away. They now wait and are sent later.
+
+### Known limitations
+
+- How well the evaluators agree with a person is not known yet. In a first trial they often disagreed with each other, so read their verdicts as hints until you have reviewed some answers.
+- An author who is written with the initial A is not always recognised.
+
 ## What's New in Bookhound 0.5.6 - 2026-12-28
 
 Bookhound can live in your Documents folder on a Mac.
