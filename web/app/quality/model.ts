@@ -285,5 +285,6 @@ export const backed = (x: { claims: number | null; supported: number | null }) =
 const RESULTS: Record<string, { words: string; tone: "ok" | "warn" | "problem" | "none" }> = {
   none: { words: "No fault found", tone: "ok" }, unsupported: { words: "Unsupported statement", tone: "warn" }, wrong_author: { words: "Wrong credit", tone: "problem" },
   not_finished: { words: "Check did not finish", tone: "warn" }, stopped: { words: "No answer", tone: "problem" }, running: { words: "Being answered", tone: "none" },
+  outside: { words: "Turned away", tone: "none" }, asked_back: { words: "Asked back", tone: "none" },
 };
 export const result = (code: string) => RESULTS[code] ?? { words: code.replaceAll("_", " "), tone: "none" as const };

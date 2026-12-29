@@ -135,3 +135,18 @@ test("a conversation is one row with its own answers, and nobody else sees it", 
     await q("DELETE FROM agent_runs WHERE id = ANY($1::uuid[])", [[second, first, other]]);
   }
 });
+
+test("a question turned away is named as such and is not in Needs a look, and a page past the end still counts", async () => {
+  const turned = randomUUID();
+  try {
+    await q(`INSERT INTO agent_runs (id, user_id, question, answer, checks, latency_ms) VALUES ($1, $2, $3, $4, $5, 1000)`, [turned, ann, `Price ${tag}`, secretAnswer,
+      JSON.stringify({ answered: false, outside: "live", claims: 0, unsupported: [], labels: { outcome: "outside", failure: "none" } })]);
+    assert.ok(!(await call(ann, "/quality/conversations?show=look")).data.conversations.some((c: any) => c.id === turned));
+    assert.deepEqual((await call(ann, `/quality/conversations?run=${turned}`)).data.conversations[0].failures, ["outside"]);
+    const past = await call(ann, "/quality/conversations?offset=100000");
+    assert.equal(past.data.conversations.length, 0);
+    assert.ok(past.data.total >= 1, "a page past the end still says how many conversations there are");
+  } finally {
+    await q("DELETE FROM agent_runs WHERE id = $1", [turned]);
+  }
+});
