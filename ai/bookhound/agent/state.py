@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from ..retrieval.search import Scope
 from ..tools import ToolCall
 from .authors import Named
+from .personal import Notes
 
 
 class Plan(BaseModel):
@@ -67,3 +68,4 @@ class State(TypedDict, total=False):
     gaps: list[str]  # parts that were asked by themselves and are not covered
     checks: dict
     follow_ups: bool
+    personal: Notes  # how this reader likes to be answered

@@ -1,0 +1,3 @@
+.check p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; margin: 12px 0 0; font-size: 15px; color: var(--bh-ink-secondary); }
+.check b { font-weight: 550; color: var(--bh-ink-primary); }
+.check button { padding: 5px 14px; border-radius: 999px; font-size: 14px; }

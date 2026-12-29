@@ -28,7 +28,7 @@ from .. import db, log, measures, provenance, tracing
 from ..config import settings
 from ..llm import models
 from ..retrieval.search import Scope
-from . import blocks, nodes
+from . import blocks, nodes, personal
 from .nodes import sources_of
 from .state import State
 
@@ -83,37 +83,39 @@ GRAPH = build()
 
 
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
-        thread_id: uuid.UUID | None = None, follow_ups: bool = False) -> dict:
-    """Runs the graph, streams progress through `emit`, stores the run and returns it."""
+        thread_id: uuid.UUID | None = None, follow_ups: bool = False, notes: personal.Notes = personal.Notes(), keep: bool = True) -> dict:
+    """Runs the graph, streams progress through `emit`, stores the run and returns it. Without `keep` it is a trial: only its cost is counted."""
     rid = str(uuid.uuid4())
     tracing.run_id.set(rid)
     scope.for_ai = True  # the agent never sees a collection that opted out
     start, steps, state, result = time.monotonic(), [], {}, None
-    _begin(rid, question, scope, thread_id)
+    if keep:
+        _begin(rid, question, scope, thread_id, notes.mark)
     emit({"type": "started", "id": rid})
-    with tracing.trace("ask_bookhound", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
-        for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "earlier": _earlier(rid, scope, thread_id)},
+    with tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
+        for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id)},
                                        stream_mode=["custom", "values"], config={"recursion_limit": 20}):
             if kind == "values":
                 state = data
                 if result is None and state.get("checks") and after_verify(state) != "write":
-                    result = _save(rid, question, scope, state, steps, start)
-                    root.update(output=state["answer"], metadata={"checks": state["checks"]})
+                    result = _save(rid, question, scope, state, steps, start, keep)
+                    root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}))  # to compare answers by it
                     emit({"type": "done", **result})
                 continue
             if data["type"] == "step":
                 data["ms"] = int((time.monotonic() - start) * 1000)
-                if result:  # the run is stored already, so what comes later is added to it
+                if result and keep:  # the run is stored already, so what comes later is added to it
                     db.rows("UPDATE agent_runs SET steps = steps || %s WHERE id = %s", (Jsonb([data]), rid))
-                else:
+                elif not result:
                     steps.append(data)
             emit(data)
-        if not state["checks"].get("asked_back"):  # a question to the reader is neither an answer nor a refusal
-            tracing.score("answered", bool(state["checks"]["answered"]))
-        if state["checks"].get("claims"):
-            tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
-        for name, value in (state["checks"]["measured"] | state["checks"]["labels"]).items():
-            tracing.score(name, value)
+        if keep:
+            if not state["checks"].get("asked_back"):  # a question to the reader is neither an answer nor a refusal
+                tracing.score("answered", bool(state["checks"]["answered"]))
+            if state["checks"].get("claims"):
+                tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
+            for name, value in (state["checks"]["measured"] | state["checks"]["labels"]).items():
+                tracing.score(name, value)
     return result
 
 
@@ -123,14 +125,14 @@ def _earlier(rid: str, scope: Scope, thread_id: uuid.UUID | None) -> list[str]:
                                            (scope.user, thread_id, thread_id, rid))] if thread_id else []
 
 
-def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None):
+def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None, reader: str = ""):
     """The question is kept from the start, without an answer, so that leaving the page or a restart never loses it."""
     db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,made_with,thread_id,notebook_id)
                VALUES (%s,%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
-            (rid, scope.user, question, scope.document_id, Jsonb(provenance.made_with()), thread_id, scope.user, scope.notebook_id, scope.user))
+            (rid, scope.user, question, scope.document_id, Jsonb(provenance.made_with() | ({"reader": reader} if reader else {})), thread_id, scope.user, scope.notebook_id, scope.user))
 
 
-def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float) -> dict:
+def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float, keep: bool = True) -> dict:
     """Stores the checked answer with everything that led to it."""
     ms = int((time.monotonic() - start) * 1000)
     made = state.get("answer_blocks") if settings().answer_mode == "blocks" else None
@@ -148,8 +150,11 @@ def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict]
     # Kept beside the text: the file and a hash of the passage, which survive a new reading when the ids do not, and where each search had it.
     kept = [x | {"file": books.get(x["document_id"], {}).get("sha256"), "hash": provenance.passage(e["text"]), "ranks": {k: e["why"][k] for k in ("keyword_rank", "meaning_rank") if k in (e.get("why") or {})}}
             for x, e in zip(sources, state["evidence"])]
+    done = {"id": rid, "question": question, "answer": state["answer"], "answer_blocks": made, "sources": sources, "steps": steps, "checks": state["checks"], "latency_ms": ms}
+    if not keep:
+        return done
     db.rows("UPDATE agent_runs SET answer=%s, answer_blocks=%s, sources=%s, steps=%s, checks=%s, latency_ms=%s WHERE id=%s",
             (state["answer"], made and Jsonb(made), Jsonb(kept), Jsonb(steps), Jsonb(state["checks"]), ms, rid))
     for doc in {x["document_id"] for x in sources if x["cited"]}:
         db.rows("INSERT INTO events (user_id, document_id, kind, source) VALUES (%s,%s,'cited','answer')", (scope.user, doc))
-    return {"id": rid, "question": question, "answer": state["answer"], "answer_blocks": made, "sources": sources, "steps": steps, "checks": state["checks"], "latency_ms": ms}
+    return done

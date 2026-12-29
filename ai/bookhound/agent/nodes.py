@@ -12,7 +12,7 @@ from ..config import settings
 from ..llm import decide, models, offline
 from ..retrieval import search
 from ..tools import ToolCall
-from . import authors, blocks, kinds
+from . import authors, blocks, kinds, personal
 from .state import FollowUps, Plan, Reflection, State, Verdicts
 
 _log = log.get()
@@ -57,6 +57,11 @@ def author(s: State) -> State:
     return {"named": n, "question": n.question, "asked": s["question"]}
 
 
+def _reader(s: State) -> personal.Notes:
+    """For the planner and the writer only. `verify` judges without knowing who asks."""
+    return s.get("personal") or personal.Notes()
+
+
 def _known(s: State) -> authors.Named | None:
     n = s.get("named")
     return n if n and n.status == "known" else None
@@ -97,7 +102,7 @@ def plan(s: State) -> State:
         if n:
             context += f"\nThe books {n.whose} are chosen already, and every search looks only there. Search for the topic, without the name."
         try:
-            p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST), f"{context}\n\nQuestion: {q}")
+            p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST) + _reader(s).plan, f"{context}\n\nQuestion: {q}")
         except Exception as e:  # a failed plan degrades to plain search
             _log.warning("plan.failed", exc=e, component="agent", code=errors.classify(e).code)
             _step("plan", f"Planner failed, searching directly ({type(e).__name__})")
@@ -272,7 +277,7 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
     """(blocks, parts not covered, citations dropped), REFUSED when the passages hold no answer, or None when two tries gave no usable form."""
     from .graph import MAX_SECONDS
     form, maker, emit, wrong = blocks.form(kind, things), blocks.Maker(s["evidence"]), get_stream_writer(), ""
-    system = prompts.get("write_blocks", fields=blocks.told(kind, things))
+    system = prompts.get("write_blocks", fields=blocks.told(kind, things)) + _reader(s).write
     for attempt in (1, 2):
         if attempt == 2 and time.monotonic() - s["started"] > MAX_SECONDS:
             return None
@@ -362,7 +367,7 @@ def _in_text(s: State, kind: str, critique: list[dict]) -> State:
     emit = get_stream_writer()
     emit({"type": "reset"})
     text = ""
-    for t in models.stream_text("write", prompts.get("write"), _prompt(s, s["question"]) + _repairs(s, critique)):
+    for t in models.stream_text("write", prompts.get("write") + _reader(s).write, _prompt(s, s["question"]) + _repairs(s, critique)):
         text += t
         emit({"type": "token", "text": t})
     if critique and not (text := _without_echo(text)):
@@ -372,7 +377,7 @@ def _in_text(s: State, kind: str, critique: list[dict]) -> State:
     gaps = s.get("gaps", [])
     if not critique and _refuses(text) and len(s["parts"]) > 1:
         _step("write", "Answering each part by itself")
-        alone = [(p, "".join(models.stream_text("write", prompts.get("write"), _prompt(s, f"{p} (one part of: {s['question']})"))).strip()) for p in s["parts"][:4]]
+        alone = [(p, "".join(models.stream_text("write", prompts.get("write") + _reader(s).write, _prompt(s, f"{p} (one part of: {s['question']})"))).strip()) for p in s["parts"][:4]]
         good, bad = [a for _, a in alone if not _refuses(a)], [p.rstrip(" .?") for p, a in alone if _refuses(a)]
         if good:
             text, gaps = "\n\n".join(good), bad

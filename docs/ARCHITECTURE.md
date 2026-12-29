@@ -87,6 +87,8 @@ The path is fixed and the model fills in the content. Limits are two extra resea
 
 A list of books is made in `write` from the catalogue and from the books that the search found. The model only chooses among them. `ANSWER_MODE=prose` gives running text, which is also used when a form can not be filled in twice.
 
+**While a question is written** (`agent/spelling.py`), a name or a title that looks like one in the library, but has a slip, is offered in the right spelling under the box. Code compares it with the catalogue, no model is asked, nothing is stored, and the text changes only when the reader says so.
+
 **When a question names an author** (`agent/authors.py`), such as "According to ..." or "What does ... say":
 
 | The name | What happens |
@@ -191,6 +193,8 @@ Identity comes from Tailscale or the desktop app. An account adds a name, a pict
 A notebook is a reader's own list of documents. It is one more clause in `Scope.where()`, so search, the agent and its tools all stay inside it, and it can only narrow what the reader may see, never widen it.
 
 A follow-up question stores the id of the first one, so a conversation can be opened again. If an answer quotes a document that the reader can no longer open, that answer is left out.
+
+With `PERSONALISE_ASK` on, `agent/personal.py` turns a reader's wishes into a few sentences that follow the rules in the prompts of the planner and the writer. The check never gets them. Decision 57 has the order in which wishes win.
 
 ## Interface
 

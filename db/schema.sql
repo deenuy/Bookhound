@@ -666,3 +666,11 @@ CREATE TABLE IF NOT EXISTS online_books (
   UNIQUE (user_id, key),
   CHECK (opened_at IS NOT NULL OR saved_at IS NOT NULL)
 );
+
+-- How a reader likes to be answered, typed by that reader. It is kept until the reader clears it, and nobody else sees it.
+-- The code is ai/bookhound/agent/personal.py. An answer keeps only a fingerprint of it, in agent_runs.made_with.
+CREATE TABLE IF NOT EXISTS reader_profiles (
+  user_id    text PRIMARY KEY,
+  profile    jsonb NOT NULL CHECK (jsonb_typeof(profile) = 'object' AND octet_length(profile::text) <= 8000),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

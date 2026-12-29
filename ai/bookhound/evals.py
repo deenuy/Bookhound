@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from . import db, prompts, provenance, tracing
 from .agent import ask, authors, nodes
+from .agent.personal import Notes
 from .config import settings
 from .ingestion.check import check
 from .ingestion.identify import BOILERPLATE, COVER, PEOPLE, from_name
@@ -88,7 +89,8 @@ def _right(g: dict) -> list:
 def _save(suite: str, metrics: dict, failures: list, scores: dict | None = None, cases: list[dict] = (), **config) -> dict:
     """`scores` are the figures that also have a name in measures.SCORES. `cases` is the result of each question, so that two runs can be lined up."""
     s = settings()
-    config |= {"made_with": provenance.made_with()}
+    reader = config.pop("reader", "")
+    config |= {"made_with": provenance.made_with() | ({"reader": reader} if reader else {})}
     config |= {"embed": s.embed_name, "chat": "offline" if models.is_offline() else s.chat_model, "rerank": s.rerank_model}
     db.rows("INSERT INTO eval_runs (suite, config, metrics, failures, cases) VALUES (%s,%s,%s,%s,%s)", (suite, Jsonb(config), Jsonb(metrics), Jsonb(failures), Jsonb(list(cases))))
     with tracing.trace(f"eval: {suite}", "evaluator", input=config, output=metrics):
@@ -141,19 +143,19 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
                  set=provenance.questions(golden), questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))}, left_out=approved()[1], unreviewed=include_unreviewed)
 
 
-def answers(include_unreviewed: bool = False, times: int = 1) -> dict:
+def answers(include_unreviewed: bool = False, times: int = 1, notes: Notes = Notes()) -> dict:
     """Runs the agent and blames each failure on the first component that broke. That column decides what to fix next.
     The same question can go right once and wrong the next time, so a comparison of two versions needs `times` of 3 or more."""
     failures, rows, golden, passed, causes = [], [], load_golden(include_unreviewed), {}, Counter()
     for g in golden * times:
-        r = ask(g["question"], Scope(USER, document_id=g.get("book")))
+        r = ask(g["question"], Scope(USER, document_id=g.get("book")), notes=notes)
         answered, c = r["checks"]["answered"], r["checks"]
         row = {"answerable": g["answerable"], "answered": answered, "latency": r["latency_ms"], "claims": c["claims"], "supported": c.get("supported", 0), "form": c.get("measured", {}).get("format_compliance")}
         cause = None
         if not g["answerable"]:
             cause = "should have declined" if answered else None
         else:
-            in_evidence = any([s["title"], s["page"]] in _right(g) for s in r["sources"])
+            row["found_right_page"] = in_evidence = any([s["title"], s["page"]] in _right(g) for s in r["sources"])
             row["cited_right_page"] = any(s["cited"] and [s["title"], s["page"]] in _right(g) for s in r["sources"])
             if not row["cited_right_page"]:
                 exists = db.one("SELECT 1 AS x FROM chunks c JOIN documents d ON d.id=c.document_id WHERE d.title=%s AND c.page_no=%s LIMIT 1", (g["document"], g["page"]))
@@ -171,7 +173,7 @@ def answers(include_unreviewed: bool = False, times: int = 1) -> dict:
         rows.append(row)
     yes, no = [r for r in rows if r["answerable"]], [r for r in rows if not r["answerable"]]
     claims = sum(r["claims"] for r in rows)
-    metrics = {"cites the right page": _rate(yes, "cited_right_page"), "statements supported": round(sum(r["supported"] for r in rows) / claims, 3) if claims else None,
+    metrics = {"finds the right page": _rate(yes, "found_right_page"), "cites the right page": _rate(yes, "cited_right_page"), "statements supported": round(sum(r["supported"] for r in rows) / claims, 3) if claims else None,
                "format compliance": _rate([r for r in rows if r["form"] is not None], "form"),
                "declines when it should": round(sum(not r["answered"] for r in no) / len(no), 3) if no else None,
                "refuses when it should not": round(sum(not r["answered"] for r in yes) / len(yes), 3) if yes else None,
@@ -179,7 +181,7 @@ def answers(include_unreviewed: bool = False, times: int = 1) -> dict:
     if held := [p for q, p in passed.items() if q.startswith("Held out question ")]:
         metrics["held out questions passed"] = round(sum(map(sum, held)) / sum(map(len, held)), 3)
     ranges = {"cites the right page": interval(sum(bool(r["cited_right_page"]) for r in yes), len(yes)), "declines when it should": interval(sum(not r["answered"] for r in no), len(no))}
-    return _save("answers", metrics, failures, cases=[{"question": q, "passed": p} for q, p in passed.items()], set=provenance.questions(golden), times=times, left_out=approved()[1], questions=len(golden), answers=len(rows), answerable=len(yes), range=ranges, unreviewed=include_unreviewed, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+    return _save("answers", metrics, failures, cases=[{"question": q, "passed": p} for q, p in passed.items()], set=provenance.questions(golden), times=times, left_out=approved()[1], questions=len(golden), answers=len(rows), answerable=len(yes), range=ranges, unreviewed=include_unreviewed, reader=notes.mark, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
 
 
 def compare(suite: str) -> dict | None:
@@ -198,7 +200,7 @@ def compare(suite: str) -> dict | None:
     worse, better = [q for q in now if was[q] and not now[q]], [q for q in now if now[q] and not was[q]]
     a, b = old["config"]["made_with"], new["config"]["made_with"]
     return {"suite": suite, "questions": len(now), "times": min(r["config"].get("times", 1) for r in (old, new)), "before": old["created_at"], "now": new["created_at"], "worse": worse, "better": better,
-            "passed": [sum(was.values()), sum(now.values())], "changed": sorted(k for k in b if a.get(k) != b[k]), "same_library": a["library"] == b["library"], "verdict": "look" if worse else "ok"}
+            "passed": [sum(was.values()), sum(now.values())], "changed": sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k)), "same_library": a["library"] == b["library"], "verdict": "look" if worse else "ok"}
 
 
 def _slip(word: str, rng: random.Random) -> str:

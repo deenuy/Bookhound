@@ -4,6 +4,18 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.9.0 - 2026-12-29
+
+### New Features
+
+- **Added a page to personalise Ask Bookhound.** Say who you are and how you like to be answered, and choose a length and a depth. Try it on a question before you save. Neither that question nor its answer is kept. It is off until the owner sets `PERSONALISE_ASK=on`. This release adds one table.
+- **Added a spelling check for authors and titles.** While you write a question, Ask offers the right spelling of a name that is in your library. Nothing is changed until you accept it.
+- **Added a test of answers for one kind of reader.** `bookhound eval answers --profile` shows whether wishes make answers less accurate, or the right pages harder to find.
+
+### Changed
+
+- Your wishes change how an answer is written, and never what counts as true. The check of each statement does not see them, and what you ask for in a question always wins.
+
 ## What's New in Bookhound 0.8.0 - 2026-12-29
 
 ### New Features

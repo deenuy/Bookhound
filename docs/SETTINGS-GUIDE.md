@@ -109,6 +109,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `JUDGE_MODEL` | empty | Reads finished answers when the computer is free, and says whether they are right. Best from another family than `CHAT_MODEL`, such as `gemma4:12b`. Results are on **Quality**, **Scorecard**. See [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md) |
 | `ANSWER_MODE` | `blocks` | `blocks` gives each question the form that fits it, such as a table for a comparison or a list of books. `prose` writes running text only |
 | `FOLLOW_UPS` | `on` | After an answer, suggests up to three questions to ask next. It is one more call to `CHAT_MODEL`, made after the answer is saved and shown |
+| `PERSONALISE_ASK` | `off` | Lets each reader say how they like to be answered: about them, length, depth and their own wishes. It adds a page to the account menu. The check of an answer never sees it. Compare `bookhound eval answers` with and without `--profile` before you turn it on |
 | `DECISION_MODEL`, `DECISION_BASE_URL`, `DECIDE_YES_AT`, `DECIDE_NO_AT` | off | A small model for yes or no steps. Measure it first with `bookhound eval decisions` |
 
 ### Who may use it
