@@ -24,7 +24,7 @@ If one link is missing, repair that link first. A judgement on steps that were n
 
 | Question | Look at |
 |---|---|
-| What did this answer or this book go through? | Langfuse: name `ask`, or session `document` and its number |
+| What did this answer or this book go through? | Langfuse: name `ask_bookhound`, or session `document` and its number |
 | Which step was slow? | The same trace, as a timeline. Then compare with ten others before you blame it |
 | How much work do the models do? | `model_calls` in Postgres, shown on **Quality**: purpose, model, tokens, time, failures |
 | What did a request or service do, and why did it fail? | `uv run bookhound logs --request`, `--document` or `--run` |

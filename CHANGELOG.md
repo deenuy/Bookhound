@@ -4,6 +4,18 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.5.5 - 2026-12-28
+
+Traces that belong to the question, the reader and the conversation again.
+
+### UX Improvements
+
+- Improved the name of a question's trace in Langfuse, from "ask" to "ask_bookhound", so it is easy to pick out in a list. Older traces keep their old name.
+
+### Bug Fixes
+
+- Fixed thumbs, reviews, the reader and the conversation missing from the traces of questions asked in the app, so a trace shows what a person thought of the answer.
+
 ## What's New in Bookhound 0.5.4 - 2026-12-28
 
 A tidier sidebar.

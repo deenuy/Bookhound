@@ -6,7 +6,7 @@ What to do, in which order, with every command. For the reasons, read [EVALS-GUI
 
 | I want to | Do this |
 |---|---|
-| See what the AI did for one question | Ask it, then open **Tracing** in Langfuse and choose the newest `ask` |
+| See what the AI did for one question | Ask it, then open **Tracing** in Langfuse and choose the newest `ask_bookhound` |
 | Say whether an answer was good | Bookhound, **Quality**, **Review answers** |
 | Label a trace in Langfuse | Open the trace, **Annotate** |
 | Label many in a row | Langfuse, **Human Annotation**, open a queue |
@@ -53,7 +53,7 @@ Do this until about twenty mistakes are named. Then you know what is worth measu
 
 ### Make one
 
-Any use makes one: a question makes `ask`, a search `search page`, the home page `recommend`, a book `ingest: identify` and later stages, a test `eval: ...`. It appears within about a minute.
+Any use makes one: a question makes `ask_bookhound`, a search `search page`, the home page `recommend`, a book `ingest: identify` and later stages, a test `eval: ...`. It appears within about a minute.
 
 ### Find the right ones
 
@@ -64,7 +64,7 @@ Any use makes one: a question makes `ask`, a search `search page`, the home page
 | Model answers that could not be used | Remove the filter **Is Root Observation**, then level `WARNING`. The message names the field that was wrong |
 | Answers you marked as bad | Score `reader: good`, value 0 |
 | One book from file to index | Session `document` and its number |
-| One conversation | Session of its first `ask` |
+| One conversation | Session of its first `ask_bookhound` |
 
 ### Read one
 
@@ -127,7 +127,7 @@ Use exactly these names. Labels from Bookhound and from Langfuse then stand side
 ### Label many: a queue
 
 1. Open **Human Annotation** and press **New queue**. Name it after its purpose, such as `Answers, January`, and choose the two score configs.
-2. In the list of traces, filter by name `ask` and environment `default`. Tick the traces, open **Actions** and choose **Add to queue**.
+2. In the list of traces, filter by name `ask_bookhound` and environment `default`. Tick the traces, open **Actions** and choose **Add to queue**.
 3. Take a random mix. If you pick only the ones that look bad, you learn nothing about how often it goes wrong.
 4. Open the queue and label. **Complete + next** moves on. The keys `1` to `9` choose a value, and `Cmd` with `Enter` completes.
 

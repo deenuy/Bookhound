@@ -20,7 +20,7 @@ run_id: ContextVar[str | None] = ContextVar("run_id", default=None)
 _log = log.get()
 
 # What a run of a graph is for, in the words of the AI usage page. The outermost run decides, so a search inside a question counts as asking.
-FEATURES = {"ask": "ask", "search": "search", "search page": "search", "diagnose": "search", "similar": "recommend", "recommend": "recommend",
+FEATURES = {"ask_bookhound": "ask", "search": "search", "search page": "search", "diagnose": "search", "similar": "recommend", "recommend": "recommend",
             "online search": "online", "draft a golden question": "eval"}
 _use: ContextVar[tuple[str, str | None] | None] = ContextVar("use", default=None)  # the feature, and the reader who asked
 BY_PURPOSE = {"embed": "reading", "ocr": "reading", "identify": "reading", "embed_query": "search"}  # for a call outside any run
@@ -97,21 +97,22 @@ def _current() -> str | None:
 @contextmanager
 def trace(name: str, as_type: str = "chain", id: str | None = None, user: str | None = None, session: str | None = None, **kw):
     """One run of one feature. Inside another run it is a step of that run. A given id links the trace to its row in Postgres."""
-    if (before := _use.get()) is None:
+    first = (before := _use.get()) is None  # not asked of OpenTelemetry: the web framework opens a span of its own for each request
+    if first:
         test = user == "eval" or name.startswith("eval")
         feature = "eval" if test else "reading" if name.startswith("ingest") else FEATURES.get(name, "other")
         _use.set((feature, None if test else user))
     try:
-        with _trace(name, as_type, id, user, session, **kw) as s:
+        with _trace(name, as_type, id, user, session, first, **kw) as s:
             yield s
     finally:
         _use.set(before)  # set, not reset: a stream can end in another context than it began in
 
 
 @contextmanager
-def _trace(name: str, as_type: str, id: str | None, user: str | None, session: str | None, **kw):
+def _trace(name: str, as_type: str, id: str | None, user: str | None, session: str | None, first: bool, **kw):
     lf = _langfuse()
-    if lf is None or _current():
+    if lf is None or not first:
         with span(name, as_type, **kw) as s:
             yield s
         return
@@ -119,7 +120,7 @@ def _trace(name: str, as_type: str, id: str | None, user: str | None, session: s
     who = hashlib.sha256(user.encode()).hexdigest()[:12] if user else None  # a reader is an email address, which stays here
     where = "eval" if user == "eval" or name.startswith("eval") else None  # so test questions never count as use
     with propagate_attributes(user_id=who, session_id=session, trace_name=name, environment=where), \
-            span(name, as_type, **({"trace_context": {"trace_id": uuid.UUID(id).hex}} if id else {}), **kw) as s:
+            span(name, as_type, trace_context={"trace_id": (uuid.UUID(id) if id else uuid.uuid4()).hex}, **kw) as s:
         yield s
 
 

@@ -51,11 +51,24 @@ def traces(library, monkeypatch, request):
 
 def test_an_answer_is_one_trace_with_every_step(traces):
     r = ask("Why does reciprocal rank fusion use ranks instead of scores?", Scope("reader@example.org"))
-    assert {"ask", "plan", "act", "write", "verify", "search", "by_words", "by_meaning", "combine", "explain", "embed_query"} <= set(traces.names())
+    assert {"ask_bookhound", "plan", "act", "write", "verify", "search", "by_words", "by_meaning", "combine", "explain", "embed_query"} <= set(traces.names())
     assert {f"{s.context.trace_id:032x}" for s in traces.spans()} == {r["id"].replace("-", "")}  # the same id as the row in Postgres
     assert {s["name"] for s in traces.scores} >= {"answered", "statements supported"}
     assert "reader@example.org" not in traces.text()
     assert ("reciprocal rank" in traces.text()) == traces.content
+
+
+def test_a_trace_of_the_web_framework_does_not_swallow_ours(traces):
+    """FastAPI opens a span for each request once Langfuse has set the global provider. The run must still get its own id, reader and conversation."""
+    with TracerProvider().get_tracer("fastapi").start_as_current_span("POST /ask"):
+        r = ask("Why does reciprocal rank fusion use ranks instead of scores?", Scope("reader@example.org"))
+        with tracing.trace("recommend", user="reader@example.org"):
+            pass
+    ours = [s for s in traces.spans() if s.name != "recommend"]
+    assert {f"{s.context.trace_id:032x}" for s in ours} == {r["id"].replace("-", "")}
+    assert {s.attributes.get("session.id") for s in ours} == {r["id"]} and all(s.attributes.get("user.id") for s in ours)
+    [other] = [s for s in traces.spans() if s.name == "recommend"]
+    assert other.attributes.get("user.id") and other.context.trace_id != ours[0].context.trace_id
 
 
 def test_every_stage_of_a_book_is_traced(traces, tmp_path):
@@ -111,12 +124,12 @@ def test_an_unusable_answer_is_visible_in_the_trace(traces, monkeypatch):
 
 
 def test_test_questions_are_kept_apart_from_use(traces):
-    with tracing.trace("ask", user="eval"):
+    with tracing.trace("ask_bookhound", user="eval"):
         pass
     with tracing.trace("search", user="reader@example.org"):
         pass
     where = {s.name: s.attributes.get("langfuse.environment") for s in traces.spans()}
-    assert where["ask"] == "eval" and where["search"] != "eval"
+    assert where["ask_bookhound"] == "eval" and where["search"] != "eval"
 
 
 def test_a_readers_verdict_reaches_the_trace_once(traces):

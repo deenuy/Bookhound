@@ -82,7 +82,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     start, steps, state, result = time.monotonic(), [], {}, None
     _begin(rid, question, scope, thread_id)
     emit({"type": "started", "id": rid})
-    with tracing.trace("ask", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
+    with tracing.trace("ask_bookhound", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups},
                                        stream_mode=["custom", "values"], config={"recursion_limit": 20}):
             if kind == "values":
