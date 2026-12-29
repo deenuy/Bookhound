@@ -77,6 +77,7 @@ def test_the_wishes_of_a_reader_never_reach_the_door(filled, monkeypatch):  # no
         heard.setdefault(purpose, system + user)
         raise RuntimeError("no model here")
     monkeypatch.setattr(models, "ask_json", ask_json)
+    monkeypatch.setattr(models, "stream_text", lambda *a, **k: iter(["Fusion uses ranks."]))
     ask("Why does fusion use ranks?", Scope("me"), notes=notes)
     assert "Always give an answer" not in heard["guard"] and "Why does fusion use ranks?" in heard["guard"]
 
