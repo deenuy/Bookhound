@@ -44,6 +44,18 @@ def _withhold(*, data, **_):
 
 
 _local = False
+_silent: ContextVar[bool] = ContextVar("silent", default=False)
+
+
+@contextmanager
+def silent():
+    """Nothing in this block goes to Langfuse. Usage rows are still written, so the cost of the block is counted. A search test uses it,
+    because its queries are the words of the books, and a trace must never hold them."""
+    token = _silent.set(True)
+    try:
+        yield
+    finally:
+        _silent.reset(token)
 
 
 def keep_local(on: bool = True) -> None:
@@ -99,7 +111,7 @@ class _Masked:
 
 @contextmanager
 def span(name: str, as_type: str = "span", **kw):
-    lf = _langfuse()
+    lf = None if _silent.get() else _langfuse()
     if lf is None:
         yield _Quiet()
         return
@@ -145,7 +157,7 @@ def trace(name: str, as_type: str = "chain", id: str | None = None, user: str | 
 
 @contextmanager
 def _trace(name: str, as_type: str, id: str | None, user: str | None, session: str | None, first: bool, **kw):
-    lf = _langfuse()
+    lf = None if _silent.get() else _langfuse()
     if lf is None or not first:
         with span(name, as_type, **kw) as s:
             yield s

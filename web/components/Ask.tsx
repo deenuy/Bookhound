@@ -156,7 +156,7 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
 }
 
 export function Answer({ t, onCite, compact, again, printing, extra, by, open: waiting, onAnswer, onRead }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void; printing: boolean; extra: ReactNode; /** The name of the agent that wrote it */ by?: string; /** The question of the interviewer that is open */ open?: string; onAnswer?: (question: string) => void; onRead?: (r: { reply_to: string; read_as: "question" | "explanation" }) => void }) {
-  const [open, setOpen] = useState(false);
+  const [show, setShow] = useState<"" | "list" | "text">(""); // the sources stay folded, so that the answer is easy to read
   const at = (n?: number) => t.sources.find((x) => x.n === n);
   const blocks = drawable(t.blocks), { of, list } = notes(t.answer, blocks, t.sources);
   const cite = (n: number, key: string, before?: number) => {
@@ -185,17 +185,18 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, open: w
       {arrows > 0 && <p className={look.part}>{arrows === 1 ? "One arrow was" : `${arrows} arrows were`} not backed by the passage {arrows === 1 ? "it cites" : "they cite"}, so the diagram leaves {arrows === 1 ? "it" : "them"} out.</p>}
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
       {t.done && t.closing && <p className={look.warm}>{t.closing.text}</p>}
-      {t.done && list.length > 0 && (!compact || printing) && <section className={look.sources} aria-label="Sources"><h3>Sources</h3><ol>{list.map((s, i) => (
-        <li key={s.n}><span className="cite">{i + 1}</span><div>{printing ? <b>{s.title}, page {s.page}</b> : <Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link>} <Type of={s.doc_type} />{(open || printing) && <p>{shorten(s.text, 220)}</p>}</div></li>
-      ))}</ol></section>}
       {t.done && t.id && !c?.asked_back && <div className={look.actions}>
         <Copy text={whole} label="Copy answer" />
         <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
-        {list.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />{list.length === 1 ? "Passage" : "Passages"}</button>}
+        {list.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={show === "list"} onClick={() => setShow(show === "list" ? "" : "list")}><Icon name="book" />{list.length === 1 ? "Source" : "Sources"}</button>}
+        {list.length > 0 && !compact && <button type="button" className={look.toggle} data-click="passages" aria-expanded={show === "text"} onClick={() => setShow(show === "text" ? "" : "text")}><Icon name="library" />{list.length === 1 ? "Passage" : "Passages"}</button>}
         {extra}
         {!compact && <Link className={look.toggle} href={`/quality?tab=conversations&run=${t.id}`}><Icon name="quality" />Scores</Link>}
         {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
       </div>}
+      {t.done && list.length > 0 && (printing || (show && !compact)) && <section className={look.sources} aria-label="Sources"><h3>Sources</h3><ol>{list.map((s, i) => (
+        <li key={s.n}><span className="cite">{i + 1}</span><div>{printing ? <b>{s.title}, page {s.page}</b> : <Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link>} <Type of={s.doc_type} />{(show === "text" || printing) && <p>{shorten(s.text, 220)}</p>}</div></li>
+      ))}</ol></section>}
       {t.done && !printing && t.steps.some((s) => s.name === "stories") && <StoriesFor question={t.question} />}
       {t.done && x && <Practice x={x} open={waiting === x.question} onAnswer={onAnswer && (() => onAnswer(x.question))} />}
     </section>

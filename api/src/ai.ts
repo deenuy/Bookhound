@@ -123,4 +123,18 @@ export async function ai(app: FastifyInstance) {
     });
     return { search, evals: safe, stages, missed, queries, decisions, failed, reports, examples, checked_at: check?.created_at ?? null };
   });
+
+  // The search test run after run, oldest first. Only the keys named here leave the server, and the question-by-question
+  // results are not selected at all: a question is shown by its number, and its words never leave the library.
+  const PROGRESS_KEYS = ["app", "commit", "embedding", "library", "set", "run", "search", "passages", "halves", "method"];
+  app.get("/quality/progress", async () => {
+    const runs = await rows(`SELECT id, config, metrics, created_at FROM eval_runs WHERE suite = 'progress' ORDER BY created_at, id`);
+    return {
+      runs: runs.map((r: any) => ({
+        id: Number(r.id), at: r.created_at,
+        config: Object.fromEntries(PROGRESS_KEYS.filter((k) => k in (r.config ?? {})).map((k) => [k, r.config[k]])),
+        metrics: r.metrics,
+      })),
+    };
+  });
 }

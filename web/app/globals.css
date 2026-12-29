@@ -270,6 +270,41 @@ dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid va
 .qp-readiness li:first-child { border-top: 0; }
 .qp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); margin-top: var(--space-4); }
 .qp-scroll { overflow-x: auto; margin: var(--space-3) 0 var(--space-4); }
+/* Search quality over time. A method is a colour and a line pattern together, so it reads without colour too. */
+.qp-progress { margin-bottom: var(--space-6); }
+.qp-progress .hybrid { --series: var(--accent); --dash: none; }
+.qp-progress .keyword { --series: var(--bh-partial-ink); --dash: 7 4; }
+.qp-progress .meaning { --series: var(--bh-match-ink); --dash: 1.5 4; }
+.qp-verdict { margin: var(--space-3) 0; font: var(--type-body); }
+.qp-legend { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-2); font: var(--type-caption); color: var(--label-secondary); }
+.qp-legend li { display: flex; align-items: center; gap: var(--space-2); }
+.qp-legend strong { color: var(--label-primary); font-weight: 600; }
+.qp-sample { width: 36px; height: 10px; flex: none; overflow: visible; }
+.qp-progress-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-5); margin: var(--space-4) 0; }
+.qp-chart { margin: 0; min-width: 0; }
+.qp-chart figcaption { display: grid; gap: var(--space-1); margin-bottom: var(--space-2); font: var(--type-caption); color: var(--label-primary); }
+.qp-plot { position: relative; }
+.qp-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.qp-plot text { font-family: inherit; }
+.qp-tick, .qp-axis-title { fill: var(--label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.qp-axis-title { font-size: 12.5px; }
+.qp-grid { stroke: var(--separator); stroke-width: 1; }
+.qp-axis { stroke: var(--label-secondary); stroke-width: 1; }
+.qp-mark line { stroke: var(--label-tertiary); stroke-dasharray: 3 3; stroke-width: 1; }
+.qp-mark text { fill: var(--label-primary); font-size: 12px; font-weight: 600; }
+.qp-changes h3 { margin: 0 0 var(--space-2); font: var(--type-strong); } .qp-changes ul { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-1); font: var(--type-caption); color: var(--label-secondary); } .qp-changes li { display: grid; grid-template-columns: 24px minmax(0, 1fr); } .qp-changes strong { color: var(--label-primary); }
+.qp-progress .qp-trend { stroke: var(--series); stroke-dasharray: var(--dash); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.qp-progress .qp-range { stroke: var(--series); stroke-width: 1.5; }
+.qp-progress .qp-dot { fill: var(--series); stroke: var(--series); stroke-width: 2; }
+.qp-progress .qp-dot.hollow { fill: var(--bh-bg-card); }
+.qp-progress .qp-direct { fill: var(--series); font-size: 12.5px; font-weight: 600; }
+.qp-point { cursor: default; outline: none; }
+.qp-point:focus-visible .qp-dot { stroke: var(--bh-focus-ring); stroke-width: 3; }
+.qp-tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); z-index: 2; max-width: 240px; padding: var(--space-2) var(--space-3); background: var(--surface-raised); color: var(--label-primary); border: 1px solid var(--separator); border-radius: var(--radius-md); box-shadow: var(--shadow); font: var(--type-caption); pointer-events: none; }
+.qp-method > summary { display: inline-flex; min-height: var(--control); align-items: center; cursor: pointer; color: var(--accent); font: var(--type-label); }
+.qp-method .qp-allbody p { margin: var(--space-2) 0; }
+.qp-progress-table caption { text-align: left; margin-bottom: var(--space-2); }
+.qp-progress-table td, .qp-progress-table th { white-space: normal; }
 .qpage table { width: 100%; }
 .qpage th, .qpage td { padding: var(--space-2) var(--space-4) var(--space-2) 0; }
 .qpage th[scope="row"] { font-weight: 500; }

@@ -8,6 +8,7 @@ import { Conversations } from "./Conversations";
 import { QualityOverview } from "./Overview";
 import { PipelineHealth, CollectionsPanel } from "./Pipeline";
 import { CannotFind, QueryDiagnostics, SearchesWithoutClicks, SearchPerformance } from "./Search";
+import { SearchProgress } from "./Progress";
 import { Scorecard } from "./Scorecard";
 import { TABS, tabOf, type Quality as Data, type Tab } from "./model";
 
@@ -57,6 +58,7 @@ function Panel({ tab, q }: { tab: Tab; q: Data }) {
     case "scorecard": return <Scorecard />;
     case "search": return (
       <>
+        <SearchProgress />
         <section aria-labelledby="qp-performance"><h2 id="qp-performance">Search performance, last 30 days</h2><SearchPerformance q={q} /></section>
         <section aria-labelledby="qp-queries"><h2 id="qp-queries">Queries</h2><p className="quiet">The queries you searched most, with what each one found. Choose what to sort by.</p><QueryDiagnostics q={q} /></section>
         <SearchesWithoutClicks q={q} />

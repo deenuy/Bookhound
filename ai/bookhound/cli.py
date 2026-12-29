@@ -379,6 +379,32 @@ def recommendations(user: str):
 
 
 @eval_app.command()
+def progress():
+    """Search quality over time: the same books and questions as every run, by keyword, by meaning and both. The first run makes the test set."""
+    ready()
+    from .llm import models
+    from .progress import run as progress_run
+    if models.is_offline():
+        raise typer.BadParameter("The offline baseline has no real model for meaning, so a run would not measure search. Set up the embedding model first.")
+    try:
+        r = progress_run.run()
+    except RuntimeError as e:
+        raise typer.BadParameter(str(e)) from e
+    c, m = r["config"], r["metrics"]
+    typer.echo(f"Run {r['id']}, test set {c['set']['hash']}: {c['run']['books_present']} of {c['set']['books']} books, {c['run']['questions_run']} of {c['set']['questions']} questions.")
+    if c["run"]["missing"]:
+        typer.echo(f"{c['run']['missing']} books of the set are missing. This run is not compared with others.")
+    for name, v in m["held_out"]["hybrid"].items():
+        typer.echo(f"held out, both together, {name}: {v['mean']} (95% range {v['low']} to {v['high']})")
+    for when, verdicts in m.get("paired", {}).items():
+        if "held_out" not in verdicts:
+            typer.echo(f"Not compared with the {when} run: {verdicts['note']}")
+            continue
+        for name, v in verdicts["held_out"]["hybrid"].items():
+            typer.echo(f"against the {when} run, {name}: {v['difference']} (95% range {v['low']} to {v['high']}), {v['verdict']}")
+
+
+@eval_app.command()
 def draft(n: int = 50):
     """Draft golden questions from random passages, for a person to review."""
     typer.echo(f"{evals.draft_golden(n)} to review in {evals.own_file('golden.jsonl')}")
