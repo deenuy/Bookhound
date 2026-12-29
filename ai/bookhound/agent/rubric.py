@@ -190,7 +190,8 @@ def settle(b: blocks.Marks, wrong: set[str], reply: str, data: str, options: lis
     left = _backed(b, wrong)
     if len(left.points) < ENOUGH:
         return None
-    left.marks, left.next = marks(left, reply, data), follow(options, left, before)
+    left.marks = marks(left, reply, data)
+    left.next = follow(options, left, before)  # it reads the marks, so it comes after them
     return _add_up(left)
 
 

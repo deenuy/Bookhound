@@ -100,7 +100,7 @@ def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), l
 GRAPH = build()
 COACH = build(before=(coach.brief,), after=(coach.shorten,), last=practice.exercise)
 EXECUTIVE = build(before=(executive.frame,), after=(coach.shorten,), last=executive.board)
-GRAPHS = {"": GRAPH, "coach": COACH, "exec": EXECUTIVE}  # by the id in personal.AGENTS
+GRAPHS = {"coach": COACH, "exec": EXECUTIVE}  # by the id in personal.AGENTS
 
 
 def after_hear(s: State) -> str:
@@ -147,7 +147,7 @@ def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
             return
         if keep:  # from here on it is an answer like any other
             db.rows("UPDATE agent_runs SET made_with=%s WHERE id=%s", (Jsonb(_made_with(persona, given["personal"].mark)), rid))
-    yield from (OWN if persona == "coach" and coach.PERSONAL.search(given["question"].strip()) else GRAPHS[persona]).stream(given, **how)
+    yield from (OWN if persona == "coach" and coach.PERSONAL.search(given["question"].strip()) else GRAPHS[persona] if persona else GRAPH).stream(given, **how)
 
 
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
