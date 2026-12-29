@@ -94,6 +94,42 @@ def test_every_kind_has_a_form_that_can_only_hold_its_own_blocks():
             assert all(f"`{f}`" in blocks.told(name) for f in k.fields)
 
 
+def _most(kind, size, field):
+    return blocks.form(kind, size=size).model_json_schema()["properties"].get(field, {}).get("maxItems")
+
+
+def test_the_length_that_was_chosen_sets_the_limits_of_the_form():
+    assert blocks.form("topical").model_json_schema() == blocks.form("topical", size="balanced").model_json_schema()
+    assert blocks.told("topical") == blocks.told("topical", size="balanced")
+    for field in ("summary", "details", "steps"):
+        assert _most("topical", "short", field) <= _most("topical", "", field) <= _most("topical", "thorough", field)
+    assert _most("topical", "short", "details") < _most("topical", "", "details") < _most("topical", "thorough", "details")
+    for size in ("", "short", "thorough", 1, 2, 4, 40):  # what is told and what is allowed are the same fields, and every kind can still be answered
+        for name, k in kinds.KINDS.items():
+            if k.fields:
+                has = set(blocks.form(name, size=size).model_json_schema()["properties"]) - {"missing"}
+                assert has and all((f"`{f}`" in blocks.told(name, size=size)) == (f in has) for f in k.fields)
+                assert {"summary": "summary", "table": "table", "definition": "definition", "books": "books"}[k.fields[0]] in has
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 5, 8])
+def test_a_number_of_sentences_is_the_most_there_can_be(n):
+    assert sum(_most("topical", n, f) or 0 for f in ("summary", "details", "steps", "quotes")) == n
+    with pytest.raises(ValidationError):
+        blocks.form("topical", size=n).model_validate({"summary": [say("One thing.", 1)] * (n + 1), "details": [], "missing": []})
+
+
+def test_a_table_gets_fewer_rows_when_short_is_chosen():
+    things = ["Delta", "Estuary"]
+    row = {"aspect": "Origin", "cells": [of("Delta", "Built by a river", 1), of("Estuary", "Shaped by the tide", 1)]}
+    given = {"summary": [say("They differ.", 1)], "table": {"rows": [row] * 4}, "missing": []}
+    for columns in ([], things):
+        assert blocks.form("comparison", columns).model_validate(given)
+        with pytest.raises(ValidationError):
+            blocks.form("comparison", columns, "short").model_validate(given)
+    assert "two or three rows" in blocks.told("comparison", things, "short")
+
+
 def test_a_block_of_an_unknown_type_is_refused_and_a_known_one_survives_storage():
     with pytest.raises(ValidationError):
         blocks.AnswerBlocks(blocks=[{"type": "pie_chart", "text": "x"}])

@@ -142,22 +142,57 @@ FIELDS = {
 }
 
 
-def form(kind: str, things: list[str] = ()) -> type[BaseModel]:
+# How much a field may hold. The form decides how long an answer gets, because a small model fills what it is given and overlooks a wish for fewer words.
+USUAL = {"summary": 3, "steps": 10, "details": 5, "quotes": 1, "table": 5}
+SIZES = {"short": USUAL | {"summary": 2, "steps": 6, "details": 1, "quotes": 0, "table": 3}, "thorough": USUAL | {"steps": 12, "details": 9, "table": 7}}
+Size = str | int  # "" is the usual one, a word is one of SIZES, and a number is the most sentences outside a table
+COUNT = {1: "one sentence", 2: "one or two sentences", 3: "one to three sentences"}
+IN_FULL = "every further point that the passages hold on the question and that is not said yet, one sentence each. Leave it empty when there is none"
+
+
+def room(kind: str, size: Size = "") -> dict[str, int]:
+    if not isinstance(size, int):
+        return SIZES.get(size, USUAL)
+    fields = KINDS[kind].fields
+    first = min(size, 3) if "summary" in fields else min(size, 2)  # a definition may take two sentences
+    rest = min(size - first, 9)
+    return USUAL | {"summary": min(size, 3), "details": rest, "steps": 0 if "details" in fields else rest, "quotes": 0}
+
+
+def _fields(kind: str, size: Size) -> list[str]:
+    """A field without room is left out of the form, and not only told to stay empty."""
+    has = room(kind, size)
+    return [name for name in KINDS[kind].fields if has.get(name, 1)]
+
+
+def form(kind: str, things: list[str] = (), size: Size = "") -> type[BaseModel]:
     """What the model has to fill in for this kind. A form with only the right fields can not come back with the wrong blocks.
     When the things compared are known, every row has one cell for each of them. Otherwise the names in the cells become the columns."""
-    fields = {name: (FIELDS[name][0], ...) for name in KINDS[kind].fields}
+    has = room(kind, size)
+    fields = {name: (FIELDS[name][0], ...) for name in _fields(kind, size)}
+    if has != USUAL:
+        fields |= {name: (Annotated[list[Sentence], Field(min_length=1 if name == "summary" else 0, max_length=has[name])], ...) for name in ("summary", "steps", "details") if name in fields}
+    if has["table"] != USUAL["table"] and "table" in fields:
+        fields["table"] = (create_model("Table", rows=(Annotated[list[Row], Field(min_length=1, max_length=has["table"])], ...)), ...)
     if things and "table" in fields:
         cell = create_model("Cell", of=(Literal[tuple(things)], ...), text=(str, ...), cites=(Annotated[list[int], Field(max_length=3)], ...))
         row = create_model("Row", aspect=(str, ...), cells=(Annotated[list[cell], Field(min_length=len(things), max_length=len(things))], ...))
-        fields["table"] = (create_model("Table", rows=(Annotated[list[row], Field(min_length=1, max_length=5)], ...)), ...)
+        fields["table"] = (create_model("Table", rows=(Annotated[list[row], Field(min_length=1, max_length=has["table"])], ...)), ...)
     if kind == "navigational":
         return create_model("Books", **fields)
     return create_model("Answer", **fields, missing=(Annotated[list[str], Field(max_length=3)], ...))
 
 
-def told(kind: str, things: list[str] = ()) -> str:
-    """The same fields in words, for the instructions."""
-    lines = [f"`{name}`: {FIELDS[name][1]}." for name in KINDS[kind].fields]
+def told(kind: str, things: list[str] = (), size: Size = "") -> str:
+    """The same fields in words, for the instructions. The words and the limits of the form have to say the same."""
+    has, said = room(kind, size), {name: FIELDS[name][1] for name in _fields(kind, size)}
+    if "summary" in said:
+        said["summary"] = said["summary"].replace(COUNT[3], COUNT[has["summary"]])
+    if "table" in said and has["table"] != USUAL["table"]:
+        said["table"] = said["table"].replace("two to five rows", {3: "two or three rows", 7: "two to seven rows"}[has["table"]])
+    if "details" in said and size == "thorough":
+        said["details"] = IN_FULL
+    lines = [f"`{name}`: {text}." for name, text in said.items()]
     if things and "table" in KINDS[kind].fields:
         lines.append(f"The columns of the table are, in this order: {' | '.join(things)}.")
     elif "table" in KINDS[kind].fields:
