@@ -102,7 +102,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   const next = busy ? [] : followUps(turns.at(-1)?.steps.find((s) => s.name === "suggest"));
   const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
   return (
-    <div className={`ask ${look.ask}`} data-surface={scope ? "read.ask" : "ask"}>
+    <div className={`ask ${look.ask} ${scope ? look.panel : look.page}`} data-surface={scope ? "read.ask" : "ask"}>
       {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
       {choices.length > 0 && <ul className={look.people} aria-label="Which author do you mean?">{choices.map((c) => <li key={c.name}>
         <button type="button" data-click="author" onClick={() => ask(c.question)}><b>{c.name}</b>{c.count > 0 && <span>{c.count} {c.count === 1 ? "book" : "books"}</span>}</button>
