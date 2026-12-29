@@ -31,3 +31,13 @@ def test_a_passage_without_a_vector_is_noticed(library):
             checkup.index()
     finally:
         db.rows("UPDATE chunks SET embedding=%s WHERE id=%s", (one["v"], one["id"]))
+
+
+def test_the_setup_names_the_postgres_that_it_installs():
+    """Homebrew makes pgvector for some versions only, so the list that is shown and the program that installs have to agree."""
+    import re
+    from pathlib import Path
+    infra = Path(__file__).parents[2] / "infra"
+    mac = re.search(r"new_postgres\(\) \{.*echo (\d+) \|\| echo (\d+)", (infra / "dev.sh").read_text())
+    shown = (infra / "components.py").read_text()
+    assert f'"postgres": "postgresql@{mac[1]}"' in shown and f'r["major"] == "{mac[2]}"' in shown

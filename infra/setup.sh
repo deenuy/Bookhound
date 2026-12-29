@@ -5,10 +5,14 @@ cd "$(dirname "$0")/.."
 command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
 [ -f .env ] || { cp .env.example .env; echo "Created .env. Set DATA_DIR and ALLOWED_USERS in it, then run this again."; exit 0; }
 
-brew install postgresql@17 pgvector uv ollama
+# The server that is there stays. A new one is 18, because Homebrew makes pgvector for 18 and 19 only.
+FORMULA="$(brew list --formula | grep -E '^postgresql@1[6-9]$' | head -1 || true)"; FORMULA="${FORMULA:-postgresql@18}"
+brew install "$FORMULA" uv ollama
+# A server that has pgvector already, for example built from its source, keeps its own
+[ -f "$("$(brew --prefix "$FORMULA")/bin/pg_config" --sharedir)/extension/vector.control" ] || brew install pgvector
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)' 2>/dev/null || brew install node
-brew services start postgresql@17
-PG="$(brew --prefix postgresql@17)/bin"
+brew services start "$FORMULA"
+PG="$(brew --prefix "$FORMULA")/bin"
 until "$PG/pg_isready" -q; do sleep 1; done
 # Superuser is only needed once, to create the vector extension.
 "$PG/psql" -d postgres -tc "SELECT 1 FROM pg_roles WHERE rolname='bookhound'" | grep -q 1 || "$PG/psql" -d postgres -c "CREATE ROLE bookhound LOGIN PASSWORD 'bookhound'"
