@@ -2,7 +2,7 @@
 // The numbers in these fixtures are invented to test the rules. They are never shown on the page.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BOX, changes, dateText, dodge, rows, series, ticksOf, tip, timeScale, valueScale, verdict, type Change, type Measure, type Method, type Paired, type ProgressRun } from "../app/quality/progress-model.ts";
+import { BESIDE, BOX, changes, dateText, dodge, letter, rows, series, ticksOf, tip, timeScale, valueScale, verdict, type Change, type Measure, type Method, type Paired, type ProgressRun } from "../app/quality/progress-model.ts";
 
 const cell = (mean: number) => ({ mean, low: mean - 0.05, high: mean + 0.05 });
 const methods = (mean: number) => {
@@ -36,8 +36,8 @@ test("a date is written day, month and year, from the date of the run", () => {
 test("points sit at their real dates, and the scale is fixed from 0 to 1", () => {
   const runs = [run(1, "2026-12-01T00:00:00Z"), run(2, "2026-12-11T00:00:00Z")];
   const x = timeScale(runs);
-  assert.equal(x("2026-12-01T00:00:00Z"), BOX.left);
-  assert.equal(x("2026-12-11T00:00:00Z"), BOX.right);
+  const first = x("2026-12-01T00:00:00Z"), last = x("2026-12-11T00:00:00Z");
+  assert.ok(first > BOX.left && last < BOX.right && first - BOX.left === BOX.right - last, "the ends keep the same room to the axis");
   assert.equal(x("2026-12-06T00:00:00Z"), (BOX.left + BOX.right) / 2, "halfway in time is halfway across");
   assert.equal(valueScale(0), BOX.bottom);
   assert.equal(valueScale(1), BOX.top);
@@ -75,31 +75,41 @@ test("a point whose range is missing is drawn without one", () => {
   assert.equal(s.points[0].yHigh, null);
 });
 
-test("a change of version, of the books or of the settings is marked where it happened", () => {
+test("the three methods of a run stand side by side, inside the plot", () => {
+  const runs = [run(1, "2026-12-01T00:00:00Z"), run(2, "2026-12-11T00:00:00Z")];
+  const xs = (["keyword", "hybrid", "meaning"] as Method[]).map((m) => series(runs, m, "ndcg@10").points.map((p) => p.x));
+  assert.ok(xs[1][0] - xs[0][0] >= 6 && xs[2][0] - xs[1][0] >= 6, "their ranges do not cover each other");
+  assert.ok(xs[0][0] - 4 > BOX.left && xs[2][1] + 4 < BOX.right);
+  assert.equal(BESIDE.hybrid, 0, "hybrid stands at the date itself");
+});
+
+test("each run before which something changed has one letter, with everything that changed", () => {
   const runs = [
     run(1, "2026-12-01T00:00:00Z"),
-    run(2, "2026-12-02T00:00:00Z", { app: "0.12.0", passages: "p2" }),
-    run(3, "2026-12-03T00:00:00Z", { app: "0.12.1", passages: "p2", search: { k: 20 } }),
+    run(2, "2026-12-02T00:00:00Z", { passages: "p2" }),
+    run(3, "2026-12-03T00:00:00Z", { passages: "p2" }),
+    run(4, "2026-12-04T00:00:00Z", { app: "0.12.1", passages: "p2", search: { k: 20 } }),
+    run(5, "2026-12-05T00:00:00Z", { app: "0.12.1", passages: "p3", search: { k: 20 }, set: "set-b" }),
   ];
   assert.deepEqual(changes(runs), [
-    { index: 1, kind: "data", label: "books changed" },
-    { index: 2, kind: "version", label: "version 0.12.1" },
-    { index: 2, kind: "settings", label: "settings changed" },
+    { index: 1, letter: "A", what: ["the text of the books"] },
+    { index: 3, letter: "B", what: ["version 0.12.0 to 0.12.1", "the settings of search"] },
+    { index: 4, letter: "C", what: ["a new test set, so a new line begins"] },
   ]);
+  assert.deepEqual([0, 25, 26, 51, 52].map(letter), ["A", "Z", "AA", "AZ", "BA"]);
 });
 
-test("the axis ticks are a few dates, always the first and the last", () => {
-  const runs = Array.from({ length: 10 }, (_, i) => run(i + 1, `2026-12-${String(i + 1).padStart(2, "0")}T00:00:00Z`));
-  const t = ticksOf(runs, 4);
-  assert.equal(t.length, 4);
-  assert.equal(t[0], 0);
-  assert.equal(t[t.length - 1], 9);
-  assert.deepEqual(ticksOf(runs.slice(0, 2), 4), [0, 1]);
+test("the first and the last run have a date under the axis, and one run has one", () => {
+  const runs = [1, 2, 3].map((d) => run(d, `2026-12-0${d}T00:00:00Z`));
+  assert.deepEqual(ticksOf([]), []);
+  assert.deepEqual(ticksOf(runs.slice(0, 1)), [0]);
+  assert.deepEqual(ticksOf(runs), [0, 2]);
 });
 
-test("labels at one height are pushed apart so each can be read", () => {
+test("labels at one height are pushed apart, and none leaves the plot", () => {
   assert.deepEqual(dodge([100, 102, 104], 15), [100, 115, 130]);
   assert.deepEqual(dodge([200, 50], 15), [200, 50]);
+  assert.deepEqual(dodge([198, 200], 15, 200), [185, 200]);
 });
 
 test("nothing measured says so, and one run is the baseline", () => {

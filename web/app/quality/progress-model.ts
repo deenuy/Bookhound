@@ -61,43 +61,47 @@ export type Box = { width: number; height: number; left: number; right: number; 
 /** The plot area inside the panel, in the units of the drawing. */
 export const BOX: Box = { width: 400, height: 280, left: 58, right: 300, top: 30, bottom: 218 };
 
-/** Time on the horizontal axis, so points sit at their real dates. One run, or runs on one day, sit in the middle. */
+/** The three methods of one run stand side by side, so that their ranges do not cover each other. */
+export const BESIDE: Record<Method, number> = { keyword: -7, hybrid: 0, meaning: 7 };
+const PAD = 14; // room for them at both ends of the axis
+
+/** Time on the horizontal axis, so points sit at their real dates. One run, or runs at one moment, sit in the middle. */
 export function timeScale(runs: ProgressRun[], box: Box = BOX): (at: string) => number {
-  const times = runs.map((r) => Date.parse(r.at));
+  const times = runs.map((r) => Date.parse(r.at)), from = box.left + PAD, to = box.right - PAD;
   const lo = Math.min(...times), hi = Math.max(...times);
-  return (at) => (hi === lo ? (box.left + box.right) / 2 : box.left + ((Date.parse(at) - lo) / (hi - lo)) * (box.right - box.left));
+  return (at) => (hi === lo ? (from + to) / 2 : from + ((Date.parse(at) - lo) / (hi - lo)) * (to - from));
 }
 /** 0 is at the bottom and 1 at the top, always: no panel rescales its axis. */
 export const valueScale = (v: number, box: Box = BOX) => box.bottom - Math.min(Math.max(v, 0), 1) * (box.bottom - box.top);
 
-/** Labels that sit at the same height are pushed apart, so each one can be read. Returns the height of each, in the order given. */
-export function dodge(ys: number[], gap: number): number[] {
-  const order = ys.map((y, i) => [y, i] as const).sort((a, b) => a[0] - b[0]);
-  const out: number[] = new Array(ys.length);
+/** Labels that would cover each other are pushed apart, so each one can be read. None goes past `most`. Returns the place of each, in the order given. */
+export function dodge(places: number[], gap: number, most = Infinity): number[] {
+  const order = places.map((y, i) => [y, i] as const).sort((a, b) => a[0] - b[0]);
+  const out: number[] = new Array(places.length);
   let last = -Infinity;
-  for (const [y, i] of order) {
-    const at = Math.max(y, last + gap);
-    out[i] = at;
-    last = at;
-  }
-  return out;
+  for (const [y, i] of order) out[i] = last = Math.max(y, last + gap);
+  const over = Math.max(0, last - most);
+  return over ? out.map((y) => y - over) : out;
 }
 
-/** Up to `most` dates along the axis, evenly spread over the runs, first and last included. */
-export function ticksOf(runs: ProgressRun[], most = 4): number[] {
-  if (runs.length <= most) return runs.map((_, i) => i);
-  return [...new Set(Array.from({ length: most }, (_, k) => Math.round((k * (runs.length - 1)) / (most - 1))))];
-}
+/** The runs that get a date under the axis: the first and the last. The others have a mark without words, because dates in between would cover each other. */
+export const ticksOf = (runs: ProgressRun[]): number[] => (runs.length < 2 || runs[0].at === runs[runs.length - 1].at ? runs.slice(-1).map(() => runs.length - 1) : [0, runs.length - 1]);
 
-/** What changed between a run and the one before it: the version, the text of the books, or the settings that shape search. */
-export function changes(runs: ProgressRun[]): { index: number; kind: "version" | "data" | "settings"; label: string }[] {
-  const out: { index: number; kind: "version" | "data" | "settings"; label: string }[] = [];
-  runs.forEach((r, i) => {
-    if (i === 0) return;
-    const before = runs[i - 1];
-    if (before.config.app !== r.config.app) out.push({ index: i, kind: "version", label: `version ${r.config.app}` });
-    if (before.config.passages.hash !== r.config.passages.hash) out.push({ index: i, kind: "data", label: "books changed" });
-    if (JSON.stringify([before.config.search, before.config.embedding]) !== JSON.stringify([r.config.search, r.config.embedding])) out.push({ index: i, kind: "settings", label: "settings changed" });
+/** A, B, C and after Z the letters AA. */
+export const letter = (n: number): string => (n < 26 ? "" : letter(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
+
+/** What changed between a run and the one before it. Each such run has one letter in the charts, and the words stand in a list below, where they have room. */
+export function changes(runs: ProgressRun[]): { index: number; letter: string; what: string[] }[] {
+  const out: { index: number; letter: string; what: string[] }[] = [];
+  runs.forEach((r, index) => {
+    const now = r.config, before = runs[index - 1]?.config, what: string[] = [];
+    if (!before) return;
+    if (before.app !== now.app) what.push(`version ${before.app} to ${now.app}`);
+    if (before.embedding !== now.embedding) what.push(`the model for meaning, ${before.embedding} to ${now.embedding}`);
+    if (JSON.stringify(before.search) !== JSON.stringify(now.search)) what.push("the settings of search");
+    if (before.set.hash !== now.set.hash) what.push("a new test set, so a new line begins");
+    else if (before.passages.hash !== now.passages.hash) what.push("the text of the books");
+    if (what.length) out.push({ index, letter: letter(out.length), what });
   });
   return out;
 }
@@ -112,7 +116,7 @@ export function series(runs: ProgressRun[], method: Method, measure: Measure, bo
     const r = run.metrics.held_out[method][measure];
     if (r.mean == null) return;
     shown.push({
-      run, index, x: x(run.at), y: valueScale(r.mean, box), yLow: r.low == null ? null : valueScale(r.low, box), yHigh: r.high == null ? null : valueScale(r.high, box),
+      run, index, x: x(run.at) + BESIDE[method], y: valueScale(r.mean, box), yLow: r.low == null ? null : valueScale(r.low, box), yHigh: r.high == null ? null : valueScale(r.high, box),
       mean: r.mean, low: r.low, high: r.high, comparable: run.config.run.comparable,
     });
   });

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Problem, useApi } from "@/components/ui";
 import {
-  BOX, PANELS, METHODS, METHOD_WORDS, changes, dateText, dodge, rows, series, ticksOf, tip, timeScale, valueScale, verdict,
+  BESIDE, BOX, PANELS, METHODS, METHOD_WORDS, changes, dateText, dodge, rows, series, ticksOf, tip, timeScale, valueScale, verdict,
   type Measure, type Method, type ProgressData, type ProgressRun, type Shown,
 } from "./progress-model";
 
@@ -38,7 +38,7 @@ function Progress({ runs }: { runs: ProgressRun[] }) {
     <>
       <p className="quiet">
         Each point is one run of the search test: {latest.config.set.books} books and {latest.config.set.questions} questions, read from the indexes at the back of the books.
-        Lines join only runs of the same test set. The chart shows the held-out questions, which no setting was tuned on.
+        Lines join only runs of the same test set. The three methods of a run stand side by side, so that their ranges can be told apart. The chart shows the held-out questions, which no setting was tuned on.
       </p>
       <p className="qp-verdict"><strong>{verdict(runs)}</strong></p>
       <ul className="qp-legend" aria-label="How to read the lines">
@@ -49,20 +49,33 @@ function Progress({ runs }: { runs: ProgressRun[] }) {
       <div className="qp-progress-grid">
         {PANELS.map((panel) => <Panel key={panel.key} runs={runs} measure={panel.key} title={panel.title} axis={panel.axis} what={panel.what} />)}
       </div>
+      <Changes runs={runs} />
       <ProgressTable runs={runs} />
       <details className="qp-all qp-method">
         <summary>How this was measured, and its limits</summary>
         <div className="qp-allbody">
           <p><strong>What is asked.</strong> Each question is one term from the index at the back of a book. The right pages are the pages that the index gives for that term. A page in a longer range the index names counts for more than a page it names alone.</p>
-          <p><strong>How search is asked.</strong> Each question goes to the same search function that readers use, with the same settings, limited to the books of its test set. The search reads thirty passages, and a page that appears twice counts once, so the first ten are ten different pages.</p>
+          <p><strong>How search is asked.</strong> Each question goes to the same search function that readers use, with the same settings, limited to the books of its test set. The search reads {String(latest.config.search.depth)} passages, and a page that appears twice counts once, so the first ten are ten different pages.</p>
           <p><strong>The test set.</strong> It is made once, from books that have an index which can be read, and kept as a file on the server. It is never made again over, so a change in the library does not change the questions. Half of the questions are held out. No setting is tuned on them, so they give the honest score.</p>
           <p><strong>Books that are missing.</strong> A book of the set that has been removed or is no longer open to search is counted as missing. A run with a missing book is shown but not compared with the others.</p>
           <p><strong>The range.</strong> The 95% range comes from drawing the books again, with repeats, many thousands of times. Questions from one book rise and fall together, so books, and not single questions, are drawn. A change is called better or worse only when its whole range is above or below zero. With fewer than ten books there is no verdict.</p>
-          <p><strong>What a run records.</strong> The version, the commit when it is known, the embedding model, the search settings, and a fingerprint of the library and of the text of the set's books. It does not record titles, terms or passages. A change of version or of the books is marked on the chart.</p>
+          <p><strong>What a run records.</strong> The version, the commit when it is known, the embedding model, the search settings, and a fingerprint of the library and of the text of the set's books. It does not record titles, terms or passages. A change of the version, the settings or the books has a letter in the charts, and the list below them says what it was.</p>
           <p><strong>Limits.</strong> Index terms are words of the book, so they favour search by words, and they are not questions as people ask them. An index does not list every good page, so the true scores are higher than those shown. The test set holds only books whose index can be read, so it is not the whole library.</p>
         </div>
       </details>
     </>
+  );
+}
+
+/** The letters in the charts, in words. */
+function Changes({ runs }: { runs: ProgressRun[] }) {
+  const marks = changes(runs);
+  if (!marks.length) return null;
+  return (
+    <div className="qp-changes">
+      <h3>What changed before a run</h3>
+      <ul>{marks.map((m) => <li key={m.letter}><strong>{m.letter}</strong> <span>{dateText(runs[m.index].at)}: {m.what.join("; ")}</span></li>)}</ul>
+    </div>
   );
 }
 
@@ -79,11 +92,11 @@ function Panel({ runs, measure, title, axis, what }: { runs: ProgressRun[]; meas
   const id = `prog-${measure.replace("@", "-")}`;
   const [focus, setFocus] = useState<{ method: Method; index: number } | null>(null);
   const x = timeScale(runs);
-  const marks = changes(runs), ticks = ticksOf(runs);
+  const marks = changes(runs), ticks = ticksOf(runs), signs = dodge(marks.map((m) => x(runs[m.index].at)), 13, BOX.right);
   const all = Object.fromEntries(ORDER.map((m) => [m, series(runs, m, measure)])) as Record<Method, ReturnType<typeof series>>;
   const hovered: Shown | null = focus ? all[focus.method].points.find((p) => p.index === focus.index) ?? null : null;
   const labels = ORDER.map((m) => ({ m, last: all[m].points[all[m].points.length - 1] })).filter((l) => l.last);
-  const at = dodge(labels.map((l) => l.last.y), 15);
+  const at = dodge(labels.map((l) => l.last.y), 15, BOX.bottom);
   return (
     <figure className="qp-chart" aria-labelledby={`${id}-title`}>
       <figcaption id={`${id}-title`}><strong>{title}</strong><span className="quiet"> {what}</span></figcaption>
@@ -100,23 +113,23 @@ function Panel({ runs, measure, title, axis, what }: { runs: ProgressRun[]; meas
           <line className="qp-axis" x1={BOX.left} x2={BOX.left} y1={BOX.top} y2={BOX.bottom} />
           <line className="qp-axis" x1={BOX.left} x2={BOX.right} y1={BOX.bottom} y2={BOX.bottom} />
           <text className="qp-axis-title" transform={`translate(14 ${(BOX.top + BOX.bottom) / 2}) rotate(-90)`} textAnchor="middle">{`${axis} (0 to 1)`}</text>
+          {runs.map((r) => <line key={`r${r.id}`} className="qp-axis" x1={x(r.at)} x2={x(r.at)} y1={BOX.bottom} y2={BOX.bottom + 4} />)}
           {ticks.map((i, k) => {
             const tx = x(runs[i].at), anchor = k === 0 && ticks.length > 1 ? "start" : k === ticks.length - 1 && ticks.length > 1 ? "end" : "middle";
             return (
               <g key={`t${i}`}>
-                <line className="qp-grid" x1={tx} x2={tx} y1={BOX.bottom} y2={BOX.bottom + 4} />
                 <text className="qp-tick" x={tx} y={BOX.bottom + 18} textAnchor={anchor}>{dateText(runs[i].at)}</text>
-                <text className="qp-tick" x={tx} y={BOX.bottom + 32} textAnchor={anchor}>{`version ${runs[i].config.app}`}</text>
+                <text className="qp-tick" x={tx} y={BOX.bottom + 32} textAnchor={anchor}>{runs[i].config.app}</text>
               </g>
             );
           })}
-          <text className="qp-axis-title" x={(BOX.left + BOX.right) / 2} y={BOX.bottom + 54} textAnchor="middle">Date of the test (version)</text>
+          <text className="qp-axis-title" x={(BOX.left + BOX.right) / 2} y={BOX.bottom + 54} textAnchor="middle">Date of the test, with the version of Bookhound</text>
           {marks.map((m, k) => {
             const mx = x(runs[m.index].at);
             return (
               <g key={`m${k}`} className="qp-mark">
                 <line x1={mx} x2={mx} y1={BOX.top} y2={BOX.bottom} />
-                <text x={mx + 3} y={BOX.top - 8} textAnchor="start">{m.label}</text>
+                <text x={signs[k]} y={BOX.top - 8} textAnchor="middle">{m.letter}</text>
               </g>
             );
           })}
@@ -148,11 +161,11 @@ function Panel({ runs, measure, title, axis, what }: { runs: ProgressRun[]; meas
             </g>
           ))}
           {labels.map((l, k) => (
-            <text key={l.m} className={`qp-direct ${l.m}`} x={l.last.x + 9} y={at[k] + 4}>{METHODS.find(([m]) => m === l.m)?.[1]}</text>
+            <text key={l.m} className={`qp-direct ${l.m}`} x={l.last.x - BESIDE[l.m] + 18} y={at[k] + 4}>{METHODS.find(([m]) => m === l.m)?.[1]}</text>
           ))}
         </svg>
         {hovered && focus && (
-          <div className="qp-tip" role="tooltip" style={{ left: `${(hovered.x / BOX.width) * 100}%`, top: `${(hovered.y / BOX.height) * 100}%` }}>
+          <div className="qp-tip" role="tooltip" style={{ left: `${Math.min(Math.max((hovered.x / BOX.width) * 100, 30), 70)}%`, top: `${(hovered.y / BOX.height) * 100}%` }}>
             {tip(hovered, focus.method, measure)}
           </div>
         )}
@@ -174,7 +187,7 @@ function ProgressTable({ runs }: { runs: ProgressRun[] }) {
             <th scope="col">Test set</th>
             <th scope="col" className="qp-num">Books</th>
             <th scope="col" className="qp-num">Questions</th>
-            <th scope="col">Set of questions</th>
+            <th scope="col">Half</th>
             <th scope="col">Method</th>
             <th scope="col" className="qp-num">nDCG@10 (95% range)</th>
             <th scope="col" className="qp-num">Recall@10 (95% range)</th>
@@ -190,7 +203,7 @@ function ProgressTable({ runs }: { runs: ProgressRun[] }) {
               <td data-label="Test set"><code>{r.set}</code>{r.comparable ? "" : " (not compared)"}</td>
               <td className="qp-num" data-label="Books">{r.books}</td>
               <td className="qp-num" data-label="Questions">{r.questions}</td>
-              <td data-label="Set of questions">{r.half}</td>
+              <td data-label="Half">{r.half}</td>
               <td data-label="Method">{r.method}</td>
               <td className="qp-num" data-label="nDCG@10 (95% range)">{r.ndcg}</td>
               <td className="qp-num" data-label="Recall@10 (95% range)">{r.recall}</td>
