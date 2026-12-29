@@ -262,3 +262,29 @@ def test_his_and_hers_are_the_author_of_this_conversation_only(question):
 def test_saying_that_somebody_is_not_a_source_credits_nobody(text, wrong):
     named = authors.Named("Penelope Quillfeather", "unknown", ["Penelope Quillfeather"])
     assert bool(nodes._credited_wrongly({"text": text, "refs": [1]}, {"named": named, "evidence": [{"title": "Quiet Machines", "authors": ["Rohan Velde"], "text": "Prune in winter."}]})) is wrong
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("Rivers move [1].\n\nThese statements are not supported by their citations. Fix or remove them:\n- Rivers sing. (has no citation)", "Rivers move [1]."),
+    ("Rivers move [1].\n\nThe draft contains unsupported statements. All are backed.\n\nThey bend [2].", "Rivers move [1].\n\nThey bend [2]."),
+    ("These statements are not supported by their citations. Fix or remove them:\n- x", ""),
+    ("The draft of air dries the clay [1]. A first draft is short [2].", "The draft of air dries the clay [1]. A first draft is short [2]."),
+])
+def test_what_the_writer_was_told_is_never_in_the_answer(text, kept):
+    assert nodes._without_echo(text) == kept
+
+
+@pytest.mark.parametrize("text, gap", [
+    ("There is no information about the best recipe for sourdough bread in the provided passages.", True), ("However, the passages do not mention a price.", True),
+    ("The passages do not mention a price, but it is ten dollars.", False), ("Rivers do not sing.", False), ("The book does not use a queue.", False), ("The passages describe three rivers.", False),
+])
+def test_only_a_plain_gap_needs_no_citation(text, gap):
+    assert bool(nodes.GAP.match(text)) is gap
+
+
+def test_the_checker_is_told_who_wrote_a_passage(library, monkeypatch):
+    seen = []
+    monkeypatch.setattr(nodes.models, "ask_json", lambda name, schema, system, user, **k: seen.append(user) or schema(verdicts=[]))
+    nodes._check_with_llm([{"title": "River Law", "authors": ["Sol Orla"], "text": "Rivers move."}], [(0, {"text": "Sol Orla says that rivers move.", "refs": [1]})])
+    assert "[1] River Law, by Sol Orla\nRivers move." in seen[0]
+

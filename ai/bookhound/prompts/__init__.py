@@ -16,7 +16,7 @@ CURRENT = {
     "plan": "v1",          # split the question and choose tools
     "reflect": "v1",       # is anything missing
     "write": "v1",         # the answer, with citations. v2 asks for lists, tables and code, and was less reliable (decision 42)
-    "verify": "v1",        # does each passage support its claim
+    "verify": "v2",        # does each passage support its claim
     "suggest": "v1",       # what to ask next
     "identify": "v1",      # what a file is, from its first pages
     "progress": "v1",      # what the ingestion report means, for the owner

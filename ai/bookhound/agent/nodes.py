@@ -198,6 +198,15 @@ def _about_the_author(n: authors.Named | None) -> str:
     return f"\n\nThe passages are from books by {' and '.join(n.people)}. When a book has several authors, write what the book says, and not what one of them says."
 
 
+# A small model sometimes goes on after its answer and copies what it was told to repair, or talks about the draft. The reader knows of no draft.
+ECHO = re.compile(r"(?:^|\n)[^\n]*(?:these statements are not supported by their citations|\bfix or remove them\b).*", re.I | re.S)
+ABOUT_THE_DRAFT = re.compile(r"\byour draft\b|\bthe draft (?:contains?|has|says|states|suggest(?:s|ed)|claim(?:s|ed))\b", re.I)
+
+
+def _without_echo(text: str) -> str:
+    return "\n\n".join(p for p in ECHO.sub("", text).split("\n\n") if not ABOUT_THE_DRAFT.search(p)).strip()
+
+
 def write(s: State) -> State:
     emit, n = get_stream_writer(), s.get("named")
     critique = s.get("checks", {}).get("unsupported", [])
@@ -213,12 +222,14 @@ def write(s: State) -> State:
 
     asked = prompt(s["question"])
     if critique:
-        asked += f"\n\nYour draft:\n{s['draft']}\n\nThese statements are not supported by their citations. Fix or remove them:\n" + "\n".join(f"- {c['text']} ({c['reason']})" for c in critique)
+        asked += f"\n\nYour draft:\n{s['draft']}\n\nThese statements are not supported by their citations. Fix or remove them:\n" + "\n".join(f"- {c['text']} ({c['reason']})" for c in critique) + "\n\nWrite only the finished answer. Do not mention the draft or this list."
     emit({"type": "reset"})
     text = ""
     for t in models.stream_text("write", prompts.get("write"), asked):
         text += t
         emit({"type": "token", "text": t})
+    if critique and not (text := _without_echo(text)):
+        return {}
     if critique and _refuses(text) and s["checks"]["supported"]:  # what was supported is worth more than a refusal
         return {}
     gaps = s.get("gaps", [])
@@ -275,7 +286,8 @@ def split_claims(answer: str) -> list[dict]:
 def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> bool:
     """Fills in the verdicts. Returns False when any claim was left unjudged."""
     used = sorted({r for _, c in claims for r in c["refs"]})
-    body = "\n\n".join(f"[{r}] {evidence[r - 1]['text'][:3500]}" for r in used)
+    # With the authors, or "Penhallow explains it" is refused because an author seldom names themselves.
+    body = "\n\n".join(f"[{r}] {evidence[r - 1]['title']}{_by(evidence[r - 1].get('authors') or [])}\n{evidence[r - 1]['text'][:3500]}" for r in used)
     listing = "\n".join(f"claim {i}: {c['text']} (cites {c['refs']})" for i, c in claims)
     try:
         verdicts = {v.claim: v for v in models.ask_json("verify", Verdicts, prompts.get("verify"), f"Passages:\n{body}\n\nClaims:\n{listing}").verdicts}
@@ -292,6 +304,10 @@ def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> boo
 # "The passages do not mention X" credits nobody. "X does not recommend it" does, so a bare "not" is no denial.
 DENIES = re.compile(r"\b(?:no|none of the) (?:\w+ )?(?:books?|passages?|sources?|texts?|excerpts?)\b|\b(?:passages?|sources?|library|texts?|excerpts?)\b[^.]{0,40}\b(?:do|does|did|is|are)(?: not|n['’]t)\b"
                     r"|\bnot (?:attributed?|credit(?:ed)?|mention(?:ed)?|named?|found)\b", re.I)
+
+
+# "The passages say nothing about the price." No page can prove that, so it is not counted, as long as the sentence says nothing else.
+GAP = re.compile(r"^(?=.*\b(?:passages?|sources?|excerpts?|library|(?:provided|these|the) texts?)\b)(?=.*(?:\b(?:no|not|none|nor|neither|never|nothing|lacks?|without)\b|n['’]t\b))(?!.*(?:;|,\s*but\b|\balthough\b|\binstead\b|\bbecause\b)).*$", re.I | re.S)
 
 
 def _credited_wrongly(c: dict, s: State) -> str:
@@ -312,7 +328,7 @@ def verify(s: State) -> State:
     """Four checks, cheapest first: citations exist, sentences are cited, a named person is in the cited books, cited passages support the claim."""
     if s["answer"].startswith(NOT_FOUND):
         return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
-    claims, n = split_claims(s["answer"]), len(s["evidence"])
+    claims, n = [c for c in split_claims(s["answer"]) if c["refs"] or not GAP.match(c["text"])], len(s["evidence"])
     for c in claims:
         c["ok"], c["reason"] = True, ""
         if any(not 1 <= r <= n for r in c["refs"]):
