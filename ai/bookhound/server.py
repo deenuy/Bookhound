@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 from starlette.routing import Match
 
 from . import db, errors, evals, lifecycle, log, measures, tracing
-from .agent import ask, authors, coach, live, personal, spelling, warmth
+from .agent import ask, authors, coach, interviewer, live, personal, spelling, warmth
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
@@ -137,10 +137,11 @@ class AskIn(BaseModel):
     talk: Literal["short", "long"] = "short"  # half a minute or two minutes, for the coach
     reply_to: str | None = Field(None, max_length=300)  # the question of the interviewer that is open on the page
     read_as: Literal["question", "explanation"] | None = None  # when a reply was read the wrong way
+    practice: int | None = None  # the reply is for this question of the page Practise
 
     @model_validator(mode="after")
     def _short_question(self):
-        if len(self.question) > 2000 and not self.reply_to:
+        if len(self.question) > 2000 and not (self.reply_to or self.practice):
             raise ValueError("A question can have 2000 characters.")
         return self
 
@@ -188,14 +189,17 @@ def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
     if body.once:
         _may_personalise()
-    if (body.persona or body.reply_to) and not coach.is_on():
+    if (body.persona or body.reply_to or body.practice) and not coach.is_on():
         raise HTTPException(404, "The owner has not turned this on.")
+    practised = interviewer.saved(x_user, body.practice) if body.practice else None
+    if body.practice and not practised:
+        raise HTTPException(404, "This question is no longer kept for practice.")
     question, by_name = coach.called(body.question) if coach.is_on() else (body.question, False)
-    persona = "coach" if by_name or body.reply_to else body.persona or ""
+    persona = "coach" if by_name or body.reply_to or practised else body.persona or ""
     profile = personal.load(x_user)[0] if settings().personalise_ask else personal.Profile()
     notes = personal.compile(profile, body.once, persona)
-    return _answering(x_user, lambda emit: ask(question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups or bool(persona or body.reply_to), notes=notes,
-                                                  warm=warmth.of(profile, x_user), persona=persona, long=body.talk == "long", reply_to=body.reply_to or "", read_as=body.read_as or ("question" if by_name else "")))
+    return _answering(x_user, lambda emit: ask(question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups or bool(persona), notes=notes,
+                                                  warm=warmth.of(profile, x_user), persona=persona, long=body.talk == "long", reply_to=body.reply_to or "", read_as=body.read_as or ("question" if by_name else ""), practised=practised))
 
 
 @app.get("/personas")

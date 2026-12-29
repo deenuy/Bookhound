@@ -33,3 +33,9 @@ export function withPractice<T extends { answer: string; steps?: Step[] }>(t: T)
   const x = exercise(t);
   return x ? { ...t, answer: `${t.answer}\n\n${exerciseText(x)}` } : t;
 }
+
+/** When a question is asked again, in the words of the page. `due` is a day such as 2027-01-03. */
+export const returns = (due: string, language?: string) => `It comes back on ${new Date(`${due}T12:00`).toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" })}.`;
+
+/** A reply that was given marks. One that could not be judged has none. */
+export const marked = (blocks?: { type: string; most?: number | null }[] | null) => !!blocks?.some((b) => b.type === "marks" && b.most);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inMarks, notes, numbered } from "../answer.ts";
-import { choices, exerciseText, openQuestion, withPractice } from "../coach.ts";
+import { choices, exerciseText, marked, openQuestion, returns, withPractice } from "../coach.ts";
 import { toMarkdown } from "../markdown.ts";
 
 const LABEL = "Made-up data for practice";
@@ -45,4 +45,10 @@ test("the notes in marks follow the order of the page", () => {
   const b = { type: "marks" as const, question: "Q", points: [p(1, "no"), p(2, "yes"), p(3, "opposite")], mistakes: [], better: p(4, ""), worked: [], marks: [] };
   assert.deepEqual(inMarks(b).map((g) => g.map((s) => s.text)), [["P2"], ["P1"], ["P3"], ["P4"], []]);
   assert.deepEqual(notes("", [b], [1, 2, 3, 4].map((n) => ({ n, document_id: n, page: 1 }))).list.map((s) => s.n), [2, 1, 3, 4]);
+});
+
+test("only a reply with marks can come back, and the page says when", () => {
+  assert.ok(marked([{ type: "marks", most: 20 }]));
+  for (const b of [null, undefined, [], [{ type: "abstain" }], [{ type: "marks", most: null }]]) assert.equal(marked(b), false);
+  assert.match(returns("2027-01-03", "en-GB"), /^It comes back on Sunday,? 3 January\.$/);
 });

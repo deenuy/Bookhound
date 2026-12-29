@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 from test_blocks import EVIDENCE, say
 from test_coach import asked, coached, spoken  # noqa: F401
 from test_models import REPLIES, SEEN, live  # noqa: F401
@@ -276,10 +277,47 @@ def test_what_a_reader_wrote_stays_out_of_a_trace_that_shows_text(monkeypatch):
     assert seen[-1]["input"] == "a question"  # and the owner's setting holds for everything else
 
 
+# --- on another day
+
+@pytest.fixture
+def kept(conversation):
+    """The practical question of that conversation, kept for another day as the api keeps it."""
+    steps = db.one("SELECT steps FROM agent_runs WHERE user_id='me' AND answer IS NOT NULL ORDER BY created_at DESC LIMIT 1")["steps"]
+    x = next(s["exercise"] for s in steps if s.get("exercise"))
+    row = db.one("INSERT INTO practice_questions (user_id, question, about, exercise, marks, due, marked_at) VALUES ('me', %s, 'How does rank fusion work?', %s, '{}', current_date, now()) RETURNING id", (x["question"], Jsonb(x)))
+    yield row["id"], x
+    db.rows("DELETE FROM practice_questions WHERE user_id='me'")
+
+
+def test_a_saved_question_goes_through_the_same_interviewer(kept):
+    practice, x = kept
+    o = interviewer.saved("me", practice)
+    assert (o.question, o.about, o.exercise) == (x["question"], "How does rank fusion work?", x)
+    assert interviewer.saved("ann", practice) is None and interviewer.saved("me", practice + 1) is None  # nobody else's, and none that is gone
+    REPLIES.update({"MarkingData": [form(**WITH)], "Verdicts": [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})]})
+    SEEN.clear()
+    r = ask(REPLY, Scope("me"), persona="coach", read_as="explanation", practised=o)
+    assert names() == ["MarkingData", "Verdicts"] and r["answer_blocks"][0]["question"] == x["question"] and r["checks"]["marked"] and r["persona"] == "interviewer"
+
+
+def test_a_point_from_a_document_that_opted_out_goes_to_no_model(kept):
+    _, x = kept
+    ids = list({d for p in x["points"] for d in p["documents"]})
+    assert ids and interviewer._allowed(x, Scope("me"))["points"] == x["points"]
+    shelves = [r["collection"] for r in db.rows("SELECT DISTINCT collection FROM documents WHERE id = ANY(%s)", (ids,))]
+    db.rows("UPDATE collections SET ai_enabled = false WHERE name = ANY(%s)", (shelves,))
+    try:
+        assert interviewer._allowed(x, Scope("me"))["points"] == []
+    finally:
+        db.rows("UPDATE collections SET ai_enabled = true WHERE name = ANY(%s)", (shelves,))
+    assert interviewer._allowed(x | {"points": [{"text": "Gone.", "documents": [0]}]}, Scope("me"))["points"] == []  # a deleted document
+
+
 def test_a_reply_can_be_longer_than_a_question(library, monkeypatch):
     monkeypatch.setattr(settings(), "feature_persona_agents", True)
     c, me = TestClient(app), {"x-user": "me"}
     assert c.post("/ask", json={"question": "a " * 1200}, headers=me).status_code == 422
     assert c.post("/ask", json={"question": "a " * 1200, "reply_to": ASKED}, headers=me).status_code == 200
+    assert c.post("/ask", json={"question": REPLY, "practice": 1}, headers={"x-user": "nobody"}).status_code == 404
     monkeypatch.setattr(settings(), "feature_persona_agents", False)
-    assert c.post("/ask", json={"question": REPLY, "reply_to": ASKED}, headers=me).status_code == 404
+    assert c.post("/ask", json={"question": REPLY, "reply_to": ASKED}, headers=me).status_code == 404 and c.post("/ask", json={"question": REPLY, "practice": 1}, headers=me).status_code == 404

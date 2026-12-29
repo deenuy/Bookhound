@@ -13,7 +13,7 @@ import { Export } from "./Export";
 import { Feedback } from "./Feedback";
 import { Icon, type IconName } from "./Icon";
 import { NameCheck } from "./NameCheck";
-import { Practice } from "./Practice";
+import { KeepForPractice, Practice } from "./Practice";
 import { Copy, Prose } from "./Prose";
 import { StoriesFor } from "./Stories";
 import { Problem, Type } from "./ui";
@@ -139,6 +139,7 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
       {next.length > 0 && turns.at(-1)?.closing && <p className={look.lead}>{turns.at(-1)!.closing!.lead}</p>}
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q.query}><button type="button" data-click="follow-up" title={q.query} onClick={() => ask(q.query)}><Icon name="follow" />{q.label}</button></li>)}</ul>}
       {setting && !turns.at(-1)?.steps.some((s) => s.name === "suggest") && <p className={look.setting} role="status">Setting a question to practise</p>}
+      {!busy && !printing && agents.length > 0 && turns.at(-1)?.checks?.marked && turns.at(-1)?.id && <KeepForPractice key={turns.at(-1)!.id} run={turns.at(-1)!.id!} blocks={turns.at(-1)!.blocks} />}
       {explain.length > 0 && <ul className={look.next} aria-label="Questions to explain">{explain.map((q) => <li key={q.question}><button type="button" data-click="coach.explain" aria-pressed={open === q.question} onClick={() => setPicked(q.question)}><b>Explain this</b>{q.question}</button></li>)}</ul>}
       <Problem text={error} />
       {!scope && !busy && <NameCheck text={text} notebook={notebook} onUse={setText} />}

@@ -149,16 +149,18 @@ def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
         thread_id: uuid.UUID | None = None, follow_ups: bool = False, notes: personal.Notes = personal.Notes(), keep: bool = True,
         warm: warmth.Warmth = warmth.OFF, persona: str = "", long: bool = False,
-        reply_to: str = "", read_as: str = "") -> dict:
+        reply_to: str = "", read_as: str = "", practised: interviewer.Open | None = None) -> dict:
     """Runs the graph, streams progress through `emit`, stores the run and returns it. Without `keep` it is a trial: only its cost is counted.
     `persona` is "" or "coach", and `long` asks the coach for two minutes.
-    `reply_to` is the question of the interviewer that is open. `read_as` is what the reader says the text is, a question or an explanation, when it was read the wrong way."""
+    `reply_to` is the question of the interviewer that is open. `read_as` is what the reader says the text is, a question or an explanation, when it was read the wrong way.
+    `practised` is a question that comes back on another day, and takes the place of `reply_to`."""
     rid = str(uuid.uuid4())
     tracing.run_id.set(rid)
     scope.for_ai = True  # the agent never sees a collection that opted out
     start, steps, state, result = time.monotonic(), [], {}, None
     asked = interviewer.past(scope.user, thread_id) if persona or reply_to else []
-    reply = {"open": o, "reply": question, "read_as": read_as} if reply_to and (o := interviewer.find(reply_to, asked)) else None
+    waits = practised or (interviewer.find(reply_to, asked) if reply_to else None)
+    reply = {"open": waits, "reply": question, "read_as": read_as} if waits else None
     persona = persona or ("coach" if reply else "")
     if keep:
         _begin(rid, question, scope, thread_id, notes.mark, "interviewer" if reply else persona)
@@ -166,7 +168,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     lines = None if reply else warmth.wrap(question, scope, warm, rid, keep)
     opening = lines and lines.opening()
     emit({"type": "started", "id": rid} | ({"opening": opening} if opening else {}))
-    given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in asked]}
+    given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]}
     with tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in _run(rid, given, persona, reply, keep):
             if kind == "values":

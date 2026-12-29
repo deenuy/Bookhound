@@ -55,10 +55,10 @@ export async function notebooks(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // One row per conversation, named after its first question, and one per distinct search.
+  // One row per conversation, named after its first question, and one per distinct search. A practice begins with a reply, so it is named after the question that was asked.
   app.get<{ Querystring: { limit?: string } }>("/recent", (req) =>
     rows(`SELECT * FROM (
-        SELECT 'ask' AS kind, r.id::text AS id, r.question AS text, t.at, r.pinned, r.notebook_id
+        SELECT 'ask' AS kind, r.id::text AS id, CASE WHEN r.made_with->>'persona' = 'interviewer' THEN coalesce(jsonb_path_query_first(r.steps, '$[*].reply_to') #>> '{}', r.question) ELSE r.question END AS text, t.at, r.pinned, r.notebook_id
         FROM (SELECT coalesce(thread_id, id) AS id, max(created_at) AS at FROM agent_runs WHERE user_id = $1 GROUP BY 1) t JOIN agent_runs r ON r.id = t.id
         UNION ALL
         SELECT 'search', query, query, max(created_at), bool_or(pinned), notebook_id FROM searches WHERE user_id = $1 GROUP BY query, notebook_id
