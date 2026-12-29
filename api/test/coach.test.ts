@@ -119,6 +119,14 @@ test("only a reply with marks can be kept", async () => {
   assert.ok(readFileSync(join(root, "ai/bookhound/agent/questions.py"), "utf8").includes('DIAGRAM = "Can you explain this diagram in your own words?"'), "the interviewer asks it in the same words");
 });
 
+test("a reply to the CFO is named after who asked, and is not kept for the interview coach", async () => {
+  await clear();
+  const run = await reply(18);
+  await q(`UPDATE agent_runs SET made_with = '{"persona": "interviewer", "asked_by": "cfo"}' WHERE id = $1`, [run]);
+  assert.equal((await keep(ann, run)).status, 400);
+  assert.equal((await call(ann, `/threads/${run}`)).data[0].persona, "cfo");
+});
+
 test("a practice stands in the list of conversations under the question and not under the reply", async () => {
   const run = randomUUID();
   await q(`INSERT INTO agent_runs (id, user_id, question, answer, made_with, steps) VALUES ($1, $2, 'The small one.', 'Marked.', '{"persona": "interviewer"}', $3)`, [run, ann, JSON.stringify([{ type: "step", name: "hear", reply_to: X.question }])]);

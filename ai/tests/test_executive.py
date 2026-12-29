@@ -306,7 +306,7 @@ def test_the_next_question_is_about_the_weakest_line_or_something_else():
 @pytest.fixture
 def meeting(advised):
     """A briefing with the questions of the CFO, and a way to write back."""
-    first, _ = advised(QUESTION, told(), follow_ups=True, Board=[json.dumps(BOARD)])
+    first, _ = advised("Should we use reciprocal rank fusion?", told(), follow_ups=True, Board=[json.dumps(BOARD)])
 
     def write(text, reply_to=BOARD["questions"][0]["question"], **more):
         return advised(text, thread=uuid.UUID(first["id"]), reply_to=reply_to, **({"verdicts": (GOOD,)} | more))

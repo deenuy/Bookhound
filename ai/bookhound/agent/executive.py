@@ -158,7 +158,7 @@ def board(s: State) -> State:
     """Three questions, in one call and in place of the suggestions. No answers stand beside them: this runs after the check, so they would be unchecked, and reading an answer is no practice."""
     if not s["evidence"] or s.get("kind") == "navigational":
         return {}
-    decision = any(b["type"] == "brief" and b["mode"] == "decision" for b in s["answer_blocks"])
+    decision = any(b["type"] == "brief" and b["mode"] == "decision" for b in s.get("answer_blocks") or [])
     before = [s["question"], *s.get("before", [])]
     given = f"Their question: {s.get('typed') or s['question']}\n\nThe briefing:\n{s['answer']}\n\nPassages:\n{nodes._passages(s['evidence'], 700)}"
     if len(before) > 1:

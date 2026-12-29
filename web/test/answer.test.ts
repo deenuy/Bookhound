@@ -9,6 +9,7 @@ const ALL = [
   { type: "book_list", items: [{ document_id: 7, title: "Rivers", authors: [], citations: [] }] }, { type: "steps", items: [s] }, { type: "script", sentences: [s, s], parts: [{ title: "Why", start: 1 }] },
   { type: "diagram", arrows: [{ ...s, source: "A", label: "feeds", target: "B" }] },
   { type: "marks", question: "Why?", points: [{ ...s, said: "yes" }], mistakes: [], better: s, worked: [], marks: [{ name: "correct", score: 4, reason: "Fine." }], total: 4, most: 4 },
+  { type: "brief", mode: "decision", so_what: s, reasons: [s], pick: { option: "Buy", text: "Buy it." }, needs: ["the price"], numbers: [{ text: "40", citations: c, origin: "page" }], settled: true },
   { type: "abstain", reason: "Not here.", library_boundary: "I read 3 passages." }, { type: "markdown", text: "**x**" }];
 
 test("every type of block can be drawn", () => {
@@ -17,7 +18,7 @@ test("every type of block can be drawn", () => {
 });
 
 test("an unknown or broken block sends the whole answer back to text", () => {
-  for (const b of [{ type: "pie_chart", text: "x" }, { type: "toString" }, null, "x", { type: "summary", sentences: [] }, { type: "summary", sentences: [{ text: 4 }] }, { type: "definition", term: "x" },
+  for (const b of [{ type: "pie_chart", text: "x" }, { type: "toString" }, null, "x", { type: "summary", sentences: [] }, { type: "summary", sentences: [{ text: 4 }] }, { type: "definition", term: "x" }, { type: "brief", mode: "memo", reasons: [], needs: [], numbers: [] },
     { type: "compare_table", columns: ["", "A"], rows: [[s]] }, { type: "markdown", text: "x", citations: "no" }].filter((b: any) => b?.text !== "x" || b.type !== "markdown"))
     assert.equal(drawable([...ALL, b]), null, JSON.stringify(b));
   assert.equal(drawable([]), null); assert.equal(drawable(undefined), null); assert.equal(drawable({}), null);
@@ -53,6 +54,11 @@ test("a copy has the numbers of the page and lists only what is cited", () => {
 test("the text of a block in Markdown is read for its notes, and the words of the program are not", () => {
   const shown: Block[] = [{ type: "markdown", text: "- One [2]\n- Two [1]" }, { type: "markdown", text: "See [7]", own: true }];
   assert.deepEqual(notes("", shown, FOUND).list.map((s) => s.n), [2, 1]);
+});
+
+test("the notes of a briefing begin with what it means, and the suggestion has none", () => {
+  const b: Block = { type: "brief", mode: "decision", so_what: says(2), reasons: [says(1), says(9)], pick: { option: "Buy", text: "Buy it [7]." }, needs: [], numbers: [], settled: true };
+  assert.deepEqual(notes("", [b], FOUND).list.map((x) => x.n), [2, 1, 9]);
 });
 
 test("older answers have questions without labels", () => {

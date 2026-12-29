@@ -86,7 +86,7 @@ The path is fixed and the model fills in the content. Limits are two extra resea
 | `blocks` | While the answer is written, as far as it goes and with `draft`, and once when it is whole |
 | `token` | The text of the answer, for a page that does not know blocks |
 | `done` | The answer is checked and stored. It holds `answer`, `answer_blocks`, `sources` and `checks` |
-| `step` named `suggest` | After `done`: `follow_ups` with a label and a question each, or from the coach `exercise` and `interview` |
+| `step` named `suggest` | After `done`: `follow_ups` with a label and a question each, or from an agent `interview`, and from the coach `exercise` too |
 | `step` named `hear` | A reply to the interviewer was read as a question or as an explanation, in `read`. `reply_to` has the question that it is for |
 
 A list of books is made in `write` from the catalogue and from the books that the search found. The model only chooses among them. `ANSWER_MODE=prose` gives running text, which is also used when a form can not be filled in twice.
@@ -228,7 +228,18 @@ flowchart LR
 | `hear` | Decides whether a text explains or asks. Fixed rules first, and in doubt it is a question | none or one |
 | `mark` | Compares the reply with passages that were searched for the interviewer's question, never for the reply. Code makes the marks from the points (`rubric.py`) | one, and one for the check |
 
-A question on the reader's own life is answered without a search and without a model. The page then shows the stories of the reader that share words with it, matched in the browser.
+The executive advisor is the same graph once more, and decision 61 has the reasons. `@exec`, `@cxo` and `@cfo` call it.
+
+| Step | What it does | Model calls |
+| --- | --- | --- |
+| `frame`, `shorten` | Choose what the briefing is for (a decision, an explanation or the risks), and make long sentences shorter | none, and one at most |
+| `verify` | One check more: each number stands in a passage that its sentence cites, or in the reader's words. Then code decides whether the suggestion may be shown | as in Ask Bookhound |
+| `board` | One to three questions that a CFO would ask. Code drops one that breaks the rules | one, in place of the suggestions |
+| `hear`, `mark` | A reply runs through the interviewer. On a decision it has lines of its own, such as the decision first and the cost of a mistake | as above |
+
+A reply to the CFO is kept as `interviewer` with `asked_by`, so every count that leaves out one leaves out the other. It is not offered for practice on another day.
+
+A question on the reader's own life is, by the coach, answered without a search and without a model. The page then shows the stories of the reader that share words with it, matched in the browser.
 
 | Table | What it keeps | Who writes it |
 | --- | --- | --- |

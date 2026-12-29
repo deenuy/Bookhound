@@ -152,3 +152,17 @@ What was left out:
 - Improving a reader's story. A model that polishes adds what did not happen, and in an interview that is a lie.
 - A forecast of what each reader will forget. It needs many results of one person, and a fixed rule can be explained in one line.
 - Listening and speaking. Replies are typed or dictated, and nothing is read out.
+
+**61. An executive advisor suggests, and says which part is a suggestion.** Someone who has to decide needs one clear line first, and no page of a book says what this company should do. So a briefing has three sorts of text, and the page shows which is which. The reasons and the options come from pages and are checked like any answer. The suggestion is a judgement: it stands under its own label, has no note and is never counted as backed. Code shows it only after the check, only while two reasons are left, and only when it names an option from the briefing and brings no number of its own. Otherwise the reader is told that the books do not settle it. What is still needed is a list for the reader to fill in.
+
+Every number needs an origin. It stands in a passage that its sentence cites, or the reader typed it, and code compares them. A sentence with another number is written once more and then taken out, and its figure is asked for. An invented return on investment looks like any other number in a board paper, so the model may not offer an assumption either.
+
+Then a CFO asks one short question. The reply runs through the interviewer of decision 60, with lines for a decision. To choose another option than the one suggested costs nothing, because no page is against it. A number in the reply that stands nowhere is pointed out. What would change somebody's mind is there or not there, and never right or wrong. Whoever wants to see the answer gets the points of the pages without a score.
+
+What was left out:
+
+- Calculated numbers, such as savings over three years. They need the reader's own figures and a place to type them, and a wrong formula would look checked.
+- A search on the internet for market figures. Every statement comes from the library.
+- A long memo. The lines for a meeting can be copied, and a page of text around them would hold little that is backed.
+- Replies to the CFO on the page Practise. A question that comes back is marked as the interview coach does it, with other lines.
+- A test set of its own. How good the briefings are has to be read before the agent is turned on.

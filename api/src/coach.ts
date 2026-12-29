@@ -65,12 +65,13 @@ export async function coach(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Everything comes from the reader's own marked reply, and nothing from the request but its id.
+  // Everything comes from the reader's own marked reply, and nothing from the request but its id. A question that comes back is answered as the interview coach marks it,
+  // so a reply to another agent (`asked_by`) is not kept: its lines are other ones.
   app.post<{ Body: { run?: unknown } }>("/practice", async (req) => {
     mustBeOn();
     const run = String(req.body?.run ?? "");
     const found = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(run) ? await rows<{ at: Date; thread: string; b: Marks }>(`SELECT r.created_at AS at, coalesce(r.thread_id, r.id) AS thread, b
-      FROM agent_runs r, jsonb_path_query(r.answer_blocks, '$[*] ? (@.type == "marks")') b WHERE r.user_id = $1 AND r.id = $2 AND r.made_with->>'persona' = 'interviewer' LIMIT 1`, [req.user, run]) : [], r = found[0];
+      FROM agent_runs r, jsonb_path_query(r.answer_blocks, '$[*] ? (@.type == "marks")') b WHERE r.user_id = $1 AND r.id = $2 AND r.made_with->>'persona' = 'interviewer' AND NOT r.made_with ? 'asked_by' LIMIT 1`, [req.user, run]) : [], r = found[0];
     if (!r?.b.most) throw wrong("Only a reply with marks can be practised again.");
     if (r.b.question === NEEDS_DIAGRAM) throw wrong("This question belongs to its diagram, so it can not come back alone.");
     // The made-up data of the question, from the conversation in which it was asked. In a practice there is none, and then the saved one stays.

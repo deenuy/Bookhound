@@ -16,6 +16,8 @@ test("@ opens at the start or after a space, and nowhere else", () => {
 test("the list is filtered by the handle and by each word of the name", () => {
   assert.deepEqual(matching(all, ""), all); assert.deepEqual(matching(all, "CO"), [coach]); assert.deepEqual(matching(all, "int"), [coach]); assert.deepEqual(matching(all, "meet"), [other]);
   assert.deepEqual(matching(all, "oach"), []); assert.deepEqual(matching([], ""), []);
+  const adviser = { ...agent("exec", "Executive advisor"), also: ["cxo", "cfo"] };
+  for (const word of ["exec", "CF", "cxo", "adv"]) assert.deepEqual(matching([coach, adviser], word), [adviser], word);
 });
 
 test("choosing takes the @ out and leaves the rest as it was", () => {
