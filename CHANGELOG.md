@@ -10,13 +10,7 @@ Bookhound can live in your Documents folder on a Mac.
 
 ### Changed
 
-- Changed how the background services start on macOS, so Bookhound can live in your Documents folder without giving every script on the computer access to all your files. macOS asks once, and you can say yes to Bookhound's own programs only.
-
-## What's New in Bookhound 0.5.6 - 2026-12-28
-
-### Fixed
-
-- **What a reader notices.** What was wrong, and what happens now.
+- Changed how the background services start on macOS, so Bookhound can live in your Documents folder without giving every script on the computer access to all your files. macOS asks about the programs that Bookhound uses, and you can allow only those.
 
 ## What's New in Bookhound 0.5.5 - 2026-12-28
 
