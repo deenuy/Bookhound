@@ -76,5 +76,9 @@ class State(TypedDict, total=False):
     reply: str  # what the reader wrote to it
     read_as: str  # question or explanation
     reading: str  # how the reply used the data of the question: right, wrong or not_used
+    change: str  # the words of the reply that say what would change the decision
     options: list[dict]  # questions that could come next
+    door: str  # one more line for the guard, from a persona
+    cover: str  # one more line for the planner, from a persona
+    typed: str  # the words of the reader in this conversation. When it is there, every number of the answer needs an origin (numbers.py)
     shortened: bool  # the one try to make sentences easier to say is used

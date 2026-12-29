@@ -10,14 +10,18 @@ from .retrieval import search
 CHECKS = "4"  # a new number when a rule in measures.of_run, measures.labels or nodes.verify changes
 
 
-PERSONAS = {"coach": ("coach_write", "coach_shorten", "exercise"), "interviewer": ("intent", "mark")}  # the prompts that a persona has beside the usual ones
+PERSONAS = {"coach": ("coach_write", "coach_shorten", "exercise"), "interviewer": ("intent", "mark"),
+            "exec": ("exec_write", "coach_shorten", "exec_board"), "cfo": ("intent", "mark", "exec_mark")}  # the prompts that a persona has beside the usual ones
+
+
+REPLIES = {"interviewer": {}, "cfo": {"asked_by": "cfo"}}  # a reply is no answer. All are kept as `interviewer`, which is how every count leaves them out, and who asked stands beside it
 
 
 def made_with(persona: str = "") -> dict:
     """Codes only. It costs a few milliseconds, because the stamp reads one column of each document."""
     s = settings()
     return {"app": log.VERSION, "chat": "offline" if models.is_offline() else s.chat_model, "embed": s.embed_name, "rerank": s.rerank_model, "decide": s.decision_model, "checks": CHECKS, "library": library(),
-            "prompts": {n: prompts.label(n) for n in ("plan", "reflect", "write", "write_blocks", "verify", *PERSONAS.get(persona, ()))}, "search": {"rrf": search.RRF_K, "candidates": search.CANDIDATES, "rerank_depth": search.RERANK_DEPTH}} | ({"persona": persona} if persona else {})
+            "prompts": {n: prompts.label(n) for n in ("plan", "reflect", "write", "write_blocks", "verify", *PERSONAS.get(persona, ()))}, "search": {"rrf": search.RRF_K, "candidates": search.CANDIDATES, "rerank_depth": search.RERANK_DEPTH}} | ({"persona": "interviewer"} | REPLIES[persona] if persona in REPLIES else {"persona": persona} if persona else {})
 
 
 def library() -> str:

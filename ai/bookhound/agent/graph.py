@@ -19,6 +19,8 @@ every node be evaluated alone.
 
 The interview coach (coach.py) is the same graph with two more steps: `brief` before `write`, and `shorten` after it.
 
+The executive advisor (executive.py) is it once more: `frame` before `write`, the same `shorten` after it, and `board` at the end.
+
 After its answer comes a question to practise (practice.py), and a reply to that runs through `interview` (interviewer.py).
 
 Inside reflect and verify, a small decision model answers the yes/no questions it is sure about. The LLM handles the rest.
@@ -34,7 +36,7 @@ from .. import db, log, measures, provenance, tracing
 from ..config import settings
 from ..llm import models
 from ..retrieval.search import Scope
-from . import blocks, coach, interviewer, nodes, personal, practice, warmth
+from . import blocks, coach, executive, interviewer, nodes, personal, practice, warmth
 from .nodes import sources_of
 from .state import State
 
@@ -97,6 +99,8 @@ def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), l
 
 GRAPH = build()
 COACH = build(before=(coach.brief,), after=(coach.shorten,), last=practice.exercise)
+EXECUTIVE = build(before=(executive.frame,), after=(coach.shorten,), last=executive.board)
+GRAPHS = {"": GRAPH, "coach": COACH, "exec": EXECUTIVE}  # by the id in personal.AGENTS
 
 
 def after_hear(s: State) -> str:
@@ -132,7 +136,7 @@ OWN = own_story()
 
 
 def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
-    """The events of the graph that fits. A reply that turns out to be a question goes on to the coach, as the same answer."""
+    """The events of the graph that fits. A reply that turns out to be a question goes on to the agent that was asked, as the same answer."""
     how = {"stream_mode": ["custom", "values"], "config": {"recursion_limit": 20}}
     if reply:
         state = {}
@@ -143,7 +147,7 @@ def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
             return
         if keep:  # from here on it is an answer like any other
             db.rows("UPDATE agent_runs SET made_with=%s WHERE id=%s", (Jsonb(_made_with(persona, given["personal"].mark)), rid))
-    yield from (OWN if persona == "coach" and coach.PERSONAL.search(given["question"].strip()) else COACH if persona else GRAPH).stream(given, **how)
+    yield from (OWN if persona == "coach" and coach.PERSONAL.search(given["question"].strip()) else GRAPHS[persona]).stream(given, **how)
 
 
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
@@ -151,7 +155,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
         warm: warmth.Warmth = warmth.OFF, persona: str = "", long: bool = False,
         reply_to: str = "", read_as: str = "", practised: interviewer.Open | None = None) -> dict:
     """Runs the graph, streams progress through `emit`, stores the run and returns it. Without `keep` it is a trial: only its cost is counted.
-    `persona` is "" or "coach", and `long` asks the coach for two minutes.
+    `persona` is "" or the id of an agent, and `long` asks the coach for two minutes.
     `reply_to` is the question of the interviewer that is open. `read_as` is what the reader says the text is, a question or an explanation, when it was read the wrong way.
     `practised` is a question that comes back on another day, and takes the place of `reply_to`."""
     rid = str(uuid.uuid4())
@@ -161,14 +165,15 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     asked = interviewer.past(scope.user, thread_id) if persona or reply_to else []
     waits = practised or (interviewer.find(reply_to, asked) if reply_to else None)
     reply = {"open": waits, "reply": question, "read_as": read_as} if waits else None
-    persona = persona or ("coach" if reply else "")
+    persona = persona or (waits.by if waits else "")
+    replied = interviewer.KEPT[waits.by] if waits else ""  # the name under which a reply is kept
     if keep:
-        _begin(rid, question, scope, thread_id, notes.mark, "interviewer" if reply else persona)
+        _begin(rid, question, scope, thread_id, notes.mark, replied or persona)
     # The friendly lines go out with the events and are no part of what is saved, checked or returned.
     lines = None if reply else warmth.wrap(question, scope, warm, rid, keep)
     opening = lines and lines.opening()
     emit({"type": "started", "id": rid} | ({"opening": opening} if opening else {}))
-    given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]}
+    given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]} | (executive.lines(question) if persona == "exec" else {})
     with tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in _run(rid, given, persona, reply, keep):
             if kind == "values":
@@ -177,7 +182,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
                     result = _save(rid, question, scope, state, steps, start, keep)
                     closing = lines and lines.closing(state["checks"], state.get("gaps") or [])
                     root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}) | warmth.codes(warm, opening, closing))  # to compare answers by it
-                    result |= {"persona": ("interviewer" if state["checks"].get("marked") else persona) or None}  # as it is kept in made_with
+                    result |= {"persona": (replied if state["checks"].get("marked") else persona) or None}
                     emit({"type": "done", **result} | ({"closing": closing} if closing else {}))
                 continue
             if data["type"] == "step":

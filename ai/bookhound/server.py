@@ -133,7 +133,7 @@ class AskIn(BaseModel):
     thread_id: uuid.UUID | None = None
     history: list[dict] = []
     once: personal.Profile | None = None  # wishes for this answer only. They are not saved
-    persona: Literal["coach"] | None = None  # who answers. A typed @coach does the same for one question
+    persona: Literal["coach", "exec"] | None = None  # who answers. A typed name such as @coach does the same for one question
     talk: Literal["short", "long"] = "short"  # half a minute or two minutes, for the coach
     reply_to: str | None = Field(None, max_length=300)  # the question of the interviewer that is open on the page
     read_as: Literal["question", "explanation"] | None = None  # when a reply was read the wrong way
@@ -194,8 +194,8 @@ def do_ask(body: AskIn, x_user: str = Header()):
     practised = interviewer.saved(x_user, body.practice) if body.practice else None
     if body.practice and not practised:
         raise HTTPException(404, "This question is no longer kept for practice.")
-    question, by_name = coach.called(body.question) if coach.is_on() else (body.question, False)
-    persona = "coach" if by_name or body.reply_to or practised else body.persona or ""
+    question, by_name = personal.called(body.question) if coach.is_on() else (body.question, "")
+    persona = by_name or body.persona or ("coach" if body.reply_to or practised else "")
     profile = personal.load(x_user)[0] if settings().personalise_ask else personal.Profile()
     notes = personal.compile(profile, body.once, persona)
     return _answering(x_user, lambda emit: ask(question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups or bool(persona), notes=notes,

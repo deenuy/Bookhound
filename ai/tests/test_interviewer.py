@@ -142,6 +142,7 @@ def test_every_type_of_block_was_decided_on():
     ref = s.citations
     one = [blocks.Summary(sentences=[s]), blocks.CompareTable(columns=["", "A"], rows=[[s, s]]), blocks.Definition(term="Delta", definition="Land.", citations=ref), blocks.Steps(items=[s]), blocks.Script(sentences=[s]),
            blocks.Diagram(arrows=[blocks.Arrow(text="A feeds B.", citations=ref, source="A", label="feeds", target="B")]),
+           blocks.Brief(mode="decision", so_what=s, reasons=[s], pick=blocks.Pick(option="A", text="Take A.")),
            blocks.Marks(question="Q", points=[blocks.Point(text="P", citations=ref, about="what", said="yes")], mistakes=[blocks.Mistake(text="M", citations=ref, said="x")], better=blocks.Said(text="B", citations=ref), worked=[blocks.Method(text="W", citations=ref)])]
     types = {t.model_fields["type"].default for t in typing.get_args(typing.get_args(blocks.Block)[0])}
     assert {b.type for b in one} | NO_CHECK == types and all(blocks.statements(b) for b in one)

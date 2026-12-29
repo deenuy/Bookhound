@@ -23,7 +23,6 @@ _log = log.get()
 EASY, LONG = 15, 18  # words in a sentence: easy to say, and too long to say in one breath
 PACE = 135           # words a minute, a calm speaking voice
 
-HANDLE = re.compile(r"^\s*@coach\b[\s,:]*", re.I)
 DESIGN = re.compile(r"^how\s+(?:would|do|should|can)\s+(?:you|i|we|one)\s+(?:design|architect)\b|^(?:please\s+)?(?:design|architect)\s+(?:an?|the|your|our|me|us)\b|\bsystem design (?:of|for)\b|\bhow would (?:you|i|we) build\b", re.I)
 TWO_MINUTES = re.compile(r"\b(?:two|2)[ -]?min(?:ute)?s?\b", re.I)
 # These ask for something that the reader lived through, and no book holds that.
@@ -33,12 +32,6 @@ PERSONAL = re.compile(r"^(?:tell me about (?:a time|yourself|your)\b|(?:describe
 
 def is_on() -> bool:
     return settings().feature_persona_agents and settings().answer_mode == "blocks"
-
-
-def called(question: str) -> tuple[str, bool]:
-    """The question without a typed `@coach`, and whether it stood there."""
-    rest = HANDLE.sub("", question).strip()
-    return (rest, True) if rest != question.strip() and len(rest) > 1 else (question, False)
 
 
 def form_for(question: str, kind: str, long: bool) -> str:
@@ -104,14 +97,19 @@ def same_thing(new: str, old: str) -> bool:
     return 0 < longest(new) < longest(old) and set(NUMBER.findall(new)) <= set(NUMBER.findall(old)) and offline.overlap(new, old) >= 0.6
 
 
+def _aloud(b: blocks.Script | blocks.Brief) -> list:
+    """What is said aloud: a script, or the lines of a briefing (executive.py)."""
+    return b.sentences if isinstance(b, blocks.Script) else [x for x in (b.so_what, *b.reasons, b.pick) if x]
+
+
 def shorten(s: State) -> State:
     """Long sentences again, in one call for all of them. Each keeps its place and its citations, and the check that follows reads the new words."""
     from .graph import MAX_SECONDS
     made = blocks.read(s.get("answer_blocks"))
-    script = next((b for b in made if b.type == "script"), None)
+    script = next((b for b in made if b.type in ("script", "brief")), None)
     if not script or s.get("shortened") or models.is_offline() or time.monotonic() - s["started"] > MAX_SECONDS:
         return {}
-    long = {i: x.text for i, x in enumerate(script.sentences, 1) if counts([x.text])["long"]}
+    long = {i: x.text for i, x in enumerate(_aloud(script), 1) if counts([x.text])["long"]}
     if not long:
         return {}
     nodes._step("write", "Making long sentences easier to say")
@@ -123,7 +121,9 @@ def shorten(s: State) -> State:
     better = {x.n: t for x in out if x.n in long and same_thing(t := " ".join(blocks.NUMBERS.sub("", x.text).split()), long[x.n])}
     if not better:
         return {"shortened": True}
-    new = blocks.Script(sentences=[x.model_copy(update={"text": better.get(i, x.text)}) for i, x in enumerate(script.sentences, 1)], parts=script.parts)
+    new = script.model_copy(deep=True)
+    for i, x in enumerate(_aloud(new), 1):
+        x.text = better.get(i, x.text)
     after, before, now = [new if b is script else b for b in made], blocks.as_text([script]), blocks.as_text([new])
     get_stream_writer()({"type": "blocks", "blocks": blocks.dump(after)})
     return {"shortened": True, "answer_blocks": blocks.dump(after), "answer": s["answer"].replace(before, now), "draft": s["draft"].replace(before, now)}

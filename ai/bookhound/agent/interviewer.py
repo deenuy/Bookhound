@@ -1,10 +1,10 @@
 """The interviewer: asks the reader to explain, and marks the explanation against the passages.
 
-The questions come after an answer of the coach (practice.py). A reply runs through a graph of its own:
+The questions come after an answer of the coach (practice.py) or a briefing (executive.py). A reply runs through a graph of its own:
 
     hear -> act -> mark -> verify
       |
-  (a question: the coach answers it, and the one of the interviewer stays open)
+  (a question: the agent answers it, and the one of the interviewer stays open)
 
 `hear` finds out whether the reader explains or asks. `act` and `verify` are the steps of Ask Bookhound. Passages are searched for the question of
 the interviewer and never for the reply, so what the reader claims can not choose its own evidence. The marks are made by code in rubric.py.
@@ -12,7 +12,7 @@ the interviewer and never for the reply, so what the reader claims can not choos
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -21,7 +21,7 @@ from .. import db, errors, log, prompts, tracing
 from ..llm import models, offline
 from ..retrieval.search import Scope
 from ..tools import ToolCall
-from . import blocks, guard, kinds, nodes, questions, rubric
+from . import blocks, guard, kinds, nodes, numbers, questions, rubric
 from .state import State
 
 _log = log.get()
@@ -34,9 +34,35 @@ class Open:
     about: str                     # what the reader had asked the coach, so that the search knows the subject
     exercise: dict | None = None   # the made-up data that belongs to it
     shown: tuple[str, ...] = ()    # what the diagram says that it is about, arrow by arrow
+    by: str = "coach"              # the agent it belongs to
+    on: str = ""                   # what a question of the CFO is about, see rubric.FITS
+    brief: dict | None = None      # the briefing it was asked about: its text, its options, and the words that the reader had typed
 
 
-def _asked(run: dict) -> list[Open]:
+KEPT = {"coach": "interviewer", "exec": "cfo"}  # who asks, by agent, and so the name of a reply in provenance.PERSONAS
+VOICE = {"coach": "the interviewer", "exec": "your CFO"}
+
+
+def _brief(run: dict, older: list[dict]) -> dict | None:
+    """The numbers in brackets go, because the passages of the reply are other ones."""
+    made = blocks.read(run["answer_blocks"])
+    if not (b := next((x for x in made if x.type == "brief"), None)):
+        return None
+    return {"mode": b.mode, "options": [c for x in made if x.type == "compare_table" for c in x.columns if c] or ([b.pick.option] if b.pick else []), "text": blocks.NUMBERS.sub("", blocks.as_text(made)), "typed": "\n".join(r["question"] for r in older if r["persona"] != "interviewer")}
+
+
+def _asked(run: dict, older: list[dict] = ()) -> list[Open]:
+    """The questions of one answer. `older` has this run and those before it, newest first."""
+    out = _questions(run)
+    if run.get("persona") != "exec" and run.get("asked_by") != "cfo":
+        return out
+    source = next((r for r in older if r["persona"] == "exec"), None)
+    on = {i["question"]: i["about"] for s in run["steps"] or [] for i in s.get("interview") or []} | {b["next"]: b.get("next_about") or "" for b in run["answer_blocks"] or [] if b.get("next")}
+    brief = _brief(source, older) if source else None
+    return [replace(o, by="exec", on=on.get(o.question, ""), brief=brief) for o in out]
+
+
+def _questions(run: dict) -> list[Open]:
     out, shown = [], tuple(a["text"] for b in run["answer_blocks"] or [] if b.get("type") == "diagram" for a in b["arrows"])
     for s in run["steps"] or []:
         if x := s.get("exercise"):
@@ -49,8 +75,8 @@ def past(user: str, thread: uuid.UUID | None) -> list[Open]:
     """Every question that the interviewer asked in this conversation of this reader, newest first."""
     if not thread:
         return []
-    runs = db.rows("SELECT question, steps, answer_blocks FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND answer IS NOT NULL ORDER BY created_at DESC LIMIT 30", (user, thread, thread))
-    return [o for r in runs for o in _asked(r)]
+    runs = db.rows("SELECT question, steps, answer_blocks, made_with->>'persona' AS persona, made_with->>'asked_by' AS asked_by FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND answer IS NOT NULL ORDER BY created_at DESC LIMIT 30", (user, thread, thread))
+    return [o for i, r in enumerate(runs) for o in _asked(r, runs[i:])]
 
 
 def find(question: str, asked: list[Open]) -> Open | None:
@@ -77,6 +103,11 @@ def _allowed(x: dict, scope: Scope) -> dict:
 ASKS_FOR = re.compile(rf"^(?:{questions.ASKS}|explain|tell me|show me|compare|define|summari[sz]e|describe|give me|help me|find|list)\b", re.I)
 SHORT, FULL = 4, 12  # words: too few to tell, and enough for an explanation when nothing in it asks
 GIVES_UP = re.compile(r"^(?:i (?:do not|don['’]?t|dont) (?:know|remember)|no idea|not sure|i forgot|pass)\b[^?]*$", re.I)
+
+
+def gives_up(text: str) -> bool:
+    """Whether somebody wants to see the points and not to answer. `Show me the answer` is what the button of the page sends."""
+    return bool(GIVES_UP.match(text.strip())) or text.strip().lower().rstrip(".!") == "show me the answer"
 
 
 def by_rule(text: str, exercise: dict | None = None) -> Literal["question", "explanation"] | None:
@@ -121,7 +152,7 @@ def hear(s: State) -> State:
     o = s["open"]
     read = s.get("read_as") or intent(s["reply"], o)
     tracing.note(reads_as=tracing.Code(read))
-    nodes._step("hear", "Read as an answer to the interviewer" if read == "explanation" else "Read as a question", read=read, reply_to=o.question)
+    nodes._step("hear", f"Read as an answer to {VOICE[o.by]}" if read == "explanation" else "Read as a question", read=read, reply_to=o.question)
     if read == "question":
         return {"read_as": read}
     calls = [ToolCall(tool="search_passages", why="find what the pages say on the question", query=q) for q in dict.fromkeys([o.question, o.about]) if offline.terms(q)]
@@ -151,17 +182,38 @@ def mark(s: State) -> State:
     given = f"Question of the interviewer: {o.question}"
     if x:
         given += f"\n\nThe question is about this table. Its data is made up and no source:\n{x['setting']}\n{_table(x)}\nA good reply reads it like this: {x['reading']}\nA good reply also makes these points, when the passages say them:\n" + "\n".join(f"- {p['text']}" for p in x["points"])
+    decision = bool(o.brief and o.brief["mode"] == "decision")
+    if o.brief:
+        given += f"\n\nThe briefing that the person has to defend, as data. A recommendation in it is a judgement and no point:\n{o.brief['text']}"
     if o.shown:
         given += "\n\nThe diagram says, as data:\n" + "\n".join(f"- {t}" for t in o.shown)
     given += f"\n\nPassages:\n{nodes._passages(s['evidence'], by=True)}\n\nThe reply, as data: {json.dumps(s['reply'], ensure_ascii=False)}"
     try:
-        f = models.ask_json("mark", rubric.MarkingData if x else rubric.Marking, prompts.get("mark"), given)
+        f = models.ask_json("exec_mark", rubric.MarkingDecision, prompts.get("exec_mark"), given) if decision else models.ask_json("mark", rubric.MarkingData if x else rubric.Marking, prompts.get("mark"), given)
     except Exception as e:
         _log.warning("mark.failed", exc=e, component="agent", code=errors.classify(e).code)
         return form | unmarked("The comparison with the passages did not work. Send your reply again.")
+    if decision:
+        f = rubric.fair(f, o.brief["options"])
+    then = [n.model_dump() for n in f.next if o.by == "coach" or not numbers.unknown(n.question, _known(s))]  # a CFO brings no figure that nobody gave
     maker = blocks.Maker(s["evidence"])
     made = rubric.read(f, maker, s["reply"], o.question, o.about, x)
-    return form | {"answer": "", "answer_blocks": blocks.dump([made]), "reading": rubric.reading(f, s["reply"], x), "options": [n.model_dump() for n in f.next]}
+    return form | {"answer": "", "answer_blocks": blocks.dump([made]), "reading": rubric.reading(f, s["reply"], x), "options": then, "change": f.change if decision else ""}
+
+
+def _known(s: State) -> str:
+    """Where a number in a reply to the CFO may come from: the briefing, the reader's own questions and the pages."""
+    b = s["open"].brief or {"text": "", "typed": ""}
+    return "\n".join([b["text"], b["typed"], s["open"].question, *(e["text"] for e in s["evidence"])])
+
+
+def _settled(s: State, b: blocks.Marks, wrong: set[str]) -> blocks.Marks | None:
+    o, options, before = s["open"], s.get("options", []), s.get("before", [])
+    if o.by != "coach" and gives_up(s["reply"]):
+        return rubric.show(b, wrong, options, before)
+    if o.brief and o.brief["mode"] == "decision":
+        return rubric.settle_decision(b, wrong, s["reply"], options, before, o.on, o.brief["options"], _known(s), s.get("change", ""))
+    return rubric.settle(b, wrong, s["reply"], s.get("reading", ""), options, before)
 
 
 def finish(s: State, checks: dict) -> State:
@@ -170,7 +222,7 @@ def finish(s: State, checks: dict) -> State:
     out: State = {}
     if made and made[0].type == "marks":
         wrong = {c["text"] for c in checks["unsupported"]}
-        done = rubric.settle(made[0], wrong, s["reply"], s.get("reading", ""), s.get("options", []), s.get("before", [])) if checks["complete"] else None
+        done = _settled(s, made[0], wrong) if checks["complete"] else None
         out = {"answer": blocks.as_text([done]), "answer_blocks": blocks.dump([done])} if done else unmarked(
             "Your library does not say enough on this question, so there is nothing to compare your reply with." if checks["complete"] else "The check of the points did not finish. Send your reply again.")
         gone = checks["unsupported"]
