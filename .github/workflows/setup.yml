@@ -1,8 +1,8 @@
-# Does the starter setup work for somebody who has nothing installed? An empty Ubuntu with an ordinary user, as in WSL.
+# Does the setup work for somebody who has nothing installed? An empty Ubuntu with an ordinary user, as in WSL, and a Mac without PostgreSQL.
 name: starter setup
 on:
   pull_request:
-    paths: [setup.sh, setup.ps1, Makefile, infra/dev.sh, .env.example, db/schema.sql, ai/pyproject.toml, package.json, .github/workflows/setup.yml]
+    paths: [setup.sh, setup.ps1, Makefile, infra/dev.sh, infra/components.py, infra/agent-prompt.txt, ai/bookhound/checkup.py, .env.example, db/schema.sql, ai/pyproject.toml, package.json, .github/workflows/setup.yml]
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
@@ -29,8 +29,30 @@ jobs:
             sleep 5
           done
           tail -60 /tmp/demo.log; echo 'The sample library did not answer.'; exit 1
+      - name: The log shows every check passed, the versions with their CVE counts, and how to go on
+        run: |
+          sed -n '1,/^Opening/p' /tmp/demo.log
+          test "$(grep -c '^  ok ' /tmp/demo.log)" -ge 7 && ! grep -q FAIL /tmp/demo.log
+          grep -Eq 'Node packages .*C\([0-9]+\)' /tmp/demo.log && grep -q 'Or let a coding agent do it' /tmp/demo.log
       - name: A second run changes nothing
-        run: su - reader -c 'cd ~/Bookhound && OLLAMA=0 make tools db'
+        run: su - reader -c 'cd ~/Bookhound && OLLAMA=0 make tools db && make verify'
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./setup.sh --check --demo
+      - name: Set up, start the sample library and search it
+        run: |
+          ./setup.sh --demo --yes > /tmp/demo.log 2>&1 &
+          for i in $(seq 1 180); do curl -sf -m 5 http://127.0.0.1:3000/api/ready > /dev/null && break; kill -0 $! 2>/dev/null || break; sleep 10; done
+          cat /tmp/demo.log
+          for i in $(seq 1 30); do
+            curl -sf -m 20 -H 'content-type: application/json' -d '{"q":"rank fusion"}' http://127.0.0.1:3000/api/search > /tmp/found.json && grep -q 'Practical Retrieval Systems' /tmp/found.json && { echo 'Found the sample book.'; break; }
+            sleep 5
+          done
+          grep -q 'Practical Retrieval Systems' /tmp/found.json
+          test "$(grep -c '^  ok ' /tmp/demo.log)" -ge 7 && ! grep -q FAIL /tmp/demo.log
   windows:
     runs-on: windows-latest
     timeout-minutes: 10

@@ -15,9 +15,27 @@ Bookhound is a private search engine and research assistant for your own books a
 
 It is also built for learning. Search, an LLM agent, recommendations and evals work together here in code that is short enough to read, and you can change one part and measure what happened.
 
-**Status:** version 0.7.2, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
+**Status:** version 0.8.0, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
 
-[What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Prerequisites](#prerequisites) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
+[Start here](#start-here) · [What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Prerequisites](#prerequisites) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
+
+## Start here
+
+```bash
+git clone https://github.com/deenuy/Bookhound.git && cd Bookhound && ./setup.sh --demo
+```
+
+It shows every part with its version and known CVEs, asks once, installs one part after the other, checks that the database, the vector store, ingestion, search and answers work, and opens a sample library. No models are downloaded.
+
+| Runbook | What you get |
+| --- | --- |
+| **[Quickstart](docs/QUICKSTART.md)** | From nothing to a running app, what to do when a step fails, and a prompt that lets a coding agent do it |
+| **[Architecture in pictures](docs/ARCHITECTURE-AT-A-GLANCE.md)** | The parts, the three paths through them, and where to start reading the code |
+| **[Add documents](docs/ADD-DOCUMENTS-RUNBOOK.md)** | Three ways to add your books, how to check that they arrived, and what to do when they did not |
+
+![Browser to web to API to AI service. The worker reads files from your folder. All of them share one PostgreSQL with pgvector, and Ollama runs the models](docs/images/architecture.svg)
+
+Want to change something? [CONTRIBUTING.md](CONTRIBUTING.md) has the first steps.
 
 ## What it does
 
@@ -137,12 +155,12 @@ The first time, Windows may have to turn on its Linux and restart. Run the last 
 
 | Option | What it does |
 | --- | --- |
-| `./setup.sh --check` or `setup.ps1 -Check` | Shows what is installed and what is missing, and changes nothing |
+| `./setup.sh --check` or `setup.ps1 -Check` | Shows the parts, their versions, their known CVEs and the steps, and changes nothing. On Windows, only what is there |
 | `--demo` or `-Demo` | A sample library, without Ollama and without models |
 | No option | Sets up for your own library, with Ollama |
 | `--models` or `-Models` | The same, and downloads the models, several GB |
 
-The script asks before it installs or starts anything, removes nothing, and is safe to run again. **How well it is tested:** each change to it runs on an empty Ubuntu. On Windows only the start of the script is tested so far, so please [tell us](https://github.com/deenuy/Bookhound/issues) how it went.
+The script asks before it installs or starts anything, removes nothing, and is safe to run again. The [quickstart](docs/QUICKSTART.md) explains each step. **How well it is tested:** each change to it runs on an empty Ubuntu and on a Mac without PostgreSQL. On Windows only the start of the script is tested so far, so please [tell us](https://github.com/deenuy/Bookhound/issues) how it went.
 
 The demo needs no download of models and has a database of its own, so it is the quickest look around. Ctrl-C stops it, and `make demo` starts it again. When you want your own library and real models:
 
@@ -153,6 +171,7 @@ make start    # your own library, on http://localhost:3000
 
 | When | Command |
 | --- | --- |
+| You want proof that all of it works | `make verify` reads sample documents in, searches them and asks a question. `MODELS=1` also tries your models |
 | Something is broken, or a big update came in | `make clean-start` removes the build output and every package, installs them again and starts. It keeps `.env`, the database and your library |
 | You want to know about known vulnerabilities | `make audit` checks the Node and Python packages and changes nothing |
 | Some have a fix | `make audit-fix`, then `make check`. `make audit-fix FORCE=1` updates every package to the newest version the project allows |
@@ -203,7 +222,7 @@ The code is laid out so that one idea is in one place. Pick a track, read the fi
 ```bash
 cd ai
 export DATABASE_URL=postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound_demo
-export DATA_DIR="$PWD/../.dev/demo" MODEL_PROVIDER=offline
+export DATA_DIR="$PWD/../.dev/demo" MODEL_PROVIDER=offline MIN_SIMILARITY=0.2
 uv run bookhound process-documents    # finishes what the demo had not read yet
 uv run bookhound eval retrieval       # your starting numbers
 ```
@@ -268,6 +287,7 @@ Bookhound has a read-only MCP connector. Claude Code, Claude Desktop, an agent f
 
 | Guide | What it covers |
 | --- | --- |
+| [Quickstart](docs/QUICKSTART.md), [Architecture in pictures](docs/ARCHITECTURE-AT-A-GLANCE.md), [Add documents](docs/ADD-DOCUMENTS-RUNBOOK.md) | The three to begin with |
 | [Product requirements](docs/PRD.md) | What a feature must do, and how to tell that it does |
 | [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md) | How it is built, and why |
 | [Settings](docs/SETTINGS-GUIDE.md), [Reading a library in](docs/INGESTION-RUNBOOK.md), [Operations](docs/OPERATIONS-GUIDE.md), [Mac app](docs/MAC-APP-RUNBOOK.md), [Brand](docs/BRAND-GUIDE.md), [Services](docs/SERVICES-GUIDE.md), [Logging](docs/LOGGING-GUIDE.md) | Running it, checking it, and finding out what went wrong |

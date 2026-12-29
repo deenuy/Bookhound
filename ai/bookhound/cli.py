@@ -197,6 +197,25 @@ def set_collection(name: str, ai: bool = None, members: str = typer.Option(None,
 
 
 @app.command()
+def check_setup(folder: Path):
+    """Read the sample library in, search it and ask it something. For a new installation: make verify runs this with a database of its own."""
+    from . import checkup
+    if settings().model_provider != "offline":
+        raise typer.BadParameter("This is for the sample library. Run: make verify")
+    if not checkup.run(checkup.of_setup(folder), typer.echo):
+        raise typer.Exit(1)
+
+
+@app.command()
+def check_models():
+    """Ask the embedding model and the chat model named in .env for one short thing each. Needs Ollama."""
+    ready()
+    from . import checkup
+    if not checkup.run(checkup.of_models(), typer.echo):
+        raise typer.Exit(1)
+
+
+@app.command()
 def redraw_covers():
     """Make every cover again, after their design has changed. Documents are not processed again."""
     ready()

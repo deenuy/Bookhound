@@ -4,6 +4,28 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.8.0 - 2026-12-29
+
+### New Features
+
+- **Added a setup that shows its hand first.** `./setup.sh` lists every part, the version you have, the version it would install and how many known vulnerabilities that version has, by critical, high, medium and low. Then it asks once, and shows each step as it is done.
+- **Added a check that the installation works.** At the end of the setup, and any time with `make verify`, sample documents are read in, searched by words and by meaning, and asked a question. Each line is something that was really done.
+- **Added a prompt for coding agents.** The setup ends with the commands to start the app, and with a short text that lets a coding agent do all of it.
+- **Added three short runbooks.** From nothing to a running app, the architecture in pictures, and how to add documents. The README begins with them.
+
+### UX Improvements
+
+- **Improved what happens when a setup step fails.** The end of the log is shown at once, and the next run goes on from there.
+
+### Bug Fixes
+
+- **Fixed search by meaning in the sample library**, which found nothing because its limit was made for the real models.
+
+### Known limitations
+
+- On Windows only the start of the setup is tested.
+- For some parts nobody publishes a count of known vulnerabilities. They show a dash, not a zero.
+
 ## What's New in Bookhound 0.7.2 - 2026-12-29
 
 Comparison tables put each fact under the right name, and leave out what the sources do not back.

@@ -48,43 +48,64 @@ agree() { # what is about to happen. YES=1 answers for scripts
   case "$answer" in y|Y|yes) ;; *) die "Nothing was installed." ;; esac
 }
 
-tools_apt() { # Debian and Ubuntu, also inside Windows (WSL). Each source is the one its own project names
-  has apt-get || die "Only Debian and Ubuntu are set up automatically. On this system, install what README.md lists under Prerequisites, then run make db install."
-  [ "$(id -u)" != 0 ] || die "Run this as your own user. It asks for sudo where that is needed."
-  local base=() more=() c
-  for c in curl git make lsof ps:procps tesseract:tesseract-ocr zstd; do has "${c%%:*}" || base+=("${c##*:}"); done
-  node_ok || more+=("Node 24 (deb.nodesource.com)")
-  find_psql >/dev/null || more+=("PostgreSQL 17 with pgvector (apt.postgresql.org)")
-  has uv || more+=("uv (astral.sh)")
-  [ "${OLLAMA:-1}" = 0 ] || has ollama || more+=("Ollama (ollama.com)")
-  [ $((${#base[@]} + ${#more[@]})) -gt 0 ] || { echo "Everything is installed."; return; }
-  agree "This installs, with sudo:$(printf '\n  %s' ${base[@]+"${base[@]}"} ${more[@]+"${more[@]}"})"
-  sudo apt-get update -q
-  sudo apt-get install -y -q ca-certificates gnupg ${base[@]+"${base[@]}"}
-  if ! node_ok; then curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -; sudo apt-get install -y -q nodejs; fi
-  if ! find_psql >/dev/null; then
-    sudo apt-get install -y -q postgresql-common
-    sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-    sudo apt-get install -y -q postgresql-17 postgresql-17-pgvector
-    server_answers || sudo service postgresql start # the one that was installed a moment ago, so nobody else uses it
-  fi
-  has uv || curl -LsSf https://astral.sh/uv/install.sh | sh
-  [ "${OLLAMA:-1}" = 0 ] || has ollama || curl -fsSL https://ollama.com/install.sh | sh
-  hash -r; doctor
-}
-
 server_answers() { (exec 3<>"/dev/tcp/127.0.0.1/${1:-5432}") 2>/dev/null; }
 
+missing() { # what tools would install, one name on each line. What is there already is used as it is
+  local c found=""
+  if [ "$(uname -s)" = Linux ]; then
+    has apt-get || die "Only Debian and Ubuntu are set up automatically. On this system, install what README.md lists under Prerequisites, then run make db install."
+    for c in curl git make lsof ps tesseract zstd; do has "$c" || { found=1; break; }; done
+    find_psql >/dev/null || echo postgres
+  else
+    has brew || die "Install Homebrew first: https://brew.sh"
+    # A Postgres from Homebrew without pgvector gets it. Any other one is for its owner to complete, and make db says how.
+    if ! find_psql >/dev/null; then echo postgres
+    elif case "$(find_psql)" in /opt/homebrew/*|/usr/local/*) true ;; *) false ;; esac && ! brew list pgvector >/dev/null 2>&1; then echo pgvector; fi
+  fi
+  node_ok || echo node
+  has uv || echo uv
+  [ "${OLLAMA:-1}" = 0 ] || has ollama || echo ollama
+  [ -z "$found" ] || echo system
+}
+
+title() { # what a person calls it
+  case "$1" in
+    system) echo "System tools (curl, git, make, lsof, tesseract, zstd)" ;; postgres) echo "PostgreSQL 17 with pgvector" ;; pgvector) echo "pgvector" ;;
+    node) echo "Node.js" ;; uv) echo "uv, which brings Python" ;; ollama) echo "Ollama" ;; *) echo "$1" ;;
+  esac
+}
+
+tool() { # installs one of the names above. Each source is the one its own project names
+  if [ "$(uname -s)" = Darwin ]; then
+    # Only what is asked for: no upgrade of anything that other projects use
+    export HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+    case "$1" in postgres) brew install postgresql@17 pgvector ;; *) brew install "$1" ;; esac
+    return
+  fi
+  [ "$(id -u)" != 0 ] || die "Run this as your own user. It asks for sudo where that is needed."
+  local apt=(sudo DEBIAN_FRONTEND=noninteractive apt-get)
+  has curl || { "${apt[@]}" update -q; "${apt[@]}" install -y -q ca-certificates curl; }
+  case "$1" in
+    system) "${apt[@]}" update -q; "${apt[@]}" install -y -q ca-certificates gnupg curl git make lsof procps tesseract-ocr zstd ;;
+    node) curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -; "${apt[@]}" install -y -q nodejs ;;
+    postgres)
+      "${apt[@]}" update -q; "${apt[@]}" install -y -q postgresql-common ca-certificates
+      sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+      "${apt[@]}" install -y -q postgresql-17 postgresql-17-pgvector
+      server_answers || sudo service postgresql start ;; # the one that was installed a moment ago, so nobody else uses it
+    uv) curl -LsSf https://astral.sh/uv/install.sh | sh ;;
+    ollama) curl -fsSL https://ollama.com/install.sh | sh ;;
+    *) die "Unknown tool: $1" ;;
+  esac
+}
+
 tools() {
-  [ "$(uname -s)" != Linux ] || { tools_apt; return; }
-  has brew || die "Install Homebrew first: https://brew.sh"
-  local need=()
-  has uv || need+=(uv)
-  node_ok || need+=(node)
-  find_psql >/dev/null || need+=(postgresql@17 pgvector) # an install that is already there is used as it is
-  [ "${OLLAMA:-1}" = 0 ] || has ollama || need+=(ollama)
-  [ ${#need[@]} -gt 0 ] || { echo "Everything is installed."; return; }
-  agree "This installs with Homebrew: ${need[*]}"; brew install "${need[@]}"
+  local names name list=""
+  names="$(missing)"
+  [ -n "$names" ] || { echo "Everything is installed."; return; }
+  for name in $names; do list="$list$(printf '\n  %s' "$(title "$name")")"; done
+  agree "This installs, with $([ "$(uname -s)" = Darwin ] && echo Homebrew || echo sudo):$list"
+  for name in $names; do tool "$name"; done
   hash -r; doctor
 }
 
@@ -200,6 +221,20 @@ ollama_up() {
   else echo "Ollama is not installed, so questions and new documents have to wait. Run make tools, or try make demo."; fi
 }
 
+sample() { # the sample library, with a database and a folder of its own, because the app refuses to mix the baseline's vectors with a real model's
+  [ "$("$PSQL" -Xw "$DB_URL" -tAc "SELECT 1 FROM pg_database WHERE datname = 'bookhound_demo'")" = 1 ] || "$PSQL" -Xqw "$DB_URL" -c "CREATE DATABASE bookhound_demo TEMPLATE bookhound_template"
+  export DATABASE_URL="${ADMIN_URL%/postgres}/bookhound_demo" DATA_DIR="$STATE/demo" LIBRARY_DIR="$ROOT/library-sample" MODEL_PROVIDER=offline MIN_SIMILARITY=0.2 \
+    ALLOWED_USERS="" DEV_USER=local DECISION_MODEL="" RERANK_MODEL="" LANGFUSE_PUBLIC_KEY="" LANGFUSE_SECRET_KEY=""
+  [ -d library-sample ] || uv run --project ai python ai/evals/make_samples.py library-sample
+}
+
+verify() { # reads the sample library in and asks it something. Your own library is not touched
+  mkdir -p "$LOGS"; db_up
+  (sample; uv run --project ai bookhound check-setup library-sample 2>>"$LOGS/setup.log")
+  [ "${MODELS:-}" = 1 ] || return 0
+  ollama_now; uv run --project ai bookhound check-models 2>>"$LOGS/setup.log"
+}
+
 up() {
   mkdir -p "$LOGS"
   if [ -f "$STATE/main" ]; then
@@ -210,12 +245,8 @@ up() {
   echo "$$ $(born $$)" > "$STATE/main"; : > "$STATE/pids"
   db_up
   if [ "${1:-}" = demo ]; then
-    [ "$("$PSQL" -Xw "$DB_URL" -tAc "SELECT 1 FROM pg_database WHERE datname = 'bookhound_demo'")" = 1 ] || "$PSQL" -Xqw "$DB_URL" -c "CREATE DATABASE bookhound_demo TEMPLATE bookhound_template"
     : > "$STATE/demo-on"
-    # The app refuses to mix the baseline's vectors with a real model's, so the demo has a database and folder of its own.
-    export DATABASE_URL="${ADMIN_URL%/postgres}/bookhound_demo" DATA_DIR="$STATE/demo" LIBRARY_DIR="$ROOT/library-sample" MODEL_PROVIDER=offline \
-      ALLOWED_USERS="" DEV_USER=local DECISION_MODEL="" RERANK_MODEL="" LANGFUSE_PUBLIC_KEY="" LANGFUSE_SECRET_KEY=""
-    [ -d library-sample ] || uv run --project ai python ai/evals/make_samples.py library-sample
+    sample
     uv run --project ai bookhound redraw-covers > /dev/null # an older demo may have covers of an older design
   fi
   export NEXT_TELEMETRY_DISABLED=1 AI_URL="http://127.0.0.1:$AI_PORT" API_URL="http://127.0.0.1:$API_PORT" API_PORT PYTHONUNBUFFERED=1
@@ -274,19 +305,24 @@ status() {
   uv run --project ai bookhound status
 }
 
-models() {
+model_names() { # what make models downloads, one on each line
+  local m; for m in "$(setting EMBED_MODEL)" "$(setting CHAT_MODEL)" "$(setting VISION_MODEL)" "$(setting DECISION_MODEL)"; do [ -z "$m" ] || echo "$m"; done | awk '!seen[$0]++'
+}
+
+ollama_now() { # for one command: uses the Ollama that runs, or starts one that ends with this script
   has ollama || die "Ollama is missing. Run: make tools"
-  local base m seen=" "; base="$(setting MODEL_BASE_URL http://127.0.0.1:11434/v1)"; base="${base%/}"; base="${base%/v1}"
+  local base n; base="$(setting MODEL_BASE_URL http://127.0.0.1:11434/v1)"; base="${base%/}"; base="${base%/v1}"
   export OLLAMA_HOST="${base#http://}"
-  if ! curl -sf -m 3 "$base/api/version" >/dev/null; then
-    mkdir -p "$LOGS"; ollama serve > "$LOGS/ollama.log" 2>&1 & local own=$!
-    trap "kill $own 2>/dev/null || true" EXIT
-    for m in 1 2 3 4 5 6 7 8 9 10; do curl -sf -m 3 "$base/api/version" >/dev/null && break; sleep 1; done
-  fi
-  for m in "$(setting EMBED_MODEL)" "$(setting CHAT_MODEL)" "$(setting VISION_MODEL)" "$(setting DECISION_MODEL)"; do
-    [ -n "$m" ] || continue
-    case "$seen" in *" $m "*) ;; *) seen="$seen$m "; ollama pull "$m" ;; esac
-  done
+  curl -sf -m 3 "$base/api/version" >/dev/null && return
+  mkdir -p "$LOGS"; ollama serve > "$LOGS/ollama.log" 2>&1 &
+  OWN_OLLAMA=$!; trap 'kill "$OWN_OLLAMA" 2>/dev/null || true' EXIT
+  for n in 1 2 3 4 5 6 7 8 9 10; do curl -sf -m 3 "$base/api/version" >/dev/null && return; sleep 1; done
+  die "Ollama did not start. See $LOGS/ollama.log"
+}
+
+models() { # all of them, or the one that is named
+  ollama_now
+  local m; for m in ${1:-$(model_names)}; do ollama pull "$m"; done
 }
 
 runtime() { # what the desktop app contains. Built again only when something in it has changed
@@ -337,7 +373,8 @@ server() {
 }
 
 case "${1:-}" in
-  doctor|tools|db|stop|status|models|runtime|server|fresh) "$1" ;;
+  doctor|tools|missing|model_names|db|verify|stop|status|runtime|server|fresh) "$1" ;;
+  tool|title|models) "$1" "${2:-}" ;;
   audit_fix) audit_fix "${2:-}" ;;
   env) make_env ;;
   up) up ;;

@@ -62,6 +62,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | `server.py`, `cli.py` | The HTTP service and the command line |
 | `config.py`, `db.py` | Settings from `.env`, the connection pool and the migration |
 | `tracing.py` | The ledger of model calls in Postgres, the budget check, and optional Langfuse. A new feature gets its name in `FEATURES`. Wrap every graph node in `step` and every run in `trace` |
+| `checkup.py` | What `make verify` runs: database, vectors, ingestion, search and an answer, each proved by doing it on the sample library |
 | `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
 | **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps |
 | **`prompts/`** | What the model is told, one folder for each step and one file for each version. `__init__.py` says which version is in use |
@@ -105,7 +106,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 
 **`desktop/`** has `src/main.js` for the window, `src/services.js` to start and stop everything, `src/preload.cjs` for the two abilities the page is given, and `scripts/build-runtime.sh`, which bundles Postgres, Python and the built services. The light app leaves those out and shows a library on another computer: `scripts/build-light.sh` makes it, `scripts/install.sh` installs it, and `.githooks/pre-push` does both before a push that changes the app. See `docs/MAC-APP-RUNBOOK.md`.
 
-**`Makefile`** is the short way to run everything, and `infra/dev.sh` holds its longer steps. Both must work with make 3.81 and bash 3.2, which come with macOS. `infra/release.mjs` keeps the version and the documents consistent. `infra/brand.mjs` makes every logo and icon from `docs/brand/`, see `docs/BRAND-GUIDE.md`. The rest of **`infra/`** sets up a Mac mini. **`.claude/`** holds the safety hook and the skills (`bookhound-change-cycle`, `bookhound-evals`, `bookhound-agent-memory`, `bookhound-agent-triggers`, `bookhound-agent-harness`, `bookhound-observability`), which `.agents/` links to for other agents. **`docs/`** holds the architecture and the numbered decisions.
+**`Makefile`** is the short way to run everything, and `infra/dev.sh` holds its longer steps. Both must work with make 3.81 and bash 3.2, which come with macOS. `setup.sh` is the first thing a newcomer runs, `infra/components.py` makes its table of versions and known CVEs, and `infra/agent-prompt.txt` is the prompt it ends with, which `docs/QUICKSTART.md` repeats. `infra/release.mjs` keeps the version and the documents consistent. `infra/brand.mjs` makes every logo and icon from `docs/brand/`, see `docs/BRAND-GUIDE.md`. The rest of **`infra/`** sets up a Mac mini. **`.claude/`** holds the safety hook and the skills (`bookhound-change-cycle`, `bookhound-evals`, `bookhound-agent-memory`, `bookhound-agent-triggers`, `bookhound-agent-harness`, `bookhound-observability`), which `.agents/` links to for other agents. **`docs/`** holds the architecture and the numbered decisions.
 
 ## Two paths worth knowing
 

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 546" role="img" aria-labelledby="t d">
+<title id="t">Bookhound's parts and how they are connected</title>
+<desc id="d">The browser opens the web pages on port 3000. They call the API on port 4000, which calls the AI service on port 8000. Other AI tools reach the AI service through MCP. The worker reads files from your folder. The API, the AI service and the worker use one PostgreSQL with pgvector on port 5432. The AI service and the worker use models in Ollama on port 11434.</desc>
+<style>text{font-family:Inter,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}.t{font-size:18px;font-weight:650}.l{font-size:14px}.p{font-size:14px;font-weight:600}.a{font-size:13px;font-weight:600;fill:#0B57D0}.b{font-size:12px;font-weight:700;letter-spacing:1px;fill:#5F6368}</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0B57D0"/></marker></defs>
+<rect width="1080" height="546" rx="18" fill="#FFFFFF"/>
+<rect x="16" y="16" width="1048" height="112" rx="16" fill="#F3F6FC"/><text x="34" y="40" class="b">YOU</text>
+<rect x="16" y="152" width="1048" height="168" rx="16" fill="#F3F6FC"/><text x="34" y="176" class="b">SERVICES</text>
+<rect x="16" y="344" width="1048" height="186" rx="16" fill="#F3F6FC"/><text x="34" y="368" class="b">DATA AND MODELS</text>
+<rect x="210" y="34" width="250" height="76" rx="12" fill="#FFFFFF" stroke="#C4C7C5" stroke-width="1.5"/>
+<text x="226" y="62" class="t" fill="#101B35">Browser or Mac app</text>
+<text x="226" y="84" class="l" fill="#3C4043">Search, ask, read, add files</text>
+<rect x="620" y="34" width="250" height="76" rx="12" fill="#FFFFFF" stroke="#C4C7C5" stroke-width="1.5"/>
+<text x="636" y="62" class="t" fill="#101B35">Other AI tools</text>
+<text x="636" y="84" class="l" fill="#3C4043">Coding agents, scripts. Read only</text>
+<rect x="34" y="186" width="214" height="112" rx="12" fill="#FFFFFF" stroke="#C4C7C5" stroke-width="1.5"/>
+<text x="50" y="214" class="t" fill="#101B35">Web</text>
+<text x="234" y="214" class="p" text-anchor="end" fill="#0B57D0">3000</text>
+<text x="50" y="236" class="l" fill="#3C4043">Next.js, React</text>
+<text x="50" y="255" class="l" fill="#3C4043">The pages you see</text>
+<rect x="288" y="186" width="214" height="112" rx="12" fill="#FFFFFF" stroke="#C4C7C5" stroke-width="1.5"/>
+<text x="304" y="214" class="t" fill="#101B35">API</text>
+<text x="488" y="214" class="p" text-anchor="end" fill="#0B57D0">4000</text>
+<text x="304" y="236" class="l" fill="#3C4043">Node, Fastify</text>
+<text x="304" y="255" class="l" fill="#3C4043">Who you are, what you</text>
+<text x="304" y="274" class="l" fill="#3C4043">may see, notes, files</text>
+<rect x="542" y="186" width="240" height="112" rx="12" fill="#101B35" stroke="#101B35" stroke-width="1.5"/>
+<text x="558" y="214" class="t" fill="#FFFFFF">AI service</text>
+<text x="768" y="214" class="p" text-anchor="end" fill="#D3E3FD">8000</text>
+<text x="558" y="236" class="l" fill="#FFFFFF">Python, FastAPI, LangGraph</text>
+<text x="558" y="255" class="l" fill="#FFFFFF">Search, and the agent that</text>
+<text x="558" y="274" class="l" fill="#FFFFFF">plans, reads, writes, checks</text>
+<rect x="822" y="186" width="224" height="112" rx="12" fill="#101B35" stroke="#101B35" stroke-width="1.5"/>
+<text x="838" y="214" class="t" fill="#FFFFFF">Worker</text>
+<text x="838" y="236" class="l" fill="#FFFFFF">Python, LangGraph</text>
+<text x="838" y="255" class="l" fill="#FFFFFF">Reads your files in, one</text>
+<text x="838" y="274" class="l" fill="#FFFFFF">book at a time</text>
+<rect x="34" y="382" width="468" height="128" rx="12" fill="#D3E3FD" stroke="#0B57D0" stroke-width="1.5"/>
+<text x="50" y="410" class="t" fill="#101B35">PostgreSQL with pgvector</text>
+<text x="488" y="410" class="p" text-anchor="end" fill="#0B57D0">5432</text>
+<text x="50" y="432" class="l" fill="#3C4043">Documents and pages  ·  word index (full text)</text>
+<text x="50" y="451" class="l" fill="#3C4043">Vector index (HNSW, 1,024 numbers for each passage)</text>
+<text x="50" y="470" class="l" fill="#3C4043">Work queue  ·  notes, questions, clicks, usage</text>
+<rect x="542" y="382" width="240" height="128" rx="12" fill="#FFFFFF" stroke="#C4C7C5" stroke-width="1.5"/>
+<text x="558" y="410" class="t" fill="#101B35">Ollama</text>
+<text x="768" y="410" class="p" text-anchor="end" fill="#0B57D0">11434</text>
+<text x="558" y="432" class="l" fill="#3C4043">Open models on this computer</text>
+<text x="558" y="451" class="l" fill="#3C4043">Embeddings: meaning to vectors</text>
+<text x="558" y="470" class="l" fill="#3C4043">Chat: plans and answers</text>
+<text x="558" y="489" class="l" fill="#3C4043">Vision: looks at the cover</text>
+<rect x="822" y="382" width="224" height="128" rx="12" fill="#FFFFFF" stroke="#C4C7C5" stroke-width="1.5"/>
+<text x="838" y="410" class="t" fill="#101B35">Your folder</text>
+<text x="838" y="432" class="l" fill="#3C4043">PDF, EPUB, text, Markdown,</text>
+<text x="838" y="451" class="l" fill="#3C4043">web pages, saved email</text>
+<text x="838" y="470" class="l" fill="#3C4043">Only read, never changed</text>
+<path d="M335 110 V140 H141 V180" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M248 242 H282" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M502 242 H536" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M745 110 V180" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<text x="757" y="146" class="a" text-anchor="start">MCP, port 8600</text>
+<path d="M395 298 V376" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M620 298 V340 H470 V376" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M690 298 V376" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M860 298 V332 H760 V376" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M960 376 V304" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+<path d="M822 270 H802 V356 H486 V376" fill="none" stroke="#0B57D0" stroke-width="2" marker-end="url(#a)"/>
+</svg>

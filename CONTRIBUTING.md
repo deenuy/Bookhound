@@ -11,7 +11,7 @@ Open an issue first. `docs/DECISIONS.md` records what was chosen and what would 
 ## Set up
 
 ```bash
-./setup.sh    # tools, .env, database and packages. On Windows: setup.ps1
+./setup.sh    # tools, .env, database and packages, then a check that all of it works. On Windows: setup.ps1
 make demo     # a sample library with no models
 make check    # tests, build and type checks
 make audit    # known vulnerabilities in the packages

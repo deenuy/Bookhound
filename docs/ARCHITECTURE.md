@@ -1,5 +1,7 @@
 # Architecture
 
+In a hurry? [The architecture in pictures](ARCHITECTURE-AT-A-GLANCE.md) is the short version.
+
 ## The system on one page
 
 ```mermaid
