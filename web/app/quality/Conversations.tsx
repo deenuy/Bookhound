@@ -59,7 +59,8 @@ export function Conversations() {
   );
 }
 
-const Votes = ({ up, down }: { up: number; down: number }) => (!up && !down ? <span className="quiet">none</span> : <span className="qp-votes">{up > 0 && <span aria-label={`${up} up`}><Icon name="good" />{up}</span>}{down > 0 && <span aria-label={`${down} down`}><Icon name="bad" />{down}</span>}</span>);
+// An image with a label is read by a screen reader. A label on a plain span is not.
+const Votes = ({ up, down }: { up: number; down: number }) => (!up && !down ? <span className="quiet">none</span> : <span className="qp-votes">{up > 0 && <span role="img" aria-label={`${up} up`}><Icon name="good" />{up}</span>}{down > 0 && <span role="img" aria-label={`${down} down`}><Icon name="bad" />{down}</span>}</span>);
 
 function Inside({ c }: { c: Conversation }) {
   return (
