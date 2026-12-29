@@ -1,130 +1,156 @@
 "use client";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
-import { Icon } from "@/components/Icon";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon, Logo } from "@/components/Icon";
+import { Slide } from "@/components/Shelf";
+import { Age } from "@/components/Tip";
 import { Problem, useApi } from "@/components/ui";
-import { api } from "@/lib";
+import { api, onlineStream } from "@/lib";
 import s from "@/components/OnlineSearch.module.css";
 
-type Edition = { year: number | null; publisher: string; isbn: string; source: string; link: string };
-type Book = {
-  title: string; authors: string[]; year: number | null; publisher: string; isbns: string[]; pages: number | null; description: string;
-  language: string; link: string; cover: string; kind: "book" | "web"; source_name: string; found_by: string[];
-  state: "" | "owned" | "older_edition" | "other_edition"; document: { id: number; title: string; year: number | null } | null; editions: Edition[];
-};
-type Outcome = { id: string; name: string; outcome: string; count: number; ms: number };
-type Result = { query: { kind: string; text: string }; results: Book[]; sources: Outcome[]; notes: string[]; failed: boolean; latency_ms: number };
-type Status = { enabled: boolean; sources: { id: string; name: string; on: boolean; reason: string }[] };
+type Known = { title: string; authors: string[]; year: number | null; link: string };
+/** `n` is the place in the search, and `cover` a temporary picture that goes when this list is closed. */
+type Book = Known & { n?: number; cover?: string; saved?: number | null; state: "" | "owned" | "older_edition" | "other_edition"; document: { id: number } | null };
+type Result = { id: string; query: string; covers: string; results: Book[]; notes: string[]; failed: boolean };
+type Kept = Known & { id: number; saved: boolean; at: string };
+type Mine = { searches: { id: string; query: string; at: string; books: number }[]; saved: Kept[]; opened: Kept[] };
+type Status = { enabled: boolean; sources: { id: string; name: string; on: boolean }[] };
 
-// What each outcome says to the reader. Plain words, and never the raw code.
-const OUTCOME: Record<string, string> = {
-  timeout: "did not answer in time", rate_limited: "asked us to slow down",
-  unavailable: "could not be reached", bad_response: "sent an answer we could not read", blocked: "sent a link we skipped",
-  not_set_up: "is not set up", error: "failed",
-};
-
-const line = (o: Outcome) => {
-  if (o.outcome !== "ok" && o.outcome !== "cached") return OUTCOME[o.outcome] ?? "failed";
-  return o.count === 0 ? "no matches" : `${o.count} ${o.count === 1 ? "result" : "results"}${o.outcome === "cached" ? ", from a recent search" : ""}`;
-};
-
-const details = (b: Book) => [b.year, b.publisher, b.pages ? `${b.pages} pages` : "", b.language].filter(Boolean);
+const PLACES = Array.from({ length: 10 }, (_, i) => i);
+const by = (b: Known) => (b.authors.length > 2 ? `${b.authors[0]} and ${b.authors.length - 1} others` : b.authors.join(", "));
 
 export function OnlineSearch() {
-  const status = useApi<Status>("/online/status");
-  const [q, setQ] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
-  const [asked, setAsked] = useState("");
-  const names = (status.data?.sources ?? []).filter((x) => x.on).map((x) => x.name);
+  const status = useApi<Status>("/online/status"), mine = useApi<Mine>("/online/mine");
+  const box = useRef<HTMLInputElement>(null), run = useRef<AbortController | null>(null), covers = useRef("");
+  const [text, setText] = useState(""), [asked, setAsked] = useState(""), [step, setStep] = useState(""), [error, setError] = useState("");
+  const [early, setEarly] = useState<Book[] | null>(null), [result, setResult] = useState<Result | null>(null);
+  const busy = !!step;
 
-  const search = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const words = q.trim();
-    if (!words || busy) return;
-    setBusy(true);
-    setError("");
-    setResult(null);
-    setAsked(words);
-    api<Result>("/online/search", { body: { q: words } })
-      .then(setResult, (x) => setError(x.message))
-      .finally(() => setBusy(false));
+  /** Ends the search that runs and lets the server throw this list's covers away. `keepalive` lets the request outlive the page. */
+  const close = useCallback(() => {
+    run.current?.abort(); run.current = null;
+    if (covers.current) void fetch(`/api/online/covers/${covers.current}`, { method: "DELETE", keepalive: true }).catch(() => {});
+    covers.current = "";
+  }, []);
+  const clear = useCallback(() => { close(); setResult(null); setEarly(null); setStep(""); setError(""); setAsked(""); }, [close]);
+  useEffect(() => {
+    // A page that the browser keeps for the back button comes back without covers, so it starts empty.
+    const back = (e: PageTransitionEvent) => { if (e.persisted) clear(); };
+    addEventListener("pagehide", close); addEventListener("pageshow", back);
+    return () => { removeEventListener("pagehide", close); removeEventListener("pageshow", back); close(); };
+  }, [close, clear]);
+
+  const show = (r: Result) => { covers.current = r.covers; setResult(r); setEarly(null); setStep(""); mine.reload(); };
+  const start = (words: string) => { clear(); setText(words); setAsked(words); return (run.current = new AbortController()); };
+  const search = async (words: string) => {
+    const mineOnly = start(words);
+    setStep("Starting");
+    try {
+      await onlineStream(words, (e) => {
+        if (mineOnly.signal.aborted) return;
+        if (e.type === "step") setStep(e.text);
+        else if (e.type === "books") setEarly(e.books);
+        else if (e.type === "done") show(e);
+        else if (e.type === "error") { setError(e.text); setStep(""); setEarly(null); }
+      }, mineOnly.signal);
+    } catch (e) { if (!mineOnly.signal.aborted) { setError((e as Error).message); setStep(""); setEarly(null); } }
+  };
+  const reopen = async (id: string, words: string) => {
+    const mineOnly = start(words);
+    setStep("Opening your search");
+    try {
+      const r = await api<Result>(`/online/searches/${id}/open`, { method: "POST" });
+      if (mineOnly.signal.aborted) void fetch(`/api/online/covers/${r.covers}`, { method: "DELETE" }).catch(() => {}); else show(r);
+    } catch (e) { if (!mineOnly.signal.aborted) { setError((e as Error).message); setStep(""); } }
   };
 
-  if (!status.data) return <div className={s.page}><h1>Find books online</h1><Problem text={status.error} /></div>;
+  const fail = (e: Error) => setError(e.message);
+  /** Notes that a book of this list was opened, or saves it. The server knows the book by its place, so nothing about it is sent. */
+  const note = (b: Book, save: boolean) => api<Kept>("/online/books", { body: { search: result!.id, n: b.n, covers: result!.covers, save } }).then((k) => {
+    if (save) setResult((r) => r && { ...r, results: r.results.map((x) => (x.n === b.n ? { ...x, saved: k.id } : x)) });
+    mine.reload();
+  }, fail);
+  const takeOut = (id: number, saved: boolean) => api(`/online/books/${id}?saved=${saved}`, { method: "DELETE" }).then(() => {
+    if (saved) setResult((r) => r && { ...r, results: r.results.map((x) => (x.saved === id ? { ...x, saved: null } : x)) });
+    mine.reload();
+  }, fail);
+  const forget = (id?: string) => api(`/online/searches${id ? `/${id}` : ""}`, { method: "DELETE" }).then(mine.reload, fail);
+
+  if (!status.data) return <div className="home"><Problem text={status.error} /></div>;
+  const names = status.data.sources.filter((x) => x.on).map((x) => (x.id === "web" ? "a web search" : x.name)), on = status.data.enabled && names.length > 0;
+  const books = result?.results ?? early, m = mine.data;
 
   return (
-    <div className={s.page}>
-      <h1>Find books online</h1>
-      <p>Look for a book you do not have yet. Results show a cover, the details and a link to where it can be found.</p>
-      <aside className={s.notice} aria-labelledby="leaves">
-        <strong id="leaves">These words leave this computer.</strong>{" "}
-        {status.data.enabled && names.length
-          ? <>When you press Search online, the words you type, and nothing else, are sent over the internet to {names.join(", ")}. Your library, your name and this computer&apos;s address are not sent. Nothing is searched until you press the button.</>
-          : <>Online search is turned off on this library. Nothing is sent anywhere.</>}
-      </aside>
-      {status.data.enabled && (
-        <form className={s.form} role="search" onSubmit={search}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title, author or ISBN" aria-label="Title, author or ISBN"
-            maxLength={200} required autoComplete="off" spellCheck={false} />
-          <button disabled={busy || !q.trim()}>{busy ? "Searching..." : "Search online"}</button>
-        </form>
-      )}
-      <div aria-live="polite">
-        {busy && <p className={s.status} role="status">Searching {names.length ? names.join(" and ") : "the sources"} for &ldquo;{asked}&rdquo;...</p>}
-        <Problem text={error} />
-        {result && <Results result={result} />}
-      </div>
+    <div className="home">
+      <section className={`hero ${asked ? s.up : ""}`}>
+        <Logo size={52} />
+        <h1>Which book are you looking for?</h1>
+        {on ? <>
+          <form className="composer" role="search" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void search(text.trim()); }}>
+            <input ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder="A subject, a title, an author or an ISBN" aria-label="Find books online" maxLength={200} autoComplete="off" spellCheck={false} autoFocus />
+            {asked && <button type="button" className="plain round" onClick={() => { clear(); setText(""); box.current?.focus(); }} aria-label="Close these results" title="Close these results"><Icon name="close" /></button>}
+            <button className="main round" data-click="online.go" disabled={!text.trim() || busy} aria-label="Search online" title="Search online"><Icon name="search" /></button>
+          </form>
+          <p className={s.leaves}><Icon name="globe" />Your words, and nothing else, go to {names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}.</p>
+        </> : <p className="quiet">Online search is turned off on this library. Nothing is sent anywhere. The owner can turn it on in the settings file.</p>}
+      </section>
+      <Problem text={error} />
+
+      {asked && !error && (
+        <section className={s.results} aria-label={`Books for ${asked}`} aria-busy={busy}>
+          <p className={s.step} role="status">{busy ? <><span className={s.dot} />{step}</> : result && !result.failed ? `${result.results.length} ${result.results.length === 1 ? "book" : "books"} for “${result.query}”` : ""}</p>
+          {result?.notes.map((n) => <p key={n} className="quiet">{n}</p>)}
+          {result && !result.failed && !result.results.length && <p className="empty">No books matched. Try fewer words, the author&apos;s surname, or the ISBN.</p>}
+          {(busy || !!books?.length) && <ol className={s.shelf}>
+            {books ? books.map((b, i) => <Entry key={`${b.title}-${i}`} b={b} src={b.cover ? `/api/online/covers/${b.cover}` : ""} waiting={!result} onOpen={result ? () => void note(b, false) : undefined}
+              onHeart={result ? () => void (b.saved ? takeOut(b.saved, true) : note(b, true)) : undefined} hearted={!!b.saved} />)
+              : PLACES.map((i) => <li key={i} className={s.empty} aria-hidden><span /><i /><i /></li>)}
+          </ol>}
+        </section>)}
+
+      {!asked && m && <>
+        {!!m.saved.length && <Row title="Saved to buy" note="Books you want to get. Press the heart again to take one out.">{m.saved.map((b) => <Entry key={b.id} b={b} src={`/api/online/books/${b.id}/cover`} hearted onHeart={() => void takeOut(b.id, true)} />)}</Row>}
+        {!!m.opened.length && <Row title="Recently opened" note="Books you looked at here.">{m.opened.map((b) => <Entry key={b.id} b={b} src={`/api/online/books/${b.id}/cover`} age={b.at} onRemove={() => void takeOut(b.id, false)} />)}</Row>}
+        {!!m.searches.length && (
+          <section className={`shelf ${s.searches}`} aria-labelledby="searches">
+            <h2 id="searches">Recent searches</h2>
+            <p className="quiet">Your last {m.searches.length === 1 ? "search" : `${m.searches.length} searches`}. Opening one asks nobody again. <button className={s.link} onClick={() => void forget()}>Clear all</button></p>
+            <ul>{m.searches.map((x) => (
+              <li key={x.id}>
+                <button onClick={() => void reopen(x.id, x.query)}><Icon name="recent" /><span>{x.query}</span><small>{x.books}</small></button>
+                <button className="plain" onClick={() => void forget(x.id)} aria-label={`Forget ${x.query}`} title="Forget this search"><Icon name="close" /></button>
+              </li>))}</ul>
+          </section>)}
+      </>}
     </div>
   );
 }
 
-function Results({ result }: { result: Result }) {
-  const shown = result.results.length;
-  return (
-    <section aria-label="Results">
-      <ul className={s.sources} aria-label="What each source said">
-        {result.sources.map((o) => <li key={o.id}>{o.name}: {line(o)}</li>)}
-      </ul>
-      {result.notes.length > 0 && <div className={s.notes} role="note">{result.notes.map((n) => <p key={n}>{n}</p>)}</div>}
-      {result.failed && <p className={s.status}>Nothing could be searched. Check the internet connection, then try again.</p>}
-      {!result.failed && shown === 0 && <p className={s.status}>No books matched. Try fewer words, the author&apos;s surname, or the ISBN.</p>}
-      {shown > 0 && <h2 className={s.srOnly}>{shown} {shown === 1 ? "result" : "results"}</h2>}
-      <ul className={s.list}>
-        {result.results.map((b, i) => <BookCard key={`${b.title}-${i}`} b={b} />)}
-      </ul>
-    </section>
-  );
-}
+const Row = ({ title, note, children }: { title: string; note: string; children: ReactNode }) => (
+  <section className="shelf">
+    <h2>{title}</h2>
+    <p className="quiet">{note}</p>
+    <Slide title={title} className={s.row} list>{children}</Slide>
+  </section>
+);
 
-function BookCard({ b }: { b: Book }) {
-  const [broken, setBroken] = useState(false);
-  const from = b.found_by.length ? `Found at ${b.found_by.join(", ")}` : "";
+/** One book: its cover, title, author and year. The cover opens its page at the source, or your own copy when the library has it. */
+function Entry({ b, src, waiting, hearted, age, onOpen, onHeart, onRemove }: { b: Known & Partial<Pick<Book, "state" | "document">>; src: string; waiting?: boolean; hearted?: boolean; age?: string; onOpen?: () => void; onHeart?: () => void; onRemove?: () => void }) {
+  const [broken, setBroken] = useState(false), own = b.state && b.document;
+  const face = <>{src && !broken ? <img className="cover" src={src} alt="" onError={() => setBroken(true)} /> : <span className={`cover blank ${waiting ? s.waiting : ""}`}><b>{b.title}</b></span>}</>;
   return (
-    <li className={s.card}>
-      <div className={s.cover} aria-hidden>
-        {b.cover && !broken ? <img src={`/api/online/covers/${b.cover}`} alt="" loading="lazy" onError={() => setBroken(true)} /> : <Icon name={b.kind === "web" ? "globe" : "book"} />}
+    <li className={s.book}>
+      <div className={s.stand}>
+        {own ? <Link href={`/doc/${b.document!.id}`} aria-label={`${b.title}, in your library`}>{face}</Link>
+          : b.link ? <a href={b.link} target="_blank" rel="noopener noreferrer" onClick={onOpen} onAuxClick={(e) => e.button === 1 && onOpen?.()} aria-label={`${b.title}, opens in a new tab`}>{face}</a> : face}
+        {own && <span className={s.own}><Icon name="check" />{b.state === "owned" ? "In your library" : b.state === "older_edition" ? "You have an older edition" : "You have another edition"}</span>}
+        {onHeart && <button className={s.heart} aria-pressed={!!hearted} onClick={onHeart} aria-label={`Save ${b.title} to buy later`} title={hearted ? "Saved to buy. Press to take it out" : "Save to buy later"}><Icon name="heart" /></button>}
+        {onRemove && <button className={s.heart} onClick={onRemove} aria-label={`Take ${b.title} out of this list`} title="Take out of this list"><Icon name="close" /></button>}
       </div>
-      <div>
-        <h3 className={s.title}>{b.link ? <a className={s.link} href={b.link} target="_blank" rel="noopener noreferrer">{b.title}</a> : b.title}</h3>
-        {b.authors.length > 0 && <p className={s.meta}>{b.authors.join(", ")}</p>}
-        {details(b).length > 0 && <p className={s.meta}>{details(b).join(" · ")}</p>}
-        {b.isbns[0] && <p className={s.meta}>ISBN {b.isbns[0]}</p>}
-        {b.description && <p className={s.description}>{b.description}</p>}
-        {b.state && b.document && (
-          <p className={s.owned}>
-            {b.state === "owned" && <>In your library. <Link className={s.link} href={`/doc/${b.document.id}`}>Open it</Link></>}
-            {b.state === "older_edition" && <>An older edition is in your library: <Link className={s.link} href={`/doc/${b.document.id}`}>{b.document.title}{b.document.year ? ` (${b.document.year})` : ""}</Link></>}
-            {b.state === "other_edition" && <>Another edition is in your library. <Link className={s.link} href={`/doc/${b.document.id}`}>Open it</Link></>}
-          </p>
-        )}
-        {b.editions.length > 0 && <p className={s.meta}>{b.editions.length} other {b.editions.length === 1 ? "edition" : "editions"} found</p>}
-        <p className={s.found}>
-          {b.link && <a className={s.link} href={b.link} target="_blank" rel="noopener noreferrer">Open at {b.source_name || "the source"}</a>}
-          {b.link && from && " · "}{from}
-        </p>
-      </div>
+      <h3 title={b.title}>{b.title}</h3>
+      {b.authors.length > 0 && <p>{by(b)}</p>}
+      {b.year && <p>{b.year}</p>}
+      {age && <div className={s.age}><Age at={age} /></div>}
     </li>
   );
 }
