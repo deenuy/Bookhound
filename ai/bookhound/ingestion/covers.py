@@ -92,9 +92,9 @@ def _wrap(d: ImageDraw.ImageDraw, text: str, font, width: int, most: int) -> tup
     return lines[:most - 1] + [last.rstrip(" ,:.") + "..."], False
 
 
-def draw(title: str, doc_type: str, authors: list[str], year: int | None, topics: list[str]) -> bytes:
+def draw(title: str, doc_type: str, authors: list[str], year: int | None, topics: list[str], colour: str = "") -> bytes:
     (w, h), s = SIZE, 2  # drawn at twice the size and reduced, which gives clean edges
-    c, margin, width = colours(family(topics)), 46 * s, (w - 92) * s
+    c, margin, width = colours(colour or family(topics)), 46 * s, (w - 92) * s
     img = Image.new("RGB", (w * s, h * s), c["paper"])
     d = ImageDraw.Draw(img)
     x, y, r = w * s * .78, h * s * .72, w * s * .55

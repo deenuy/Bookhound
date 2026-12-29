@@ -2,7 +2,7 @@
 
 It covers what the book APIs do not know: web pages about a title, a publisher's page or a shop. It returns links and
 short text, never covers. Only one tool is ever called, firecrawl_search. Its answer is web text, which is data:
-it is read into fixed fields, cut to size, and never sent to a model.
+it is read into fixed fields and cut to size. The local model reads it only to name the books in it.
 
 Hosted: https://mcp.firecrawl.dev/v2/mcp with FIRECRAWL_API_KEY. Self-hosted: any address you run, which may be on
 this computer. Search costs credits on the hosted service, see the guide.
@@ -25,6 +25,7 @@ TOOL = "firecrawl_search"
 HOSTED = "mcp.firecrawl.dev"
 LOCAL = ("127.0.0.1", "localhost", "::1")
 TIMEOUT = 12.0
+WEB = True         # answers with pages, and not with books
 
 
 def configured() -> tuple[bool, str]:

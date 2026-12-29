@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Find books online. Off until the owner turns it on, and only the words typed by a reader leave this computer.
     online_search: bool = False
     online_sources: str = "openlibrary,internet_archive"  # firecrawl is listed here only when it is set up
+    web_search_mcp_url: str = ""               # searxNcrawl, for example http://127.0.0.1:9555/mcp. Used when `web` is in ONLINE_SOURCES
+    web_search_key: str = ""
+    web_search_engines: str = "duckduckgo"     # what SearXNG may ask. Empty leaves it to SearXNG
     online_contact: str = ""     # added to the User-Agent when a source asks for one. Empty by default
     firecrawl_mcp_url: str = ""  # hosted: https://mcp.firecrawl.dev/v2/mcp. Self-hosted: the address of your own server
     firecrawl_api_key: str = ""

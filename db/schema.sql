@@ -644,3 +644,25 @@ CREATE TABLE IF NOT EXISTS examples (
   CHECK (status <> 'approved' OR (answerable IS NOT NULL AND (answerable = 'no') = (pages = '[]'))),
   CHECK ((status = 'duplicate') = (duplicate_of IS NOT NULL))
 );
+
+-- Find books online: what a reader looked for, the last 30, with the books that were shown, so that a search can be opened again without asking the internet.
+-- Only the reader sees them, and can remove them. The code is ai/bookhound/online/history.py.
+CREATE TABLE IF NOT EXISTS online_searches (
+  id         uuid PRIMARY KEY,
+  user_id    text NOT NULL,
+  query      text NOT NULL CHECK (char_length(query) BETWEEN 1 AND 200),
+  books      jsonb NOT NULL DEFAULT '[]',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS online_searches_once ON online_searches (user_id, lower(query)); -- the same words again move it to the top
+-- Books that are not in the library: opened from the results, or saved to buy later. `book` is what the sources said, as it was shown.
+CREATE TABLE IF NOT EXISTS online_books (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    text NOT NULL,
+  key        text NOT NULL,                       -- main title and first surname, so that two searches lead to one entry
+  book       jsonb NOT NULL,
+  opened_at  timestamptz,
+  saved_at   timestamptz,
+  UNIQUE (user_id, key),
+  CHECK (opened_at IS NOT NULL OR saved_at IS NOT NULL)
+);

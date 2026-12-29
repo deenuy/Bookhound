@@ -24,6 +24,7 @@ CURRENT = {
     "progress": "v1",      # what the ingestion report means, for the owner
     "analyse": "v1",       # where an answer went wrong first, read later by the evaluation pipeline
     "judge": "v1",         # is an answer right, asked of another model than the writer
+    "find_books": "v1",    # which books do these web search results name
     "draft_golden": "v1",  # questions for a person to review
 }
 

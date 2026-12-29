@@ -1,17 +1,18 @@
 """The sources that can answer. A source is a module with ID, NAME, INTERVAL and search(query, limit).
 
-Built in: Open Library and the Internet Archive, which need no key. Firecrawl is listed only when it is set up.
-A source that is not in ONLY_SOURCES is never called. Adding one: see docs/ONLINE-SEARCH-GUIDE.md.
+Built in: Open Library and the Internet Archive, which need no key. Web search and Firecrawl are used only when they are set up. They have
+WEB = True and answer with pages, in which the books are found afterwards.
+A source that is not in ONLINE_SOURCES is never called. Adding one: see docs/ONLINE-SEARCH-GUIDE.md.
 """
 from types import ModuleType
 
 from ... import log
 from ...config import settings
-from . import firecrawl, internet_archive, openlibrary
+from . import firecrawl, internet_archive, openlibrary, web
 
 _log = log.get()
 
-BUILT_IN: dict[str, ModuleType] = {m.ID: m for m in (openlibrary, internet_archive, firecrawl)}
+BUILT_IN: dict[str, ModuleType] = {m.ID: m for m in (openlibrary, internet_archive, web, firecrawl)}
 
 
 def listed() -> list[str]:
