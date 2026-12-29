@@ -56,10 +56,13 @@ PLIST
 # The default context window is too short for fourteen passages, so Ollama is started with a longer one.
 curl -sf http://127.0.0.1:11434/api/version >/dev/null && [ ! -f "$AGENTS/com.bookhound.ollama.plist" ] \
   && { echo "Quit the Ollama app first. Bookhound starts its own copy with a longer context window."; exit 1; }
-service ollama "$ROOT" "$OLLAMA" serve
+service ollama "$HOME" "$OLLAMA" serve   # it reads nothing in this folder, so it needs no access to it
 # ai and worker wait for Postgres before they start, so a late database after a restart of the Mac is not a crash loop.
-service ai "$ROOT/ai" /bin/bash "$ROOT/infra/ctl.sh" wait-exec ai "$UV" run uvicorn bookhound.server:app --host 127.0.0.1 --port 8000
-service worker "$ROOT/ai" /bin/bash "$ROOT/infra/ctl.sh" wait-exec worker "$UV" run bookhound process-documents --watch
+# uv starts the waiting script, not bash. macOS guards Documents, Desktop and Downloads: it asks the owner about uv and node, but
+# refuses bash without asking. So Bookhound can live in one of those folders without giving every bash script the whole disk.
+WAIT=("$UV" run --no-sync /bin/bash "$ROOT/infra/ctl.sh" wait-exec)
+service ai "$ROOT/ai" "${WAIT[@]}" ai "$UV" run uvicorn bookhound.server:app --host 127.0.0.1 --port 8000
+service worker "$ROOT/ai" "${WAIT[@]}" worker "$UV" run bookhound process-documents --watch
 # The click stream, only when .env asks for it. The api works without it and joins when it appears. The token is read at start, so it is not in the plist.
 setting() { sed -n "s/^$1=//p" "$ROOT/.env" | tail -1; }
 if [ -n "$(setting NATS_URL)" ]; then
@@ -74,7 +77,7 @@ service web "$ROOT/web" "$NODE" ../node_modules/next/dist/bin/next start -H 127.
 case "$(setting MCP_SERVER | tr '[:upper:]' '[:lower:]')" in
   on|true|1|yes)
     if [ -n "$(setting MCP_USER)" ] && [ -n "$(setting MCP_CLIENTS)" ]; then
-      service mcp "$ROOT/ai" /bin/bash "$ROOT/infra/ctl.sh" wait-exec mcp "$UV" run bookhound mcp-serve --transport http
+      service mcp "$ROOT/ai" "${WAIT[@]}" mcp "$UV" run bookhound mcp-serve --transport http
     else echo "MCP_SERVER is on, but MCP_USER or MCP_CLIENTS is empty, so the connector was not installed. See docs/MCP-GUIDE.md."; fi ;;
   *) if [ -f "$AGENTS/com.bookhound.mcp.plist" ]; then  # turned off again, so its agent goes. It would only exit and be started again
       launchctl bootout "gui/$(id -u)/com.bookhound.mcp" 2>/dev/null || true
