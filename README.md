@@ -231,6 +231,7 @@ These need a chat model, so use your own library.
 | Write a second version of a prompt | Copy `prompts/write/v1.md` to `v2.md` | `uv run bookhound eval answers --prompt write=v2` |
 | Give the agent another read-only tool | `tools/` | Ask a question that needs it |
 | Compare two chat models | `CHAT_MODEL` in `.env` | `uv run bookhound eval answers` |
+| Compare typed answers with running text on the screen | `agent/kinds.py`, `agent/blocks.py` | `make eval-visual-ab`, see [its guide](evals/visual_ab/README.md) |
 | See how big the library is, the pipeline at work and the state of each book | **Ingestion** | [Ingestion runbook](docs/INGESTION-RUNBOOK.md) |
 | See tokens and cost, and set a budget | **AI usage** | [Usage guide](docs/USAGE-GUIDE.md) |
 | Watch each step, its input and its time | `tracing.py` | [Tracing guide](docs/TRACING-GUIDE.md), with Langfuse |

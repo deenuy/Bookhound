@@ -50,6 +50,8 @@ for (const [name, viewport] of Object.entries(SIZES)) {
     await page.evaluate(() => scrollTo(0, 0));
     (seen[`${r.case}_${r.mode}_${r.repeat}`] ??= {})[name] = await page.evaluate(measure);
     if (r.repeat === 1) {
+      // How long it took is measured elsewhere. On the picture it would tell the judge which one was slow, and that depends on what else the computer did.
+      await page.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (/^Worked for\b/.test(w.currentNode.parentElement.innerText?.trim() ?? "")) w.currentNode.data = /^Worked/.test(w.currentNode.data.trim()) ? "Worked on it" : ""; });
       const to = (more) => join(shots, `case_${r.case}_${r.mode}_${name}${more}.png`);
       await page.screenshot({ path: to("_fold") });
       // The whole answer. What stays in place while a reader scrolls would lie across the middle of a long picture.

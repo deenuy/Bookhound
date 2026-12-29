@@ -80,7 +80,7 @@ class Catalogue:
         self.names, self.books, self.surnames, self.other, self.titles = {}, defaultdict(list), defaultdict(set), [], defaultdict(dict)
         for d in documents:
             # The whole title, and without the subtitle and the edition. The short one stands for all editions.
-            for t in {d["title"], EDITION.sub("", d["title"]), re.split(r":|\s[–—-]\s", d["title"])[0], EDITION.sub("", re.split(r":|\s[–—-]\s", d["title"])[0])}:
+            for t in {d["title"], EDITION.sub("", d["title"]), re.split(r":|\s[\u2013\u2014-]\s", d["title"])[0], EDITION.sub("", re.split(r":|\s[\u2013\u2014-]\s", d["title"])[0])}:
                 if len(k := title_words(t)) >= 2:  # one word, such as Kubernetes, is a subject
                     self.titles[k][d["id"]] = d["title"]
             mine = set()

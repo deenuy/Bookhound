@@ -210,7 +210,7 @@ def main() -> None:
     setup = json.loads((folder / "setup.json").read_text())
     judge_name = judged[0]["judge"] if judged else "none"
     open_, missed = [g for g in goals if g[2] is None], [g for g in goals if g[2] is False]
-    verdict = "ship" if not open_ and not missed else "not decided yet, because something is still open" if not missed else "fix first" if (rate or 0) > 0.5 and (prec and prec["diff"] >= -0.02) else "do not ship"
+    verdict = "ship" if not open_ and not missed else "not decided yet, because something is still open" if not missed or rate is None else "fix first" if (rate or 0) > 0.5 and (prec and prec["diff"] >= -0.02) else "do not ship"
     steady = sum(j["steady"] for j in judged)
     page = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Blocks against running text</title><style>
 :root {{ color-scheme: light dark; --line: light-dark(#d9dde6, #3a3f4b); --mute: light-dark(#5a6272, #a3abba); --soft: light-dark(#f4f6fa, #1b1e25); --a: light-dark(#8a93a5, #7d8699); --b: light-dark(#0b57d0, #7daaf5); }}

@@ -32,7 +32,7 @@ export function drawable(blocks: unknown): Block[] | null {
 
 /** The title on a citation: without its subtitle, and cut at a word. */
 export function brief(title: string, most = 24) {
-  const t = title.split(/:|\s[–-]\s/)[0].trim() || title;
+  const t = title.split(/:|\s[\u2013-]\s/)[0].trim() || title;
   if (t.length <= most) return t;
   const cut = t.slice(0, most), at = cut.lastIndexOf(" ");
   return `${at > most / 2 ? cut.slice(0, at) : cut.trimEnd()}…`;
