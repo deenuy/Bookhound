@@ -73,6 +73,18 @@ flowchart LR
 
 The path is fixed and the model fills in the content. Limits are two extra research rounds, one revision, fourteen passages and three minutes. They are checked in code before each new round.
 
+**What an answer is made of** (`agent/kinds.py`, `agent/blocks.py`). `write` reads the kind of question from its words, without a model, and gives the model a form with only the fields that fit. Code turns the form into typed blocks, drops sources that no passage has, and writes the same answer as text for everything that knows only text.
+
+| Event on `/ask` | When |
+| --- | --- |
+| `step` | A step begins or ends, with what it looked for and found |
+| `blocks` | While the answer is written, as far as it goes and with `draft`, and once when it is whole |
+| `token` | The text of the answer, for a page that does not know blocks |
+| `done` | The answer is checked and stored. It holds `answer`, `answer_blocks`, `sources` and `checks` |
+| `step` named `suggest` | After `done`: `follow_ups` with a label and a question each |
+
+A list of books is made in `write` from the catalogue and from the books that the search found. The model only chooses among them. `ANSWER_MODE=prose` gives running text, which is also used when a form can not be filled in twice.
+
 **When a question names an author** (`agent/authors.py`), such as "According to ..." or "What does ... say":
 
 | The name | What happens |
