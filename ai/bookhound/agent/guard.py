@@ -59,4 +59,7 @@ def outside(question: str, earlier: list[str] = (), book_open: bool = False) -> 
     except Exception as e:
         _log.warning("guard.failed", exc=e, component="agent", code=errors.classify(e).code)
         return None
+    # "Translate that into French" after an answer, or "translate this paragraph" with a book open, asks for the books' text in another form.
+    if about == "task" and (earlier or book_open):
+        return None
     return None if about == "books" else about
