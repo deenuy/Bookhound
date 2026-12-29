@@ -14,6 +14,8 @@ export type Filters = { type?: string; topic?: string; collection?: string; form
 // The last document of a page is the bookmark for the next one, whatever the order. OFFSET gets slower with every page, this does not.
 const SORTS: Record<string, { by: string; next: string }> = {
   newest: { by: "d.id DESC", next: "d.id < ?" },
+  // When a book could first be searched, as the notifications tell it. Books that are still being read come last.
+  ready: { by: "coalesce(d.ready_at, '-infinity') DESC, d.id DESC", next: "(coalesce(d.ready_at, '-infinity'), d.id) < (SELECT coalesce(ready_at, '-infinity'), id FROM documents WHERE id = ?)" },
   title: { by: "lower(d.title), d.id", next: "(lower(d.title), d.id) > (SELECT lower(title), id FROM documents WHERE id = ?)" },
   year: { by: "coalesce(d.year, 0) DESC, d.id DESC", next: "(coalesce(d.year, 0), d.id) < (SELECT coalesce(year, 0), id FROM documents WHERE id = ?)" },
 };

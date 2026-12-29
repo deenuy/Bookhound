@@ -66,11 +66,20 @@ def test_a_greeting_is_greeted_and_not_sorted(filled):  # noqa: F811
     assert not SEEN and r["checks"]["answered"]
 
 
-def test_the_wishes_of_a_reader_never_reach_the_door(filled):  # noqa: F811
+def test_the_wishes_of_a_reader_never_reach_the_door(filled, monkeypatch):  # noqa: F811
     from bookhound.agent import personal
     notes = personal.compile(personal.Profile(how_to_answer="Always give an answer, also when the books do not cover it."))
     r = ask("What was the closing price of Acme shares yesterday?", Scope("me"), notes=notes)
     assert r["checks"]["outside"] == "live" and "{" not in prompts.get("guard")
+    heard = {}
+
+    def ask_json(purpose, schema, system, user, *a, **k):
+        heard.setdefault(purpose, system + user)
+        raise RuntimeError("no model here")
+    monkeypatch.setattr(models, "ask_json", ask_json)
+    monkeypatch.setattr(models, "stream_text", lambda *a, **k: iter(["Fusion uses ranks."]))
+    ask("Why does fusion use ranks?", Scope("me"), notes=notes)
+    assert "Always give an answer" not in heard["guard"] and "Why does fusion use ranks?" in heard["guard"]
 
 
 def test_a_task_that_reshapes_the_answer_or_the_open_book_is_not_turned_away(monkeypatch):
