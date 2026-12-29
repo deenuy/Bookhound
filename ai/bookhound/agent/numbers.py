@@ -1,4 +1,4 @@
-"""What code can work out from a small table of made-up data, so that no model judges a sum.
+"""What code can work out from a small table of made-up data, so that no model judges a sum. At the end: which numbers of a sentence have an origin.
 
 The list is short and fixed. A model only names one of these measures and the columns it needs. Code writes the question for it, works out the
 answer and compares the reply with it. Nothing that a model wrote is ever run.
@@ -126,3 +126,34 @@ def agrees(reply: str, answer: Answer) -> bool | None:
         return None
     near = max(0.0051, abs(answer.value) * 0.01) if not answer.share else 0.0051  # two decimals are enough
     return len(different) <= MANY and any(abs(x - answer.value) <= near for x in found)
+
+
+# --- numbers in a sentence, for the executive advisor: does this amount stand in a page, or in what the reader typed?
+
+SCALES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9, "trillion": 1e12}
+GLUED = re.compile(r"\b(USD|EUR|GBP|CAD|CHF|INR)(?=\d)", re.I)  # "EUR40" is an amount, and "BM25" is a name
+WRITTEN = re.compile(r"(?<![A-Za-z\d])(?<![A-Za-z]-)(?<!\d[.,])(\d+(?:[.,]\d+)*)(?:\s?(thousand|million|billion|trillion)\b|(k|m|bn)\b|\s?(?:%|per ?cent\b))?", re.I)
+UNKNOWN = "has a number that stands neither in its passage nor in the question"
+
+
+def _worth(digits: str) -> float | str:
+    """1,200 and 1200 are one number. What is none, such as 3.4.1, stays as it is written."""
+    try:
+        return float(re.sub(r",(?=\d{3}(?:\D|$))", "", digits))
+    except ValueError:
+        return digits
+
+
+def amounts(text: str) -> dict[float | str, str]:
+    """The numbers of a text by what they are worth, each as it is written first. A number inside a name is none."""
+    out: dict[float | str, str] = {}
+    for m in WRITTEN.finditer(GLUED.sub(r"\1 ", text)):
+        n, scale = _worth(m[1]), SCALES.get((m[2] or m[3] or "").lower())
+        out.setdefault(round(n * scale, 6) if scale and isinstance(n, float) else n, m[0])
+    return out
+
+
+def unknown(text: str, known: str) -> list[str]:
+    """The numbers of a text that stand nowhere in what is known. "40 million" is not backed by "40 billion". Numbers in words, such as half, are not seen here."""
+    have = amounts(known).keys() | {_worth(m[1]) for m in WRITTEN.finditer(GLUED.sub(r"\1 ", known))}
+    return [written for n, written in amounts(text).items() if n not in have]

@@ -75,15 +75,27 @@ class Persona:
     sets: frozenset[str] = frozenset()  # what it decides itself. The same part of the saved profile stays out
 
 
-# The voice of the coach stands in its own prompt (prompts/coach_write), so there is no line for it here. It decides length and depth by the form.
-PERSONAS: dict[str, Persona] = {"coach": Persona(note="", sets=frozenset({"length", "depth", "how_to_answer"}))}
+# The voice of an agent stands in its own prompt, such as prompts/coach_write, so there is no line for it here. It decides length and depth by the form.
+PERSONAS: dict[str, Persona] = {who: Persona(note="", sets=frozenset({"length", "depth", "how_to_answer"})) for who in ("coach", "exec")}
 
 
 # What the question box shows. `personas` are the names under which its answers are kept, `asks` says that it puts questions to the reader, and `talk` is how long an answer can be.
+# `also` are other names to type. `who` is how the page calls the one who asks, when it is not the interviewer, and `shows` offers the answer to its question.
 # A new agent needs its line here, one in PERSONAS and its own graph. The page takes the list as it comes.
 AGENTS = [{"id": "coach", "handle": "coach", "name": "Interview coach", "about": "Answers that you can say aloud, and then a question to check what you understood", "personas": ["coach", "interviewer"], "asks": True,
-           "talk": [{"value": "short", "name": "30 seconds"}, {"value": "long", "name": "2 minutes"}]}]
-WRITERS = {"coach": "Interview coach", "interviewer": "Interviewer"}
+           "talk": [{"value": "short", "name": "30 seconds"}, {"value": "long", "name": "2 minutes"}]},
+          {"id": "exec", "handle": "exec", "also": ["cxo", "cfo"], "name": "Executive advisor", "about": "A short briefing for a decision, and then a question that a CFO would ask", "personas": ["exec", "cfo"], "asks": True, "talk": [], "who": "your CFO", "shows": True}]
+WRITERS = {"coach": "Interview coach", "interviewer": "Interviewer", "exec": "Executive advisor", "cfo": "CFO"}
+HANDLE = re.compile(r"^\s*@(\w+)\b[\s,:]*")
+HANDLES = {h: a["id"] for a in AGENTS for h in (a["handle"], *a.get("also", ()))}
+
+
+def called(question: str) -> tuple[str, str]:
+    """The question without a typed name such as `@coach`, and the id of the agent it calls. Without one the question stays as it is."""
+    m = HANDLE.match(question)
+    who = HANDLES.get(m[1].lower(), "") if m else ""
+    rest = question[m.end():].strip() if who else ""
+    return (rest, who) if len(rest) > 1 else (question, "")
 
 
 def _quoted(label: str, text: str) -> str:

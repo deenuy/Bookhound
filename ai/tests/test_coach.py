@@ -69,8 +69,8 @@ def test_nothing_that_talks_to_a_model_knows_the_table_of_stories():
 
 
 def test_a_typed_name_calls_the_coach():
-    assert coach.called("@coach what is a delta?") == ("what is a delta?", True) and coach.called("@Coach: why?") == ("why?", True)
-    assert coach.called("Who is the @coach here?") == ("Who is the @coach here?", False) and coach.called("@coach") == ("@coach", False) and coach.called("@coaching why?")[1] is False
+    assert personal.called("@coach what is a delta?") == ("what is a delta?", "coach") and personal.called("@Coach: why?") == ("why?", "coach")
+    assert personal.called("Who is the @coach here?") == ("Who is the @coach here?", "") and personal.called("@coach") == ("@coach", "") and personal.called("@coaching why?")[1] == ""
 
 
 def test_what_code_counts_about_speech():
@@ -140,7 +140,7 @@ def test_off_means_that_nothing_is_offered(library, monkeypatch):
     monkeypatch.setattr(settings(), "feature_persona_agents", False)
     assert c.get("/personas").json()["agents"] == [] and c.get("/personas").json()["names"]["coach"] == "Interview coach" and c.post("/ask", json={"question": "What is rank fusion?", "persona": "coach"}, headers=me).status_code == 404
     monkeypatch.setattr(settings(), "feature_persona_agents", True)
-    assert [a["id"] for a in c.get("/personas").json()["agents"]] == ["coach"] and c.post("/ask", json={"question": "What is rank fusion?", "persona": "poet"}, headers=me).status_code == 422
+    assert [a["id"] for a in c.get("/personas").json()["agents"]] == ["coach", "exec"] and c.post("/ask", json={"question": "What is rank fusion?", "persona": "poet"}, headers=me).status_code == 422
     monkeypatch.setattr(settings(), "answer_mode", "prose")
     assert c.get("/personas").json()["agents"] == []
 
@@ -148,8 +148,9 @@ def test_off_means_that_nothing_is_offered(library, monkeypatch):
 def test_every_agent_in_the_list_can_be_called_and_has_a_name():
     from bookhound import provenance
     for a in personal.AGENTS:
-        assert a["id"] in personal.PERSONAS and coach.called(f"@{a['handle']} why does it work?")[1] and a["name"] and a["about"]
-        assert set(a["personas"]) <= personal.WRITERS.keys() and set(a["personas"]) <= provenance.PERSONAS.keys() and [t["value"] for t in a["talk"]] == ["short", "long"]
+        assert a["id"] in personal.PERSONAS and a["id"] in graph.GRAPHS and a["name"] and a["about"]
+        assert set(a["personas"]) <= personal.WRITERS.keys() and set(a["personas"]) <= provenance.PERSONAS.keys() and [t["value"] for t in a["talk"]] in ([], ["short", "long"])
+        assert all(personal.called(f"@{h} why does it work?") == ("why does it work?", a["id"]) for h in (a["handle"], *a.get("also", ())))
 
 
 def test_without_a_model_the_coach_gives_the_usual_answer(library):

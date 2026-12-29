@@ -99,6 +99,31 @@ class Diagram(BaseModel):
     arrows: list[Arrow]
 
 
+class Pick(BaseModel):
+    """What the advisor suggests. It is a judgement and no statement of a page, so it has no citation and is never counted as backed."""
+    option: str
+    text: str
+
+
+class Number(Said):
+    """Where a number in a briefing comes from: a page, or what the reader typed."""
+    origin: Literal["page", "yours"]
+
+
+class Brief(BaseModel):
+    """A briefing for an executive. `so_what` and `reasons` come from pages and are checked. `pick` is a judgement, and `needs` is for the reader to fill in.
+    `settled` is false until the check has read the reasons, and until then nobody shows the pick (executive.py)."""
+    type: Literal["brief"] = "brief"
+    mode: Literal["decision", "explain", "risk"]
+    so_what: Said | None = None
+    reasons: list[Said] = []
+    pick: Pick | None = None
+    open: str = ""         # written by code: why nothing is suggested
+    needs: list[str] = []
+    numbers: list[Number] = []
+    settled: bool = False
+
+
 class Point(Said):
     """One thing that the passages say on the question, and whether the reply has it."""
     about: Literal["what", "why", "limits"]
@@ -116,7 +141,7 @@ class Method(Said):
 
 
 class Mark(BaseModel):
-    name: Literal["correct", "complete", "why", "limits", "clear", "data"]
+    name: Literal["correct", "complete", "why", "limits", "clear", "data", "first", "reason", "cost", "numbers", "change"]  # the last five are for a decision
     score: int | None = None  # 0 to 4, worked out by code. None: not judged, and left out of the total
     reason: str
 
@@ -135,6 +160,7 @@ class Marks(BaseModel):
     total: int | None = None
     most: int | None = None     # what the total is out of
     next: str | None = None     # the one question that follows
+    next_about: str | None = None  # what it is about, when that decides which lines are marked (rubric.FITS)
 
 
 class Abstain(BaseModel):
@@ -150,7 +176,7 @@ class Markdown(BaseModel):
     own: bool = False
 
 
-Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Diagram | Marks | Abstain | Markdown, Field(discriminator="type")]
+Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Diagram | Brief | Marks | Abstain | Markdown, Field(discriminator="type")]
 
 
 class AnswerBlocks(BaseModel):
@@ -213,6 +239,11 @@ class ArrowIn(BaseModel):
     cites: list[int] = Field(min_length=1, max_length=3)
 
 
+class PickIn(BaseModel):
+    option: str
+    text: str
+
+
 MAX_NODES, MAX_LABEL = 9, 4  # parts in a diagram, and words on a part or an arrow. More can not be read at a glance
 
 
@@ -231,6 +262,12 @@ FIELDS = {
     "design": (Annotated[list[DesignBeat], Field(min_length=2, max_length=len(DESIGN))], f"what to say aloud in two minutes about a design, in this order: {', '.join(DESIGN)}. Leave a part out when no passage backs it"),
     "diagram": (Annotated[list[ArrowIn], Field(max_length=10)], f"only when the passages say how something works from part to part: three to ten arrows that hang together in one picture. `source` and `target` name a part in one to three words, and the same part always with the same words. `label` is what the source does to the target, in at most {MAX_LABEL} words, so that source, label and target read as one sentence. Otherwise empty"),
     "points": (Annotated[list[Sentence], Field(min_length=2, max_length=5)], "three to five short facts to remember under pressure, one short sentence each"),
+    "so_what": (Sentence, "what the pages mean for the business, in one sentence of at most 18 words"),
+    "reasons": (Annotated[list[Sentence], Field(min_length=1, max_length=4)], "two to four reasons that decide the question, the strongest first: what it brings, what it costs, what can go wrong. One sentence of at most 15 words each, easy to say in a meeting. Write one when the passages hold only one"),
+    "means": (Annotated[list[Sentence], Field(min_length=1, max_length=4)], "two to four things that somebody in the business has to know about it, the most important first, one sentence of at most 15 words each"),
+    "risks": (Annotated[list[Sentence], Field(min_length=1, max_length=4)], "two to four things that can go wrong, the worst first, one sentence of at most 15 words each. Say what it does to the business when a passage says so"),
+    "pick": (PickIn, "your suggestion, which follows from the reasons. `option` is the name of one option of the table, or Wait. `text` says what to do in one sentence of at most 18 words that names the option, without a reason and without a number"),
+    "needs": (Annotated[list[str], Field(max_length=4)], "up to four facts that would help to decide and that no passage gives, two to six words each, such as licence price for each user. Never an amount, a person or a date. Otherwise empty"),
 }
 
 
@@ -292,6 +329,9 @@ def told(kind: str, things: list[str] = (), size: Size = "") -> str:
     return "\n".join(lines)
 
 
+MODES = {"brief": ("decision", "reasons"), "brief_explained": ("explain", "means"), "brief_risks": ("risk", "risks")}  # what a briefing is for, and the field with its statements
+BECAUSE = re.compile(r",?\s+(?:because|since)\b.*$", re.I | re.S)
+MONTHS = re.compile(r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\b")
 NUMBERS = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 NOTHING = re.compile(r"^(?:not covered|not (?:stated|mentioned|specified|discussed)|none|n/?a|-|)\.?$", re.I)
 
@@ -420,6 +460,21 @@ class Maker:
                 out.append(Arrow(text=s.text[:1].upper() + s.text[1:], citations=s.citations, source=source, label=label, target=target))
         return _connected(out)
 
+    def brief(self, kind: str, f: dict) -> Brief | None:
+        """The parts of a briefing. A reason inside the suggestion has no citation, so it is cut off there and has to stand among the reasons."""
+        if kind not in MODES:
+            return None
+        mode, field = MODES[kind]
+        so_what, line = self.said(f.get("so_what")), lambda x: " ".join(NUMBERS.sub("", x).split()) if isinstance(x, str) else ""
+        reasons = [r for r in self.all_said(f.get(field)) if not so_what or r.text.lower() != so_what.text.lower()]
+        if not so_what and not reasons:
+            return None
+        p = f.get("pick") if isinstance(f.get("pick"), dict) else {}
+        option, text = line(p.get("option")), BECAUSE.sub("", line(p.get("text")))
+        pick = Pick(option=option, text=text if text[-1] in ".!" else f"{text}.") if option and text and "NOT_FOUND" not in option + text else None
+        needs = [n.rstrip(" .") for x in f.get("needs") or [] if (n := line(x)) and len(n.split()) <= 10 and not re.search(r"\d", n) and not MONTHS.search(n) and "NOT_FOUND" not in n]
+        return Brief(mode=mode, so_what=so_what, reasons=reasons, pick=pick, needs=list(dict.fromkeys(needs)))
+
     def make(self, kind: str, f: dict, things: list[str] = ()) -> list[Block]:
         self.invalid, self.uneven, out = 0, False, []
         if said := self.all_said(f.get("summary") or ([f["headline"]] if f.get("headline") else [])):
@@ -427,6 +482,8 @@ class Maker:
         if (d := f.get("definition")) and (s := self.said(d)) and isinstance(d.get("term"), str) and d["term"].strip():
             term = NUMBERS.sub("", d["term"]).strip()
             out.append(Definition(term=term[:1].upper() + term[1:], definition=s.text, citations=s.citations))
+        if b := self.brief(kind, f):
+            out.append(b)
         if t := self.table(f.get("table"), list(things)):
             out.append(t)
         if steps := self.all_said(f.get("steps")):
@@ -540,6 +597,8 @@ def statements(b: Block) -> list[Said]:
         return b.items
     if isinstance(b, Diagram):
         return [Said(text=a.text, citations=a.citations) for a in b.arrows]
+    if isinstance(b, Brief):  # not the pick: it is a judgement, and counting it as backed would be wrong
+        return [*([b.so_what] if b.so_what else []), *b.reasons]
     if isinstance(b, Marks):
         return [Said(text=x.text, citations=x.citations) for x in [*b.points, *b.mistakes, *([b.better] if b.better else []), *b.worked]]
     if isinstance(b, CompareTable):
@@ -547,20 +606,34 @@ def statements(b: Block) -> list[Said]:
     return []
 
 
-MARK_NAMES = {"correct": "Correct", "complete": "Complete", "why": "Explains why", "limits": "Names limits", "clear": "Clear to listen to", "data": "Reads the data"}
+MARK_NAMES = {"correct": "Correct", "complete": "Complete", "why": "Explains why", "limits": "Names limits", "clear": "Clear to listen to", "data": "Reads the data",
+              "first": "Decision first", "reason": "Business reason", "cost": "Cost of a mistake", "numbers": "Numbers right", "change": "Says what would change your mind"}
 MARKED = "A model compared your reply with the passages, and it can be wrong."
+SHOWN = "These points come from the pages. No reply was marked."
 
 
 def _marked(b: Marks) -> str:
     line = lambda s: f"- {_cited(s.text, s.citations)}"  # noqa: E731
     parts = [f"**{b.question}**" + (f"\n\n{b.total} of {b.most}" if b.most else ""), "\n".join(f"- {MARK_NAMES[m.name]}: {'not judged' if m.score is None else f'{m.score} of 4'}. {m.reason}" for m in b.marks)]
-    for title, lines in (("What was right", [line(p) for p in b.points if p.said == "yes"]), ("What is missing", [line(p) + (" You said a part of it." if p.said == "partly" else "") for p in b.points if p.said in ("no", "partly")]),
+    for title, lines in (("What was right", [line(p) for p in b.points if p.said == "yes"]), ("What is missing" if b.marks else "What the pages say", [line(p) + (" You said a part of it." if p.said == "partly" else "") for p in b.points if p.said in ("no", "partly")]),
                          ("What to correct", [line(p) for p in b.points if p.said == "opposite"] + [f"{line(m)} You wrote “{m.said}”." for m in b.mistakes]),
                          ("Say this next time", [line(b.better)] if b.better else []), ("The worked answer", [f"{line(w)} {w.here}".rstrip() for w in b.worked] + ([f"- {b.result}"] if b.result else [])),
                          ("Next question", [b.next] if b.next else [])):
         if lines:
             parts.append(f"**{title}**\n\n" + "\n".join(lines))
-    return "\n\n".join([p for p in parts if p] + [MARKED])
+    return "\n\n".join([p for p in parts if p] + [MARKED if b.marks else SHOWN])
+
+
+SUGGESTED = "Suggested from the pages below. The decision is yours."
+HEADS = {"decision": ("So what", "Why"), "explain": ("Bottom line for the business", "What it means"), "risk": ("So what", "What can go wrong")}
+
+
+def _briefed(b: Brief) -> str:
+    first, second = HEADS[b.mode]
+    parts = [f"**Recommendation**\n\n{b.pick.text}\n\n{SUGGESTED}" if b.settled and b.pick else b.open, f"**{first}**\n\n{_cited(b.so_what.text, b.so_what.citations)}" if b.so_what else ""]
+    for title, lines in ((second, [_cited(r.text, r.citations) for r in b.reasons]), ("Inputs needed from you", b.needs), ("Where the numbers come from", [f"{n.text}, your input" if n.origin == "yours" else f"{n.text} {_marks(n.citations)}" for n in b.numbers])):
+        parts.append(f"**{title}**\n\n" + "\n".join(f"- {x}" for x in lines) if lines else "")
+    return "\n\n".join(filter(None, parts))
 
 
 def as_text(blocks: list[Block]) -> str:
@@ -585,6 +658,8 @@ def as_text(blocks: list[Block]) -> str:
             out.append("\n".join("- " + ", ".join(filter(None, [b2.title, "by " + " and ".join(b2.authors[:3]) if b2.authors else "", str(b2.year or "")])) + "".join(f" [{c.n}]" for c in b2.citations) for b2 in b.items))
         elif isinstance(b, Diagram):
             out.append("**How it fits together**\n\n" + "\n".join(f"- {_cited(a.text, a.citations)}" for a in b.arrows))
+        elif isinstance(b, Brief):
+            out.append(_briefed(b))
         elif isinstance(b, Marks):
             out.append(_marked(b))
         elif isinstance(b, Abstain):
@@ -596,7 +671,7 @@ def as_text(blocks: list[Block]) -> str:
 
 def refs(blocks: list[Block]) -> set[int]:
     """The numbers of all passages that the answer cites."""
-    return {c.n for b in blocks for x in [b, *getattr(b, "sentences", []), *getattr(b, "items", []), *getattr(b, "arrows", []), *(statements(b) if isinstance(b, Marks) else []), *(c for r in getattr(b, "rows", []) for c in r)] for c in getattr(x, "citations", [])}
+    return {c.n for b in blocks for x in [b, *getattr(b, "sentences", []), *getattr(b, "items", []), *getattr(b, "arrows", []), *(statements(b) if isinstance(b, Marks | Brief) else []), *(c for r in getattr(b, "rows", []) for c in r)] for c in getattr(x, "citations", [])}
 
 
 def read(raw: list[dict] | None) -> list[Block]:

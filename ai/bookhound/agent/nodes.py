@@ -12,7 +12,7 @@ from ..config import settings
 from ..llm import decide, models, offline
 from ..retrieval import search
 from ..tools import ToolCall
-from . import authors, blocks, kinds, personal
+from . import authors, blocks, kinds, numbers, personal
 from . import guard as door
 from .state import FollowUps, Plan, Reflection, State, Verdicts
 
@@ -40,7 +40,7 @@ def guard(s: State) -> State:
     """Lets questions for the books through. What no book can answer ends here, with a reply that code wrote. See guard.py."""
     if settings().answer_mode == "blocks" and kinds.small_talk(s["question"]):
         return {"outside": None}  # `author` greets back
-    why = door.outside(s["question"], s.get("earlier", []), bool(s["scope"].document_id))
+    why = door.outside(s["question"], s.get("earlier", []), bool(s["scope"].document_id), s.get("door", ""))
     if settings().books_only:
         tracing.note(guard=tracing.Code(why or "books"))
     if not why:
@@ -118,7 +118,7 @@ def plan(s: State) -> State:
         if n:
             context += f"\nThe books {n.whose} are chosen already, and every search looks only there. Search for the topic, without the name."
         try:
-            p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST) + _reader(s).plan, f"{context}\n\nQuestion: {q}")
+            p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST) + s.get("cover", "") + _reader(s).plan, f"{context}\n\nQuestion: {q}")
         except Exception as e:  # a failed plan degrades to plain search
             _log.warning("plan.failed", exc=e, component="agent", code=errors.classify(e).code)
             _step("plan", f"Planner failed, searching directly ({type(e).__name__})")
@@ -540,7 +540,8 @@ def _claims(s: State) -> list[dict]:
 
 
 def verify(s: State) -> State:
-    """Five checks, cheapest first: citations exist, sentences are cited, a table entry is about its column, a named person is in the cited books, cited passages support the claim."""
+    """Five checks, cheapest first: citations exist, sentences are cited, a table entry is about its column, a named person is in the cited books, cited passages support the claim.
+    A briefing has one more before the last: each number stands in a cited passage or in the words of the reader."""
     if s["answer"].startswith(NOT_FOUND):
         return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
     claims, n = [c for c in _claims(s) if c["refs"] or not GAP.match(c["text"])], len(s["evidence"])
@@ -555,6 +556,8 @@ def verify(s: State) -> State:
             c["ok"], c["reason"] = False, f"this is about {astray[c['text']]}, which has a column of its own"
         elif wrong := _credited_wrongly(c, s):
             c["ok"], c["reason"] = False, wrong
+        elif "typed" in s and (odd := numbers.unknown(c["text"], " ".join([s["typed"], *(s["evidence"][r - 1]["text"] for r in c["refs"])]))):
+            c["ok"], c["reason"] = False, f"{numbers.UNKNOWN}: {', '.join(odd)}"
     to_check = [(i, c) for i, c in enumerate(claims) if c["ok"]]
     checked = True
     if to_check and models.is_offline():
@@ -585,9 +588,14 @@ def verify(s: State) -> State:
         return out | interviewer.finish(s, checks)
     from .graph import after_verify
     arrows = {x.text for b in blocks.read(s["answer_blocks"]) if b.type == "diagram" for x in blocks.statements(b)}
-    if bad and all(c["text"] in arrows for c in bad):  # a picture without one arrow is still right, and a second draft would cost a minute
-        return out | _withdrawn(s, checks)
-    return out if not bad or after_verify(s | out) == "write" else out | _withdrawn(s, checks)
+    only_arrows = bad and all(c["text"] in arrows for c in bad)  # a picture without one arrow is still right, and a second draft would cost a minute
+    if bad and not only_arrows and after_verify(s | out) == "write":
+        return out
+    out |= _withdrawn(s, checks) if bad else {}
+    if any(b["type"] == "brief" for b in s["answer_blocks"] or []):  # no second draft is left, so now it is known what the reasons carry
+        from . import executive
+        out |= executive.settle(s | out)
+    return out
 
 
 def _withdrawn(s: State, checks: dict) -> State:
