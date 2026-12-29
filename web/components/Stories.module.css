@@ -1,0 +1,7 @@
+/* A reader's own stories */
+.stories { margin-top: 20px; } .stories h2 { margin-top: 0; } .stories > p { margin-bottom: 14px; }
+.list { display: grid; gap: 14px; margin: 0 0 16px; padding: 0; list-style: none; } .list > li, .stories > .form { padding: 18px 20px; border: 1px solid var(--bh-border-subtle); border-radius: 16px; background: var(--bh-bg-card); }
+.list header { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .list h3 { margin: 0; } .list dl { margin: 6px 0 0; } .list dt { margin-top: 10px; font: 600 14px/1.4 var(--bh-font-sans); color: var(--bh-ink-secondary); } .list dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 16px/1.6 var(--bh-font-read); }
+.form { display: grid; gap: 6px; } .form label { font-weight: 550; font-size: 15px; } .form :is(input, textarea) { width: 100%; resize: vertical; } .form > div { margin-top: 8px; }
+.stories .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 12px 0 0; }
+@media print { .stories { display: none; } }

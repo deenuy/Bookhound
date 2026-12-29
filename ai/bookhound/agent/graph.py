@@ -119,6 +119,18 @@ def interview():
 INTERVIEW = interview()
 
 
+def own_story():
+    """A question on the reader's own experience: one step, without a search and without a model."""
+    g = StateGraph(State)
+    g.add_node("own", tracing.step(coach.own))
+    g.add_edge(START, "own")
+    g.add_edge("own", END)
+    return g.compile()
+
+
+OWN = own_story()
+
+
 def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
     """The events of the graph that fits. A reply that turns out to be a question goes on to the coach, as the same answer."""
     how = {"stream_mode": ["custom", "values"], "config": {"recursion_limit": 20}}
@@ -131,7 +143,7 @@ def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
             return
         if keep:  # from here on it is an answer like any other
             db.rows("UPDATE agent_runs SET made_with=%s WHERE id=%s", (Jsonb(_made_with(persona, given["personal"].mark)), rid))
-    yield from (COACH if persona else GRAPH).stream(given, **how)
+    yield from (OWN if persona == "coach" and coach.PERSONAL.search(given["question"].strip()) else COACH if persona else GRAPH).stream(given, **how)
 
 
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,

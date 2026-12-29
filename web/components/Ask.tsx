@@ -15,6 +15,7 @@ import { Icon, type IconName } from "./Icon";
 import { NameCheck } from "./NameCheck";
 import { Practice } from "./Practice";
 import { Copy, Prose } from "./Prose";
+import { StoriesFor } from "./Stories";
 import { Problem, Type } from "./ui";
 import { type Closing, type Opening, sorry } from "@/warmth";
 import look from "./Ask.module.css";
@@ -195,6 +196,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, open: w
         {!compact && <Link className={look.toggle} href={`/quality?tab=conversations&run=${t.id}`}><Icon name="quality" />Scores</Link>}
         {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
       </div>}
+      {t.done && !printing && t.steps.some((s) => s.name === "stories") && <StoriesFor question={t.question} />}
       {t.done && x && <Practice x={x} open={waiting === x.question} onAnswer={onAnswer && (() => onAnswer(x.question))} />}
     </section>
   );
@@ -207,8 +209,8 @@ function Waiting({ since, opening }: { since?: number; opening: Opening }) {
   return due ? <p className={look.wait}>{opening.wait}</p> : null;
 }
 
-const ICONS: Record<string, IconName> = { guard: "check", author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check", hear: "user", mark: "notes" };
-const NOW: Record<string, string> = { guard: "Reading your question", author: "Planning the search", plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing", hear: "Searching your library", mark: "Comparing your reply with the pages" };
+const ICONS: Record<string, IconName> = { guard: "check", author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check", hear: "user", mark: "notes", stories: "user" };
+const NOW: Record<string, string> = { guard: "Reading your question", author: "Planning the search", plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing", hear: "Searching your library", mark: "Comparing your reply with the pages", stories: "Finishing" };
 const SHOWN = 4;
 const time = (ms: number) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 

@@ -1,5 +1,6 @@
 """The interview coach: the same passages and the same check, in a form that can be said aloud. All names and questions are invented."""
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -51,9 +52,20 @@ def test_the_coach_adds_steps_around_the_writer_and_shares_the_others():
 @pytest.mark.parametrize("question, kind, long, form", [
     ("What is rank fusion?", "definition", False, "spoken"), ("What is rank fusion?", "definition", True, "spoken_long"), ("Explain rank fusion in two minutes", "topical", False, "spoken_long"),
     ("Design a search system for a library", "topical", False, "spoken_design"), ("How would you design a cache?", "topical", True, "spoken_design"), ("Design patterns in one minute", "topical", False, "spoken"),
-    ("Compare rank fusion and score fusion", "comparison", False, "spoken_versus"), ("BM25 vs vectors in two minutes", "comparison", False, "spoken_versus_long"), ("Which books cover rank fusion?", "navigational", False, "navigational"), ("Tell me about a time you missed a deadline", "topical", False, "topical"), ("Describe a situation in which you led a team", "topical", True, "topical")])
+    ("Compare rank fusion and score fusion", "comparison", False, "spoken_versus"), ("BM25 vs vectors in two minutes", "comparison", False, "spoken_versus_long"), ("Which books cover rank fusion?", "navigational", False, "navigational")])
 def test_the_form_follows_the_question(question, kind, long, form):
     assert coach.form_for(question, kind, long) == form
+
+
+def test_a_question_on_the_reader_s_own_life_costs_no_model_call_and_offers_their_stories(coached):
+    r, events = coached("Tell me about a time when you disagreed with a colleague", spoken())
+    assert SEEN == [] and r["sources"] == [] and [b["type"] for b in r["answer_blocks"]] == ["abstain"]
+    assert r["checks"]["asked_back"] and not r["checks"]["answered"] and [e["name"] for e in events if e["type"] == "step"] == ["stories"]
+
+
+def test_nothing_that_talks_to_a_model_knows_the_table_of_stories():
+    code = Path(coach.__file__).parents[1]
+    assert not [p.name for p in code.rglob("*") if p.suffix in (".py", ".md", ".txt") and "reader_stories" in p.read_text("utf8")]
 
 
 def test_a_typed_name_calls_the_coach():

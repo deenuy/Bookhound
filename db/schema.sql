@@ -674,3 +674,15 @@ CREATE TABLE IF NOT EXISTS reader_profiles (
   profile    jsonb NOT NULL CHECK (jsonb_typeof(profile) = 'object' AND octet_length(profile::text) <= 8000),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- A reader's own stories for questions on personal experience, in four parts: situation, task, action and result. They are kept in the words of the reader until
+-- the reader deletes them. No model reads them, and ai/ never opens this table. The code is api/src/coach.ts.
+CREATE TABLE IF NOT EXISTS reader_stories (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    text NOT NULL,
+  title      text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),
+  story      jsonb NOT NULL CHECK (jsonb_typeof(story) = 'object' AND octet_length(story::text) <= 12000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS reader_stories_user ON reader_stories (user_id, updated_at DESC);

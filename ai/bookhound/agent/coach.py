@@ -42,8 +42,8 @@ def called(question: str) -> tuple[str, bool]:
 
 
 def form_for(question: str, kind: str, long: bool) -> str:
-    """The kind of answer the coach gives. A list of books stays one, and a question about the reader's own life goes to the usual writer, because the library can not know it."""
-    if kind == "navigational" or PERSONAL.search(question.strip()):
+    """The kind of answer the coach gives. A list of books stays one, and a question about the reader's own life is answered by `own`, before anything is written."""
+    if kind == "navigational":
         return kind
     long = long or bool(TWO_MINUTES.search(question))
     if DESIGN.search(question.strip()):
@@ -60,6 +60,14 @@ def brief(s: State) -> State:
     asked = s.get("asked") or s["question"]
     kind = kinds.of(asked, s["question"], s.get("named"), bool(s["scope"].document_id), s.get("earlier", []))
     return {"kind": form_for(asked, kind, s.get("long", False)), "shortened": False}
+
+
+def own(s: State) -> State:
+    """A question on what the reader lived through. No book holds that, so nothing is searched and no model is asked: the page offers the reader's own stories.
+    They are not read here, and never reach a prompt, a trace or the saved answer. To the rest of the program it is a question back to the reader."""
+    nodes._step("stories", "A question about you, and not about your library")
+    out = nodes._answered(s, "unanswerable", [blocks.Abstain(reason="This question is about you.", library_boundary="Your library can not answer it, and nothing is made up. Tell it with a story of your own.")])
+    return out | {"evidence": [], "named": None, "revisions": 0, "checked": time.monotonic(), "checks": {"answered": False, "asked_back": True, "claims": 0, "unsupported": []}}
 
 
 def split(text: str) -> list[str]:

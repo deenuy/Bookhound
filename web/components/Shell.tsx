@@ -5,6 +5,7 @@ import { createContext, Suspense, useCallback, useContext, useEffect, useRef, us
 import { api, CHANGED, changed, recentHref, SIGNED_OUT, type Notebook, type Recent } from "@/lib";
 import { readPref, savePref, type Theme } from "@/prefs";
 import { capture } from "@/clicks";
+import { useAgents } from "./Agents";
 import { Banner, Bell, UnreadStatus } from "./Bell";
 import { Connection } from "./Connection";
 import { DropAnywhere } from "./Drop";
@@ -35,12 +36,13 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: URLSearchParams) => boolean; owner?: boolean }[] = [
+const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: URLSearchParams) => boolean; owner?: boolean; /** Only when an agent that asks the reader questions is on */ asks?: boolean }[] = [
   { href: "/", label: "New search", icon: "search", on: (p) => p === "/" },
   { href: "/add", label: "Add documents", icon: "add", on: (p) => p === "/add" },
   { href: "/ingestion", label: "Ingestion", icon: "flow", on: (p) => p === "/ingestion" },
   { href: "/online", label: "Find books online", icon: "globe", on: (p) => p === "/online" },
   { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
+  { href: "/practise", label: "Practise", icon: "checks", on: (p) => p === "/practise", asks: true },
   { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },
   { href: "/usage", label: "AI usage", icon: "usage", on: (p) => p === "/usage" },
   { href: "/services", label: "Services", icon: "services", on: (p) => p === "/services" },
@@ -64,7 +66,7 @@ function Sidebar() {
   const path = usePathname(), params = useSearchParams(), router = useRouter();
   const [drawer, setDrawer] = useState(false), [creating, setCreating] = useState(false);
   const notebooks = useApi<Notebook[]>("/notebooks"), recent = useApi<Recent[]>("/recent"), tags = useApi<{ tag: string; documents: number }[]>("/tags");
-  const [allTags, setAllTags] = useState(false);
+  const [allTags, setAllTags] = useState(false), { agents } = useAgents();
   const reading = path.startsWith("/read/");
   const setNav = (v: string) => { document.documentElement.dataset.nav = v; };
   useEffect(() => { const f = () => { notebooks.reload(); recent.reload(); tags.reload(); }; addEventListener(CHANGED, f); return () => removeEventListener(CHANGED, f); }, [notebooks.reload, recent.reload, tags.reload]);
@@ -86,7 +88,7 @@ function Sidebar() {
           <button className="plain shut" onClick={() => setDrawer(false)} aria-label="Close menu"><Icon name="close" /></button>
         </div>
         <nav>
-          {NAV.filter((n) => !n.owner || me.owner).map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
+          {NAV.filter((n) => (!n.owner || me.owner) && (!n.asks || agents.some((a) => a.asks))).map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
           <Branch id="library" label="Library" icon="library" href="/library" on={LIBRARY.some((n) => n.on(path, params))}>
             {LIBRARY.map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
           </Branch>
