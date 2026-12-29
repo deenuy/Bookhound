@@ -4,6 +4,19 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.12.0 - 2026-12-29
+
+### New Features
+
+- **Added Search quality over time to the Quality page.** Each run of the search test is one point on three charts: how high the right pages stand, how many are in the first ten, and how soon the first one comes. Every run asks the same questions of the same books, and each point has its range, so a change in search can be told from a change in the books.
+- **Added a sentence under the charts that says whether search has got better.** It says better only when the change is clear of zero, and it names what it is compared with. A marker shows where the version, the books or the search settings changed.
+
+### Changed
+
+- **Prevented the words of the test questions from reaching traces, when Langfuse is connected.** The search test does not send them to the trace service.
+
+This release needs no database or settings change.
+
 ## What's New in Bookhound 0.11.0 - 2026-12-29
 
 ### New Features
