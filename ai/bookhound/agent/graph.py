@@ -163,6 +163,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
                     result = _save(rid, question, scope, state, steps, start, keep)
                     closing = lines and lines.closing(state["checks"], state.get("gaps") or [])
                     root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}) | warmth.codes(warm, opening, closing))  # to compare answers by it
+                    result |= {"persona": ("interviewer" if state["checks"].get("marked") else persona) or None}  # as it is kept in made_with
                     emit({"type": "done", **result} | ({"closing": closing} if closing else {}))
                 continue
             if data["type"] == "step":

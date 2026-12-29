@@ -81,7 +81,7 @@ def test_an_answer_to_say_aloud(coached):
     assert [b["type"] for b in r["answer_blocks"]] == ["summary", "script", "markdown"] and [s["text"] for s in r["answer_blocks"][1]["sentences"]] == LINES
     assert r["checks"]["claims"] == 7 and r["checks"]["supported"] == 7 and r["checks"]["measured"]["format_compliance"] and r["checks"]["labels"]["answer_kind"] == "spoken"
     kept = db.one("SELECT made_with FROM agent_runs WHERE id=%s", (r["id"],))["made_with"]
-    assert kept["persona"] == "coach" and {"coach_write", "coach_shorten", "verify"} <= set(kept["prompts"]) and "reader" not in kept
+    assert kept["persona"] == "coach" and {"coach_write", "coach_shorten", "verify"} <= set(kept["prompts"]) and "reader" not in kept and r["persona"] == "coach"
     assert "say aloud" in asked("Answer")[0]["messages"][0]["content"] and not asked("Shorten")  # no sentence was too long, so no more calls than for any answer
 
 
@@ -126,11 +126,18 @@ def test_the_coach_decides_the_length_and_the_reader_stays_known():
 def test_off_means_that_nothing_is_offered(library, monkeypatch):
     c, me = TestClient(app), {"x-user": "me"}
     monkeypatch.setattr(settings(), "feature_persona_agents", False)
-    assert c.get("/personas").json() == {"coach": False} and c.post("/ask", json={"question": "What is rank fusion?", "persona": "coach"}, headers=me).status_code == 404
+    assert c.get("/personas").json()["agents"] == [] and c.get("/personas").json()["names"]["coach"] == "Interview coach" and c.post("/ask", json={"question": "What is rank fusion?", "persona": "coach"}, headers=me).status_code == 404
     monkeypatch.setattr(settings(), "feature_persona_agents", True)
-    assert c.get("/personas").json() == {"coach": True} and c.post("/ask", json={"question": "What is rank fusion?", "persona": "poet"}, headers=me).status_code == 422
+    assert [a["id"] for a in c.get("/personas").json()["agents"]] == ["coach"] and c.post("/ask", json={"question": "What is rank fusion?", "persona": "poet"}, headers=me).status_code == 422
     monkeypatch.setattr(settings(), "answer_mode", "prose")
-    assert c.get("/personas").json() == {"coach": False}
+    assert c.get("/personas").json()["agents"] == []
+
+
+def test_every_agent_in_the_list_can_be_called_and_has_a_name():
+    from bookhound import provenance
+    for a in personal.AGENTS:
+        assert a["id"] in personal.PERSONAS and coach.called(f"@{a['handle']} why does it work?")[1] and a["name"] and a["about"]
+        assert set(a["personas"]) <= personal.WRITERS.keys() and set(a["personas"]) <= provenance.PERSONAS.keys() and [t["value"] for t in a["talk"]] == ["short", "long"]
 
 
 def test_without_a_model_the_coach_gives_the_usual_answer(library):

@@ -27,7 +27,7 @@ export const changed = () => dispatchEvent(new Event(CHANGED));
 /** True in the desktop app when it only shows a library that runs on another computer, such as a Mac mini. */
 export const remote = () => typeof window !== "undefined" && !!window.bookhound?.remote;
 
-export function searchHref(p: { q?: string; ask?: string; run?: string; mode?: string; type?: string; nb?: number | null }) {
+export function searchHref(p: { q?: string; ask?: string; run?: string; mode?: string; type?: string; nb?: number | null; /** Who is asked, an id from GET /personas */ agent?: string }) {
   const s = new URLSearchParams();
   for (const [k, v] of Object.entries(p)) if (v) s.set(k, String(v));
   return `/search?${s}`;

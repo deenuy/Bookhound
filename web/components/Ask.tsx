@@ -4,7 +4,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, askStream, changed, readAlong, readHref, shorten, type Checks, type Run, type Source, type Step } from "@/lib";
 import { type Block, drawable, followUps, notes, numbered } from "@/answer";
+import { agentOf } from "@/agents";
 import { choices as plain, exercise, heard, openQuestion, withPractice } from "@/coach";
+import { loadAgents, useAgentBox, useAgents } from "./Agents";
 import { Blocks } from "./Blocks";
 import { Cite } from "./Cite";
 import { Export } from "./Export";
@@ -18,15 +20,16 @@ import { type Closing, type Opening, sorry } from "@/warmth";
 import look from "./Ask.module.css";
 
 /** `id` is there as soon as the question is kept, and `done` when the answer is. */
-export type Turn = { question: string; answer: string; blocks?: Block[] | null; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean; opening?: Opening; closing?: Closing; /** An apology, when it failed on our side */ sorry?: string };
+export type Turn = { question: string; answer: string; blocks?: Block[] | null; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean; opening?: Opening; closing?: Closing; /** An apology, when it failed on our side */ sorry?: string; /** The agent that wrote it, when it was not Ask Bookhound itself */ persona?: string | null };
 
 /** The agent, used on the search page and beside the reader. `scope` limits it to one open document, `notebook` to a selection. `run` opens a saved conversation. */
-export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { initial?: string; run?: string; scope?: number; notebook?: number | null; page?: number; onCite?: (s: Source) => void; onSaved?: (first: string) => void }) {
+export function Ask({ initial, agent: first = "", run, scope, notebook, page, onCite, onSaved }: { initial?: string; /** Who answers from the start, an id from GET /personas */ agent?: string; run?: string; scope?: number; notebook?: number | null; page?: number; onCite?: (s: Source) => void; onSaved?: (first: string) => void }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [offered, setOffered] = useState(false), [coach, setCoach] = useState(false), [long, setLong] = useState(false);
+  const { agents, names, ready } = useAgents(), [agent, setAgent] = useState(first), [talk, setTalk] = useState("short"), field = useRef<HTMLTextAreaElement>(null);
+  const who = agents.find((a) => a.id === agent), call = useAgentBox({ agents, text, setText, box: field, chosen: agent, onChoose: setAgent, talk, onTalk: setTalk });
   const [picked, setPicked] = useState<string>(), [setting, setSetting] = useState(false); // a question of the interviewer that the reader chose, or "" for none of them
   const stop = useRef<AbortController | null>(null);
   const whole = useRef<HTMLDivElement>(null), follow = useRef(false);
@@ -34,13 +37,14 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   const patchAt = (at: number, f: (t: Turn) => Partial<Turn>) => setTurns((all) => all.map((t, i) => (i === at ? { ...t, ...f(t) } : t)));
 
   /** Reads the events of one answer into its turn, from a new question or from one that was going on when the page was opened. */
-  async function receive(at: number, thread: string | undefined, coached: boolean, open: (onEvent: (e: any) => void, signal: AbortSignal) => Promise<unknown>) {
+  async function receive(at: number, thread: string | undefined, open: (onEvent: (e: any) => void, signal: AbortSignal) => Promise<unknown>) {
     stop.current?.abort(); // an earlier answer is saved by now. Only its suggestions can still be on the way
     setError("");
     setBusy(true);
     const patch = (f: (t: Turn) => Partial<Turn>) => patchAt(at, f);
     const mine = (stop.current = new AbortController()), free = () => { if (stop.current === mine) setBusy(false); };
     try {
+      const known = await loadAgents(); // asked for once, so this waits only the first time
       await open((e) => {
         if (e.type === "started") { patch(() => ({ id: e.id, since: Date.now() - (e.ms ?? 0), steps: [], answer: "", blocks: null, opening: e.opening, sorry: undefined })); changed(); onSaved?.(thread ?? e.id); } // the address holds it from now on, so a reload comes back here
         else if (e.type === "step") patch((t) => ({ steps: [...t.steps, e] })); // the suggestions come as a step after "done"
@@ -49,7 +53,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
         else if (e.type === "token") patch((t) => ({ answer: t.again ? e.text : t.answer + e.text, again: false }));
         else if (e.type === "blocks") patch(() => ({ blocks: e.blocks })); // half an answer while it is written, and then all of it
         else if (e.type === "error") { setError(e.text); patch((t) => ({ sorry: sorry(t.opening, e.code) })); }
-        else if (e.type === "done") { const r = e as Run; patch(() => ({ answer: r.answer, blocks: r.answer_blocks, sources: r.sources, checks: r.checks, steps: r.steps, id: r.id, ms: r.latency_ms, draft: false, done: true, closing: e.closing })); setSetting(!!r.checks?.answered && coached); free(); changed(); }
+        else if (e.type === "done") { const r = e as Run; patch(() => ({ answer: r.answer, blocks: r.answer_blocks, sources: r.sources, checks: r.checks, steps: r.steps, id: r.id, ms: r.latency_ms, persona: r.persona, draft: false, done: true, closing: e.closing })); setSetting(!!r.checks?.answered && !!agentOf(known.agents, r.persona)?.asks); free(); changed(); }
       }, mine.signal);
     } catch (e) {
       if (!mine.signal.aborted) setError((e as Error).message);
@@ -60,7 +64,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     }
   }
 
-  const open = picked ?? openQuestion(turns);
+  const open = agents.length && (!who || who.asks) ? picked ?? openQuestion(turns) : undefined; // another agent has nothing to do with it
 
   /** A text while a question of the interviewer is open goes with that question, and the server finds out whether it explains or asks. `reads` says it in place of the server. */
   function ask(question: string, reads?: { reply_to: string; read_as: "question" | "explanation" }) {
@@ -71,8 +75,8 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     setText("");
     setPicked(undefined);
     follow.current = true;
-    const to = reads ?? (offered && open ? { reply_to: open } : {}), coached = offered && (coach || "reply_to" in to);
-    void receive(turns.length, thread, coached, (on, signal) => askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history, ...(coached ? { persona: "coach", talk: long ? "long" : "short", ...to } : {}) }, on, signal));
+    const to = reads ?? (open ? { reply_to: open } : {});
+    void receive(turns.length, thread, (on, signal) => askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history, ...(who ? { persona: who.id, talk } : {}), ...to }, on, signal));
   }
 
   /** Leaving the page does not stop an answer. This does. */
@@ -83,24 +87,22 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     setBusy(false);
   }
 
-  useEffect(() => { api<{ coach: boolean }>("/personas").then((p) => setOffered(p.coach), () => {}); }, []); // without it the page is what it was
-
   useEffect(() => {
-    if (!initial) return;
+    if (!initial || !ready) return; // who can be asked has to be known first
     const t = setTimeout(() => ask(initial)); // deferred so a remount cancels it instead of asking twice
     return () => { clearTimeout(t); stop.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initial]);
+  }, [initial, ready]);
 
   useEffect(() => {
     if (!run) return;
     let live = true;
-    api<(Run & { feedback: number | null })[]>(`/threads/${run}`).then((all) => {
+    Promise.all([api<(Run & { feedback: number | null })[]>(`/threads/${run}`), loadAgents()]).then(([all, known]) => {
       if (!live) return;
-      setCoach(!!all.at(-1)?.persona);
+      setAgent(agentOf(known.agents, all.at(-1)?.persona)?.id ?? "");
       const at = all.length - 1, going = all[at].answer === null; // or it was cut off, which the answer service knows
-      setTurns(all.map((r, i) => ({ question: r.question, answer: r.answer ?? "", blocks: r.answer_blocks, steps: r.steps, sources: r.sources, checks: r.answer === null ? undefined : r.checks, id: r.id, ms: r.latency_ms, draft: going && i === at, done: r.answer !== null, vote: r.feedback ?? 0 })));
-      if (going) void receive(at, run, !!all[at].persona, (on, signal) => readAlong(all[at].id, on, signal));
+      setTurns(all.map((r, i) => ({ question: r.question, answer: r.answer ?? "", blocks: r.answer_blocks, steps: r.steps, sources: r.sources, checks: r.answer === null ? undefined : r.checks, id: r.id, ms: r.latency_ms, draft: going && i === at, done: r.answer !== null, vote: r.feedback ?? 0, persona: r.persona })));
+      if (going) void receive(at, run, (on, signal) => readAlong(all[at].id, on, signal));
     }, (e) => live && setError(e.message));
     return () => { live = false; stop.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,10 +127,10 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   const done = turns.filter((t) => t.done);
   const next = busy ? [] : followUps(turns.at(-1)?.steps.find((s) => s.name === "suggest"));
   const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
-  const explain = busy || !offered || !turns.length ? [] : plain(turns.at(-1)!);
+  const explain = busy || !agents.length || !turns.length ? [] : plain(turns.at(-1)!);
   return (
     <div ref={whole} className={`ask ${look.ask} ${scope ? look.panel : look.page}`} data-surface={scope ? "read.ask" : "ask"}>
-      {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} open={open} onAnswer={busy || i < turns.length - 1 ? undefined : setPicked} onRead={busy ? undefined : (r) => ask(t.question, r)} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
+      {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} by={t.persona ? names[t.persona] ?? t.persona : ""} open={open} onAnswer={busy || i < turns.length - 1 ? undefined : setPicked} onRead={busy ? undefined : (r) => ask(t.question, r)} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
       {choices.length > 0 && <ul className={look.people} aria-label="Which author do you mean?">{choices.map((c) => <li key={c.name}>
         <button type="button" data-click="author" onClick={() => ask(c.question)}><b>{c.name}</b>{c.count > 0 && <span>{c.count} {c.count === 1 ? "book" : "books"}</span>}</button>
         {c.books.length > 0 && <details><summary>Show books</summary><ul>{c.books.map((b) => <li key={b.id}><Link href={`/doc/${b.id}`}>{b.title}</Link></li>)}{c.count > c.books.length && <li>{c.count - c.books.length} more</li>}</ul></details>}
@@ -139,15 +141,12 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
       {explain.length > 0 && <ul className={look.next} aria-label="Questions to explain">{explain.map((q) => <li key={q.question}><button type="button" data-click="coach.explain" aria-pressed={open === q.question} onClick={() => setPicked(q.question)}><b>Explain this</b>{q.question}</button></li>)}</ul>}
       <Problem text={error} />
       {!scope && !busy && <NameCheck text={text} notebook={notebook} onUse={setText} />}
-      {offered && <div className={look.modes}>
-        <button type="button" data-click="coach" aria-pressed={coach} title="Answers that you can say aloud in an interview" onClick={() => setCoach(!coach)}><Icon name="user" />Interview coach</button>
-        {coach && <div className="segmented" role="group" aria-label="How long to speak">{[false, true].map((l) => <button key={String(l)} type="button" data-click="coach.length" aria-pressed={long === l} onClick={() => setLong(l)}>{l ? "2 minutes" : "30 seconds"}</button>)}</div>}
-      </div>}
-      {offered && open && !busy && <div className={look.open}><p><span>The interviewer asks</span> {open}</p><button type="button" className="plain" data-click="coach.close" aria-label="Do not answer this" title="Do not answer this" onClick={() => setPicked("")}><Icon name="close" /></button></div>}
+      {open && !busy && <div className={look.open}><p><span>The interviewer asks</span> {open}</p><button type="button" className="plain" data-click="coach.close" aria-label="Do not answer this" title="Do not answer this" onClick={() => setPicked("")}><Icon name="close" /></button></div>}
       <form className={look.box} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-        <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Question"
-          placeholder={offered && open ? "Explain it in your own words, or ask a question" : turns.length ? "Ask a follow-up" : scope ? "Ask about this document" : "Ask your library a question"}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text); } }} />
+        {call.lead}
+        <textarea ref={field} rows={1} value={text} {...call.field} onChange={(e) => { setText(e.target.value); call.moved(e.target); }} onSelect={(e) => call.moved(e.currentTarget)} aria-label="Question"
+          placeholder={open ? "Explain it in your own words, or ask a question" : turns.length ? "Ask a follow-up" : scope ? "Ask about this document" : "Ask your library a question"}
+          onKeyDown={(e) => { if (!call.key(e) && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text); } }} />
         {busy ? <button type="button" className="main round" data-click="stop" aria-label="Stop" title="Stop" onClick={halt}><Icon name="stop" /></button>
           : <button className="main round" data-click="ask" aria-label="Ask" title="Ask" disabled={!text.trim()}><Icon name="send" /></button>}
       </form>
@@ -155,7 +154,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   );
 }
 
-export function Answer({ t, onCite, compact, again, printing, extra, open: waiting, onAnswer, onRead }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void; printing: boolean; extra: ReactNode; /** The question of the interviewer that is open */ open?: string; onAnswer?: (question: string) => void; onRead?: (r: { reply_to: string; read_as: "question" | "explanation" }) => void }) {
+export function Answer({ t, onCite, compact, again, printing, extra, by, open: waiting, onAnswer, onRead }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void; printing: boolean; extra: ReactNode; /** The name of the agent that wrote it */ by?: string; /** The question of the interviewer that is open */ open?: string; onAnswer?: (question: string) => void; onRead?: (r: { reply_to: string; read_as: "question" | "explanation" }) => void }) {
   const [open, setOpen] = useState(false);
   const at = (n?: number) => t.sources.find((x) => x.n === n);
   const blocks = drawable(t.blocks), { of, list } = notes(t.answer, blocks, t.sources);
@@ -173,6 +172,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, open: waiti
   return (
     <section className="turn">
       <h2>{t.question}</h2>
+      {by && t.done && <p className={look.by}><Icon name="user" />{by}</p>}
       {h?.read && t.done && <p className={look.read}>{h.read === "explanation" ? "Read as your answer to the interviewer." : "Read as a question. The interviewer still waits for your answer."} {onRead && <button type="button" className="link" data-click="coach.read" onClick={() => onRead({ reply_to: h.reply_to!, read_as: h.read === "explanation" ? "question" : "explanation" })}>{h.read === "explanation" ? "It was a question" : "It was my answer"}</button>}</p>}
       {t.opening && !c?.outside && <p className={look.warm}>{t.opening.text}</p>}
       <Work t={t} />

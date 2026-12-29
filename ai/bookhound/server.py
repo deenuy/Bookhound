@@ -199,9 +199,9 @@ def do_ask(body: AskIn, x_user: str = Header()):
 
 
 @app.get("/personas")
-def personas():
-    """Who else can answer, so that the page offers the coach only when the owner has turned it on."""
-    return {"coach": coach.is_on()}
+def my_personas():
+    """The agents that a reader can call, for the + and the @ of the question box. Empty when the owner has not turned them on. The names are there all the same, because saved answers show who wrote them."""
+    return {"agents": personal.AGENTS if coach.is_on() else [], "names": personal.WRITERS}
 
 
 def _answering(user: str, make) -> StreamingResponse:

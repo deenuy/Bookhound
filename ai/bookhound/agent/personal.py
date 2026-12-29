@@ -79,6 +79,13 @@ class Persona:
 PERSONAS: dict[str, Persona] = {"coach": Persona(note="", sets=frozenset({"length", "depth", "how_to_answer"}))}
 
 
+# What the question box shows. `personas` are the names under which its answers are kept, `asks` says that it puts questions to the reader, and `talk` is how long an answer can be.
+# A new agent needs its line here, one in PERSONAS and its own graph. The page takes the list as it comes.
+AGENTS = [{"id": "coach", "handle": "coach", "name": "Interview coach", "about": "Answers that you can say aloud, and then a question to check what you understood", "personas": ["coach", "interviewer"], "asks": True,
+           "talk": [{"value": "short", "name": "30 seconds"}, {"value": "long", "name": "2 minutes"}]}]
+WRITERS = {"coach": "Interview coach", "interviewer": "Interviewer"}
+
+
 def _quoted(label: str, text: str) -> str:
     return f"{label}, in their own words: {json.dumps(text, ensure_ascii=False)}"
 
