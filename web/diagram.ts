@@ -20,10 +20,15 @@ export function onlyShapes(svg: string): boolean {
 
 export type Colours = { dark: boolean; font: string; part: string; edge: string; ink: string; line: string; page: string };
 
-/** The drawing as SVG, or null when it can not be made or holds more than shapes. Loaded with the first diagram, from our own server. */
+let loaded: Promise<(typeof import("@mermaid-js/mermaid-base"))["default"]> | undefined;
+/** Mermaid with the one kind of diagram that is used, loaded with the first diagram from our own server. Only once, because it refuses the same kind a second time. */
+export const load = () => (loaded ??= Promise.all([import("@mermaid-js/mermaid-base"), import("@mermaid-js/diagram-flowchart")])
+  .then(async ([{ default: mermaid }, { flowchart }]) => { await mermaid.registerPlugins([flowchart]); return mermaid; })
+  .catch((e) => { loaded = undefined; throw e; })); // a file that did not arrive is asked for again with the next diagram
+
+/** The drawing as SVG, or null when it can not be made or holds more than shapes. */
 export async function draw(id: string, arrows: Arrow[], c: Colours): Promise<string | null> {
-  const [{ default: mermaid }, { flowchart }] = await Promise.all([import("@mermaid-js/mermaid-base"), import("@mermaid-js/diagram-flowchart")]);
-  await mermaid.registerPlugins([flowchart]);
+  const mermaid = await load();
   mermaid.initialize({
     startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: c.font,
     themeVariables: { darkMode: c.dark, fontFamily: c.font, fontSize: "16px", background: c.page, primaryColor: c.part, primaryBorderColor: c.edge, primaryTextColor: c.ink, textColor: c.ink, lineColor: c.line, edgeLabelBackground: c.page },

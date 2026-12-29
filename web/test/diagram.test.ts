@@ -1,7 +1,7 @@
 // What our own code writes for Mermaid, and that a drawing holds nothing but shapes and words. Mermaid runs here without a browser.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Arrow, type Colours, draw, mermaidText, onlyShapes } from "../diagram.ts";
+import { type Arrow, type Colours, draw, load, mermaidText, onlyShapes } from "../diagram.ts";
 
 const a = (source: string, label: string, target: string): Arrow => ({ source, label, target });
 const flow = [a("Keyword search", "gives ranks to", "Fusion"), a("Vector search", "gives ranks to", "Fusion"), a("Fusion", "sends its list to", "Reranker")];
@@ -22,8 +22,7 @@ test("arrows become Mermaid text with quoted words", () => {
 const nasty = [a("end", "click", "subgraph"), a('A"]; click A "https://example.org"', "<script>x</script>", "`**B**`"), a("graph %%{init: {}}%%", "style n0 fill:#f00", "#quot;"), a("Über größe", "speist", "検索")];
 
 test("words that mean something to Mermaid stay words", async () => {
-  const { default: mermaid } = await import("@mermaid-js/mermaid-base"), { flowchart } = await import("@mermaid-js/diagram-flowchart");
-  await mermaid.registerPlugins([flowchart]);
+  const mermaid = await load();
   for (const arrows of [flow, nasty, nasty.slice(0, 1)]) await mermaid.parse(mermaidText(arrows));
 });
 
