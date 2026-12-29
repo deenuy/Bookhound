@@ -9,7 +9,16 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 ### New Features
 
 - **Added Search quality over time to the Quality page.** Each run of the search test is one point on three charts: how high the right pages stand, how many are in the first ten, and how soon the first one comes. Every run asks the same questions of the same books, and each point has its range, so a change in search can be told from a change in the books.
-- **Added a sentence under the charts that says whether search has got better.** It says better only when the change is clear of zero, and it names what it is compared with. A marker shows where the version, the books or the search settings changed.
+- **Added a sentence under the charts that says whether search has got better.** It says better only when the change is clear of zero, and it names what it is compared with. A letter shows where the version, the books or the search settings changed, and a list says what it was.
+
+### UX Improvements
+
+- **Improved the choice of length on the page Personalise Ask Bookhound.** Short and Thorough now set how much room an answer has, and so does a number of sentences in your own words. Before, the choice made little difference.
+- **Improved asking a follow-up.** Your new question and its answer come into view by themselves, until you scroll.
+
+### Bug Fixes
+
+- **Fixed Recently added showing books that could not be searched yet.** It now shows the books that became ready last, in the same order as the notifications. The library can be sorted that way too.
 
 ### Changed
 
