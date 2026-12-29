@@ -15,7 +15,7 @@ import { Problem, Type } from "./ui";
 import look from "./Ask.module.css";
 
 /** `id` is there as soon as the question is kept, and `done` when the answer is. */
-type Turn = { question: string; answer: string; blocks?: Block[] | null; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean };
+export type Turn = { question: string; answer: string; blocks?: Block[] | null; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean };
 
 /** The agent, used on the search page and beside the reader. `scope` limits it to one open document, `notebook` to a selection. `run` opens a saved conversation. */
 export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { initial?: string; run?: string; scope?: number; notebook?: number | null; page?: number; onCite?: (s: Source) => void; onSaved?: (first: string) => void }) {
@@ -122,7 +122,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   );
 }
 
-function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void; printing: boolean; extra: ReactNode }) {
+export function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void; printing: boolean; extra: ReactNode }) {
   const [open, setOpen] = useState(false);
   const at = (n?: number) => t.sources.find((x) => x.n === n);
   const cite = (n: number, key: string, before?: number) => {

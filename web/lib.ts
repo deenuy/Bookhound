@@ -63,6 +63,11 @@ export async function askStream(body: unknown, onEvent: (e: any) => void, signal
   await follow(await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }), onEvent);
 }
 
+/** The same events for an answer that is not kept, with preferences that may not be saved yet. */
+export async function tryStream(body: unknown, onEvent: (e: any) => void, signal: AbortSignal) {
+  await follow(await fetch("/api/preferences/try", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }), onEvent);
+}
+
 /** Find books online. The same kind of stream: steps, then titles, then everything with covers. */
 export async function onlineStream(q: string, onEvent: (e: any) => void, signal: AbortSignal) {
   await follow(await fetch("/api/online/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }), signal }), onEvent);

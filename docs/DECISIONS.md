@@ -117,3 +117,9 @@ Each entry gives the choice, the reason, what it costs and what would change it.
 - Letting the model name books from memory. It names books that do not exist.
 - Keeping all covers. They belong to one list on one screen, so they go when it is closed. Only the real cover of a saved or opened book stays.
 - Deriving the reader's searches from the log. The log holds no words, on purpose. Two tables hold them, for that reader only, and the reader can remove them.
+
+**57. A reader's wishes change how an answer is written, never what counts as true.** A reader may say who they are and how they like to be answered. Code turns that into a few fixed sentences for the planner and the writer, because a small model follows a sentence better than a number. The step that checks each statement never sees them. One order holds everywhere: the rules, the question itself, a wish for this answer only, a persona, the saved profile. Where two of them disagree, code drops the weaker one before the model reads anything. An answer keeps a fingerprint of the sentences, not the sentences, so answers with and without them can be compared. An old answer is never given again as a new one, so no store of answers has to know the fingerprint. Whoever adds such a store must make it a part of the key. Left out:
+
+- Sliders for tone or humour. Nobody can check a number against an answer.
+- Learning wishes from what a reader does. It would change answers without a word, and nobody could say why.
+- Turning it on for everyone. The planner sees who is asking, which could change what is searched, so `bookhound eval answers --profile` has to show first that the right pages are still found and statements are still supported.

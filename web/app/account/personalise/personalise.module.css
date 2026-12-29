@@ -1,0 +1,25 @@
+.page { max-width: 720px; margin: 0 auto; padding-bottom: 60px; }
+.page > header { margin: 3vh auto 32px; text-align: center; }
+.page > header h1 { margin: 0 0 10px; font-size: 34px; font-weight: 450; }
+.page > header p { max-width: 58ch; margin: 0 auto; color: var(--bh-ink-muted); }
+.card { margin: 0 0 18px; padding: 24px; background: var(--bh-bg-card); border: 1px solid var(--bh-border-subtle); border-radius: 22px; }
+.card > label, .card legend { padding: 0; font-size: 18px; font-weight: 600; }
+.card p { margin: 4px 0 14px; font-size: 14px; color: var(--bh-ink-muted); }
+.card textarea { display: block; width: 100%; padding: 12px 14px; resize: vertical; font: inherit; line-height: 1.5; color: var(--bh-ink-primary); background: var(--bh-bg-canvas); border: 1px solid var(--bh-border-subtle); border-radius: 14px; }
+.card textarea:hover { border-color: var(--bh-border-input); }
+.card small { display: block; min-height: 18px; margin-top: 6px; text-align: right; color: var(--bh-ink-muted); }
+.card fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.card fieldset + fieldset { margin-top: 24px; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pills label { position: relative; }
+.pills input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.pills span { display: block; padding: 8px 16px; border: 1px solid var(--bh-border-card); border-radius: 999px; font-size: 15px; }
+.pills label:hover span { background: var(--bh-bg-response); }
+.pills input:checked + span { background: var(--bh-bg-active); border-color: transparent; color: var(--bh-ink-on-tonal); font-weight: 600; }
+.pills input:focus-visible + span { outline: 2px solid var(--bh-focus-ring); outline-offset: 2px; }
+.save { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 0; background: var(--bh-bg-canvas); }
+.save p { flex: 1; min-width: 200px; margin: 0; color: var(--bh-ink-muted); }
+.trial { margin-top: 36px; text-align: center; }
+.trial h2 { margin: 0 0 4px; font-size: 24px; font-weight: 450; }
+.trial > p { margin: 0 0 18px; color: var(--bh-ink-muted); }
+.answer { margin-top: 28px; text-align: left; }

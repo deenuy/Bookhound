@@ -194,6 +194,8 @@ A notebook is a reader's own list of documents. It is one more clause in `Scope.
 
 A follow-up question stores the id of the first one, so a conversation can be opened again. If an answer quotes a document that the reader can no longer open, that answer is left out.
 
+With `PERSONALISE_ASK` on, `agent/personal.py` turns a reader's wishes into a few sentences that follow the rules in the prompts of the planner and the writer. The check never gets them. Decision 57 has the order in which wishes win.
+
 ## Interface
 
 All colours are variables at the top of `web/app/globals.css`, with a light and a dark value side by side. Text has a contrast of at least 4.5 to 1 in both. The fonts are part of the app, so nothing is fetched from the internet. Colours and the state of the sidebar are kept in cookies, because the desktop app uses a new port at each start and browser storage would forget them.

@@ -7,6 +7,7 @@ from pathlib import Path
 import typer
 
 from . import db, evals, lifecycle, log, logfiles, prompts, tracing
+from .agent import personal
 from .config import settings
 from .ingestion import folders, ingest
 
@@ -269,7 +270,8 @@ def retrieval(k: int = 10, unreviewed: bool = False, gate: bool = False):
 
 
 @eval_app.command()
-def answers(unreviewed: bool = False, times: int = typer.Option(1, help="Ask each question this often. 3 or more to compare two versions"), prompt: list[str] = typer.Option([], help="Try another version, such as write=v2. Repeat for more")):
+def answers(unreviewed: bool = False, times: int = typer.Option(1, help="Ask each question this often. 3 or more to compare two versions"), prompt: list[str] = typer.Option([], help="Try another version, such as write=v2. Repeat for more"),
+            profile: Path | None = typer.Option(None, help="Answer for this reader: a JSON file with about, how_to_answer, length or depth. Compare it with a run without")):
     """The whole agent on the reviewed questions, with the first component that broke for each failure."""
     choices = dict(p.partition("=")[::2] for p in prompt)
     if choices and settings().model_provider == "offline":
@@ -277,7 +279,7 @@ def answers(unreviewed: bool = False, times: int = typer.Option(1, help="Ask eac
     ready()
     try:
         with prompts.trying(choices):
-            r = evals.answers(unreviewed, times)
+            r = evals.answers(unreviewed, times, personal.compile(personal.Profile.model_validate_json(profile.read_text())) if profile else personal.Notes())
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
     if r["config"]["prompts"]:

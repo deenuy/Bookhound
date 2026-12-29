@@ -162,6 +162,7 @@ export function Appearance() {
 function AccountMenu() {
   const { me, reload } = useMe();
   const [open, setOpen] = useState(false);
+  const { data: ask } = useApi<{ on: boolean }>(open ? "/preferences" : null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -176,6 +177,7 @@ function AccountMenu() {
         <hr />
         <Link href="/account" className="item" onClick={() => setOpen(false)}><Icon name="user" /><span>Account</span></Link>
         <Link href="/account#preferences" className="item" onClick={() => setOpen(false)}><Icon name="settings" /><span>Preferences</span></Link>
+        {ask?.on && <Link href="/account/personalise" className="item" onClick={() => setOpen(false)}><Icon name="spark" /><span>Personalise Ask</span></Link>}
         <Link href="/account/notifications" className="item" onClick={() => setOpen(false)}><Icon name="bell" /><span>Notifications</span></Link>
         <a href="https://github.com/deenuy/Bookhound#readme" target="_blank" rel="noreferrer" className="item" onClick={() => setOpen(false)}><Icon name="help" /><span>Help</span></a>
         {me.password && <><hr /><button className="item" onClick={() => api("/signout", { method: "POST", body: {} }).then(reload)}><Icon name="out" /><span>Sign out</span></button></>}

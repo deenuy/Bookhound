@@ -97,7 +97,7 @@ function ProfileCard() {
 
 export default function Page() {
   const { me, reload } = useMe();
-  const { data: mine, error: mineError, reload: reloadMine } = useApi<Mine>("/account");
+  const { data: mine, error: mineError, reload: reloadMine } = useApi<Mine>("/account"), { data: ask } = useApi<{ on: boolean }>("/preferences");
   const { data: devices, error: devicesError, reload: reloadDevices } = useApi<{ sessions: Device[] }>(me.password ? "/account/sessions" : null);
   const [said, setSaid] = useState({ where: "", text: "", bad: false });
   const [asking, setAsking] = useState(false); // asking: the password form is open
@@ -150,6 +150,7 @@ export default function Page() {
       <Card id="preferences" icon="settings" title="Preferences">
         <dl className={css.facts}>
           <Fact icon="colours" name="Colours"><Appearance /></Fact>
+          {ask?.on && <Fact icon="spark" name="Ask Bookhound" action={<Link className="button" href="/account/personalise">Change</Link>}>How your answers are written</Fact>}
           <Fact icon="bell" name="Notifications" action={<Link className="button" href="/account/notifications">Change</Link>}>What Bookhound tells you about, and when</Fact>
         </dl>
       </Card>

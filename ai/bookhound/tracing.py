@@ -20,7 +20,7 @@ run_id: ContextVar[str | None] = ContextVar("run_id", default=None)
 _log = log.get()
 
 # What a run of a graph is for, in the words of the AI usage page. The outermost run decides, so a search inside a question counts as asking.
-FEATURES = {"ask_bookhound": "ask", "search": "search", "search page": "search", "diagnose": "search", "similar": "recommend", "recommend": "recommend",
+FEATURES = {"ask_bookhound": "ask", "try_preferences": "ask", "search": "search", "search page": "search", "diagnose": "search", "similar": "recommend", "recommend": "recommend",
             "online search": "online", "draft a golden question": "eval"}
 _use: ContextVar[tuple[str, str | None] | None] = ContextVar("use", default=None)  # the feature, and the reader who asked
 BY_PURPOSE = {"embed": "reading", "ocr": "reading", "identify": "reading", "embed_query": "search"}  # for a call outside any run

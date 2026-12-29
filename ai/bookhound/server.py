@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Match
 
 from . import db, errors, evals, lifecycle, log, measures, tracing
-from .agent import ask, authors, live, spelling
+from .agent import ask, authors, live, personal, spelling
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
@@ -131,6 +131,7 @@ class AskIn(BaseModel):
     notebook_id: int | None = None
     thread_id: uuid.UUID | None = None
     history: list[dict] = []
+    once: personal.Profile | None = None  # wishes for this answer only. They are not saved
 
 
 @app.get("/health")
@@ -174,18 +175,57 @@ def do_diagnose(body: DiagnoseIn, x_user: str = Header()):
 @app.post("/ask")
 def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
+    if body.once:
+        _may_personalise()
+    notes = personal.compile(personal.load(x_user)[0], body.once) if settings().personalise_ask else personal.Notes()
+    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups, notes=notes))
+
+
+def _answering(user: str, make) -> StreamingResponse:
     rid = log.current("request_id")
 
     def work(run: live.Live):
         try:
-            ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, run.emit, body.thread_id, follow_ups=settings().follow_ups)
+            make(run.emit)
         except InterruptedError:
             _log.info("ask.stopped", run_id=run.id)
         except Exception as e:
             err = errors.classify(e)
             (_log.error if err.code == "INTERNAL" else _log.warning)("ask.failed", exc=e, code=err.code)
             run.fail(ask_failure_text(err, rid))
-    return _events(live.begin(x_user, work))
+    return _events(live.begin(user, work))
+
+
+class TryIn(BaseModel):
+    question: str = Field(min_length=2, max_length=2000)
+    profile: personal.Profile
+
+
+def _may_personalise() -> None:
+    if not settings().personalise_ask:
+        raise HTTPException(404, "The owner has not turned this on.")
+
+
+@app.get("/preferences")
+def my_preferences(x_user: str = Header()):
+    if not settings().personalise_ask:
+        return {"on": False}
+    p, saved = personal.load(x_user)
+    return {"on": True, "profile": p.model_dump(), "saved_at": saved, "most": personal.MOST}
+
+
+@app.put("/preferences")
+def save_preferences(body: personal.Profile, x_user: str = Header()):
+    _may_personalise()
+    personal.save(x_user, body) if body != personal.Profile() else personal.forget(x_user)
+    return my_preferences(x_user)
+
+
+@app.post("/preferences/try")
+def try_preferences(body: TryIn, x_user: str = Header()):
+    """One answer with preferences that are not saved. The question, the answer and the preferences are not kept."""
+    _may_personalise()
+    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user), emit=emit, notes=personal.compile(body.profile), keep=False))
 
 
 class NamesIn(BaseModel):
