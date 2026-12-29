@@ -1,6 +1,6 @@
 # Find books online: how it works, and how to set it up
 
-The page **Find books online** searches public book catalogues for books that are not in your library yet. It shows the cover, the details, whether your library already has the book, and a link to where it can be found. It is off until the owner turns it on, and nothing is searched until a reader presses **Search online**.
+The page **Find books online** searches the web and public book catalogues, and shows up to ten books: cover, title, author and year. A book you have already is marked. A heart saves one to buy later. It is off until the owner turns it on, and nothing is searched until a reader presses the button.
 
 | You are | Read |
 |---|---|
@@ -11,14 +11,20 @@ The page **Find books online** searches public book catalogues for books that ar
 ## Part 1. How it works
 
 ```
-typed words
+typed words (four letters or more)
    |
    v
-understand ---- rules only: ISBN, "title by author", or words
+understand ---- rules only: ISBN, "title by author", "books by author", or words
    |
    v
-gather -------- Open Library, Internet Archive, Firecrawl (only if set up)
-   |            each in parallel, each with its own time limit
+gather -------- Open Library, Internet Archive, and the web search (only if set up)
+   |            all at once, each with its own time limit
+   v
+read_names ---- the local model names the books in the titles and short texts of the web results.
+   |            A name that does not stand in that text is dropped
+   v
+confirm ------- each name is looked up in Open Library: authors, year, cover
+   |            fewer than ten? One more web search with other words, then on
    v
 combine ------- one entry per book: same ISBN 13, or same main title and an author in common
    |
@@ -26,13 +32,10 @@ combine ------- one entry per book: same ISBN 13, or same main title and an auth
 own ----------- compared with YOUR library, under your own permissions
    |
    v
-rank ---------- title and author words first, then agreement, ISBN, cover, description
+ranking ------- the best ten: place on the web, your words, readers, known author and year
    |
    v
-covers -------- fetched by the server, checked, redrawn as JPEG, served from this address
-   |
-   v
-finish -------- results, plus a plain note for each source that did not answer
+finish -------- covers fetched or drawn, and a plain note for each source that did not answer
 ```
 
 The code is `ai/bookhound/online/`. The graph is shown with `uv run bookhound draw-graphs online`. Every step is traced like the other graphs, and traces hold no text unless `TRACE_CONTENT` is on.
@@ -50,35 +53,53 @@ The code is `ai/bookhound/online/`. The graph is shown with `uv run bookhound dr
 
 ## Part 2. What leaves the computer
 
-Only when a reader presses **Search online**, and only the words typed in the box go out.
+Only when a reader presses the button. The words typed in the box go out, and after that the names of the books that the web search found, to look them up. When too few are found, the local model writes up to two more searches from your words and the web results.
 
 | Destination | What is sent | Why |
 | --- | --- | --- |
 | Open Library (openlibrary.org) | The words, or the ISBN, or the title and author | Metadata and covers |
 | Internet Archive (archive.org) | The words, or the title and author. Never an ISBN | Metadata and covers |
+| Web search, only if you set it up | The words, with words such as "best books about" | Your own SearXNG, which asks DuckDuckGo |
 | Firecrawl, only if you set it up | The words with the word "book" added, and the number of results | Web pages about the book |
 
 Not sent: your name, your library, the names of your documents, this computer's address, the host name, the referrer, or any cookie. The browser contacts only this computer's own address. The covers are fetched by the server, so the interface loads nothing from the internet.
 
-What Bookhound keeps:
+What Bookhound keeps, on your own computer:
 
-- The words are not stored in the database. There is no table for searches.
-- Answers from the sources are cached for a week under `DATA_DIR/online/answers`. A cache file is named by a hash of the source and the words, and holds the book data only.
-- Covers are kept under `DATA_DIR/online/covers`, with a size limit of about 200 MB. The oldest go first.
-- Logs record the source, the outcome, the time and the count. They never record the words.
+| What | Where | How long |
+|---|---|---|
+| Your last 30 searches, with the books they showed | Postgres, `online_searches`, for you only | Until you remove them on the page, or newer ones replace them |
+| Books you opened or saved | Postgres, `online_books`, for you only | Until you take them out |
+| The real cover of such a book | `DATA_DIR/online/kept` | As long as the book |
+| The covers of the results on your screen | `DATA_DIR/online/temp`, one folder for each list | Until you close the list or leave the page. After six hours when a browser went away without a word, and at each restart |
+| What the sources answered | `DATA_DIR/online/answers`, under a hash of the words | A week |
+
+Logs and traces record the source, the outcome, the time and the count. They never record the words.
 
 ## Part 3. Setting it up
 
-### Without Firecrawl (the default, no key, no account)
+### The catalogues alone (the default, no key, no account)
 
 1. Open `.env` and set `ONLINE_SEARCH=on`. The other settings can stay as they are. `ONLINE_SOURCES` is `openlibrary,internet_archive` by default.
 2. Restart. On a Mac mini: `make server-restart SERVICE=ai`. In a terminal: `make stop`, then `make start`.
 3. Open the library in the browser and choose **Find books online** in the sidebar.
-4. Type a title, an author or an ISBN, and press **Search online**. The first search takes a few seconds, because descriptions are fetched for the first few results.
+4. Type a subject, a title, an author or an ISBN, and press the round button.
 
 To switch it off again, set `ONLINE_SEARCH=off` and restart. The page then says that online search is turned off, and shows no form.
 
 The Mac app does not read `.env`. It keeps online search off unless its settings are changed in `desktop/src/services.js`, which is a decision for the owner.
+
+### With a web search of your own (recommended)
+
+The web knows which books people recommend, and new ones that no catalogue has yet. You need [SearXNG](https://docs.searxng.org), a search page of your own, and searxNcrawl, an MCP server in front of it. Both run in Docker. Then, in `.env`:
+
+```
+ONLINE_SOURCES=openlibrary,internet_archive,web
+WEB_SEARCH_MCP_URL=http://127.0.0.1:9555/mcp
+SEARXNG_URL=http://127.0.0.1:8080
+```
+
+Bookhound calls one tool there, `search`, and never asks it to open pages. When the MCP server does not answer, SearXNG is asked directly, and with `SEARXNG_URL` alone the MCP server is not needed. SearXNG must allow answers in JSON (`search: formats: [html, json]` in its settings). Only DuckDuckGo is asked, unless you change `WEB_SEARCH_ENGINES`.
 
 ### With Firecrawl (optional, a key or a server of your own)
 
@@ -120,7 +141,7 @@ Bookhound accepts a Firecrawl address only if it starts with `https://`, or if i
 | Project Gutenberg, Standard Ebooks | No | Public domain only | Old books only | Some | Not built |
 | arXiv | No | Its terms ask for a delay between calls | Papers only | Some | Not built |
 | Library of Congress | No | Rate limits, not checked | Broad | Some | Not built |
-| SearXNG (self-hosted) | No | Needs a server of its own | General web | No | Not built |
+| SearXNG (self-hosted) | No | Needs a server of its own | The web, where books are recommended | No | Optional, and recommended |
 
 The rows marked "Not built" were not measured. Their descriptions are general knowledge and have not been checked against the current terms.
 
@@ -138,7 +159,20 @@ The rows marked "Not built" were not measured. Their descriptions are general kn
 
 **Not verified.** The response format of the hosted service, its reliability, and whether its web results help with books were not tested against the real service. The automated tests use a fake MCP server only.
 
-### Evaluation (real calls, 2026-12-27)
+### Real searches with the web search (2026-12-29)
+
+On a Mac mini, with a 9 billion parameter model, nothing cached. Single runs, so they show the behaviour and are not a benchmark.
+
+| Search | Books | Time | What came first |
+|---|---|---|---|
+| agentic search | 10 | 30 s | Books of the last two years that the catalogue search alone did not show |
+| doug | 10 | 26 s | Books by and about people called Doug |
+| books by, and the name of an author | 10 | about 20 s | Only books with that name among the authors |
+| Designing Data-Intensive Applications | 3 | 14 s to the first titles | The book itself |
+| 9781449373320 | 1 | 4 s | The book itself |
+| qzxv wplm ytrk | 0 | 10 s | Nothing, and the page says so |
+
+### Evaluation of the catalogues alone (real calls, 2026-12-27)
 
 `ai/evals/online_search_eval.py` runs ten public queries through both sources, bypassing the cache. The run made 32 live calls. The queries were chosen for this check and are not from any owner's library.
 
@@ -162,7 +196,6 @@ How to read it:
 - "Found" is a rough check: the query's ISBN, or at least 60% of its words in the title or the authors. The topic row is a weak signal, because a topic has no single right answer.
 - A cover is counted when it was fetched and redrawn. It does not prove that the cover is the right book. Look at the covers in the interface for that.
 - Misspellings find nothing. Neither source corrects spelling, so a misspelled title is a real gap.
-- The end-to-end time in the interface was 2 to 8 seconds in testing, because descriptions are fetched one work at a time, spaced to stay polite.
 
 ## Part 5. Troubleshooting
 
@@ -174,25 +207,28 @@ How to read it:
 | "could not be reached" | No connection, or the name could not be found | Check the internet connection |
 | "sent a link we skipped" | A link pointed somewhere that is not https, or a blocked site | Nothing to do. The link is not shown |
 | "is not set up" for Firecrawl | The address or the key is missing or wrong | Check `FIRECRAWL_MCP_URL` and `FIRECRAWL_API_KEY`, see the reason on the status line |
-| No cover, only a drawn placeholder | The source has no cover, or it was refused | Nothing to do. Covers are checked and redrawn, and an SVG is refused |
+| A drawn cover | The source has no cover, or it was refused | Nothing to do. Bookhound draws one, always the same for the same title |
+| "The model on this computer did not answer" | Ollama is down or busy | Check it with `make server-status`. The catalogues still show |
+| Few or no web results | The search engine asked SearXNG to wait, or the server is down | Search again later. `grep '"online\.' ai.log` shows `fallback` or the reason |
 
 The status of each source is at `GET /online/status` on the AI service. It makes no call to the sources.
 
 ## Part 6. Limits
 
-- Open Library is asked at most two times a second, and the Internet Archive once a second.
+- Open Library is asked at most three times a second, and the Internet Archive once a second.
 - A reader may search 30 times in 10 minutes.
 - Answers are cached for a week, on disk. The rate limits are kept in memory, so a restart forgets them.
 - Covers come from `covers.openlibrary.org` and the archive.org family of servers. Each redirect is checked again.
-- Descriptions are fetched for the first three results from Open Library only.
 - The pirate-site list in `ai/bookhound/online/model.py` is a short floor, not a complete list.
-- Keeping a result for later is not built, because it would need a table. A new table is a decision for the owner.
+- A search needs four letters or digits. The page and the server both check it.
+- At most ten books are shown, and two rounds of web searches are made.
+- New books that only the web knows often come without an author or a year, and with a drawn cover.
 
 ## Part 7. Security, in one place
 
 - Every outbound call goes through `safe_http.py`. It checks the scheme (https only), the host (a fixed list), the address (a name that resolves to a private, loopback, link-local or shared address is refused), the redirects (not followed by the client, and each one checked again), the size, the content type and the time.
 - A cover is downloaded only from an allowed host, then decoded. Only JPEG, PNG, GIF and WebP are accepted, and it is redrawn as a fresh JPEG at most 400 by 600 pixels. SVG is refused, because it can run script.
-- Text from a source is data. It is cut to a length, stripped of markup and control characters, and stored in fixed fields. No model reads it.
+- Text from a source is data. It is cut to a length, stripped of markup and control characters, and stored in fixed fields. Only the titles and short texts of web results reach a model, and that model has no tools, sees nothing of the library, and can give back only names of books and two more searches. A name that does not stand in the text is dropped.
 - A link shown on the page must be https, and is never followed by Bookhound.
 - The query is put into a search syntax only after everything except letters and digits is removed, and the words that mean something to that syntax (AND, OR, NOT, TO) are dropped.
 - A known source of pirated copies is excluded from results and from links. Nothing downloads or imports a file.
@@ -219,15 +255,11 @@ grep ONLINE_ ../.env                                # the settings
 curl -s -H "x-user: me" http://127.0.0.1:8000/online/status     # on or off, and each source. Asks nobody
 ```
 
-One real search, straight to the AI service. This sends the words to the sources:
+One real search, straight to the AI service. This sends the words to the sources, and shows each step as it happens:
 
 ```bash
-curl -s -H "x-user: me" -H "content-type: application/json" \
-  -d '{"q":"The Pragmatic Programmer"}' http://127.0.0.1:8000/online/search |
-  python3 -c "import json,sys; d=json.load(sys.stdin); print(d['latency_ms'],'ms'); [print(s['name'],s['outcome'],s['count'],s['ms'],'ms') for s in d['sources']]; [print('-',b['title'],b['year'],b['state'] or 'not in the library') for b in d['results'][:5]]"
+curl -sN -H "x-user: me" -H "content-type: application/json" -d '{"q":"The Pragmatic Programmer"}' http://127.0.0.1:8000/online/search | cut -c1-200
 ```
-
-Run it twice. The second time each source says `cached`.
 
 ### Follow one search
 
@@ -247,7 +279,7 @@ The words that were typed are in none of these, on purpose. To repeat a problem,
 | Turn it off at once | `ONLINE_SEARCH=off` in `.env`, then `make server-restart SERVICE=ai` |
 | Drop one source | Take it out of `ONLINE_SOURCES`, then restart `ai` |
 | Ask the sources again before the week is over | Delete the files in `DATA_DIR/online/answers`. They are made again |
-| Free disk space | Delete the files in `DATA_DIR/online/covers`. They are made again |
+| Remove temporary covers | They go by themselves. A restart of `ai` removes all of them |
 | Measure the sources | `uv run --extra dev python evals/online_search_eval.py`. A few dozen real calls |
 | Run the tests | `uv run --extra dev pytest tests/test_online.py`. None of them reaches the internet |
 
@@ -259,7 +291,9 @@ The words that were typed are in none of these, on purpose. To repeat a problem,
 | When two results are the same book | `merge.py`, `text.py` |
 | "In your library" | `owned.py` |
 | The order of the results | `rank.py`. The weights are one line |
-| Time limits | `BUDGET` and `COVER_BUDGET` in `graph.py` |
+| Time limits, the number of books and rounds | The constants at the top of `graph.py` |
+| What the model is told | `ai/bookhound/prompts/find_books/` |
+| The saved lists | `history.py` |
 | What may be reached on the internet | `safe_http.py`, and the `HOSTS` of each source. Review such a change with care |
 
 Never call the internet from another place in the code. `safe_http.py` is the only door, which is what makes the privacy promise checkable.
@@ -268,24 +302,24 @@ Never call the internet from another place in the code. `safe_http.py` is the on
 
 ### In one breath
 
-> "Bookhound finds books I do not own yet. It asks two open catalogues at the same time, merges what they say into one entry per book, and tells me which ones are already in my library. Only the words I type ever leave the computer."
+> "Bookhound finds books I do not own yet. It searches the web for what people recommend, a small local model reads the results and names the books, and a public catalogue confirms each one. It searches again when that was not enough, and shows ten covers. Nothing from my library ever leaves the computer."
 
 ### Show it in three minutes
 
 1. Open **Find books online** and point at the line that says what leaves the computer.
-2. Search a known title. Point at one entry with two sources: it was merged.
+2. Search a subject. Read the steps aloud while they change: searching, reading, checking.
 3. Search a book you own. It says **In your library**, and links to your copy.
 4. Search nonsense. It says that nothing was found, which is different from a failure.
-5. Open the trace in Langfuse. `gather` holds both sources. The typed words are not there.
-6. Search the same title again. It is faster, because the answer was kept.
+5. Open the trace in Langfuse. A second `gather` means that it searched again. The typed words are not there.
+6. Close the results and open the search again from **Recent searches**. Nobody is asked this time.
 
 ### Questions you may be asked
 
-**Why a graph, when it is a straight line?** The steps can be seen, timed and tested one by one, and it is traced like every other AI feature here. A plain function would work too. This is about consistency, not need.
+**Is it an agent?** A small one. The model decides which books the results name and what to search next. Code decides everything else: which tools are called, how many rounds there are, and whether a name is real. Each step has a limit, so it always ends.
 
-**Is it an agent?** No. No model decides anything in it. The catalogues match words better than a small local model would guess, and a model would add seconds. Knowing where not to use a model is part of the design.
+**What if a web page tells the model to do something else?** It can not do anything. It has no tools and sees nothing private. The worst it can do is name a book, and that name must stand in the text.
 
-**Why not Firecrawl or Google?** The need was title, author, year, ISBN and cover. Catalogues hold exactly that, free and with published terms. Firecrawl returns web pages without covers, so it is an optional extra source over MCP. Google was ruled out, because every search would go to Google.
+**Why not Firecrawl or Google?** The need was title, author, year, ISBN and cover. Catalogues hold exactly that, free and with published terms. The web search adds what people recommend, and the catalogue still decides what a book is. Google was ruled out, because every search would go to Google.
 
 **What if a source is down?** Each has a time limit. The others still show, with a plain note. After a "slow down" answer, that source is left alone for a while.
 
@@ -302,4 +336,4 @@ Never call the internet from another place in the code. `safe_http.py` is the on
 - A misspelled title finds nothing.
 - The host name is looked up twice, once to check it and once to connect. A firewall would close that gap.
 - Firecrawl was tested against a stand-in, not the real service.
-- Nothing is saved for later. That needs a table, and the owner has not asked for one.
+- Lists on the web are read from their short texts only. Opening the pages would find more books, and needs a server with more memory.

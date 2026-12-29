@@ -12,17 +12,26 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 - **Added a check that the installation works.** At the end of the setup, and any time with `make verify`, sample documents are read in, searched by words and by meaning, and asked a question. Each line is something that was really done.
 - **Added a prompt for coding agents.** The setup ends with the commands to start the app, and with a short text that lets a coding agent do all of it.
 - **Added three short runbooks.** From nothing to a running app, the architecture in pictures, and how to add documents. The README begins with them.
+- **Added a web search to Find books online.** It looks for what people recommend, reads the results with the model on your computer, checks each book in a public catalogue, and searches once more when it found too few. You see up to ten books with cover, title, author and year. The owner turns the web search on in the settings.
+- **Added saved books, opened books and recent searches to Find books online.** A heart keeps a book to buy later. Your last 30 searches can be opened again without asking the internet, and each list can be cleared. This release adds two tables to the database by itself.
 
 ### UX Improvements
 
+- **Improved the look of Find books online.** It has the search box and the covers of the home page, titles appear while covers are still on their way, and a book without a cover gets a drawn one.
+- **Improved searching for an author.** "Books by" and a name shows only books that this person wrote. A search needs at least four letters.
 - **Improved what happens when a setup step fails.** The end of the log is shown at once, and the next run goes on from there.
 
 ### Bug Fixes
 
 - **Fixed search by meaning in the sample library**, which found nothing because its limit was made for the real models.
 
+### Changed
+
+- Covers of online results are temporary. They are deleted when you close the results.
+
 ### Known limitations
 
+- New books that only the web knows often come without an author or a year.
 - On Windows only the start of the setup is tested.
 - For some parts nobody publishes a count of known vulnerabilities. They show a dash, not a zero.
 

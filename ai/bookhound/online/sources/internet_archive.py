@@ -21,6 +21,9 @@ IDENT = re.compile(r"[A-Za-z0-9._-]{1,120}")
 FIELDS = ["identifier", "title", "creator", "year", "publisher", "isbn", "language"]
 TIMEOUT = 8.0
 
+# Scanned books of libraries. Without this, articles and leaflets that anyone uploaded come as books.
+BOOKS = " AND mediatype:texts AND collection:(internetarchivebooks OR americana OR europeanlibraries OR toronto OR gutenberg)"
+
 
 def configured() -> tuple[bool, str]:
     return True, ""
@@ -29,8 +32,8 @@ def configured() -> tuple[bool, str]:
 def _lucene(query: Query) -> str:
     if query.title or query.author:
         parts = [f"{field}:({lucene_terms(words)})" for field, words in (("title", query.title), ("creator", query.author)) if words]
-        return " AND ".join(parts) + " AND mediatype:texts"
-    return f"({lucene_terms(query.text)}) AND mediatype:texts"
+        return " AND ".join(parts) + BOOKS
+    return f"({lucene_terms(query.text)})" + BOOKS
 
 
 def applies(query: Query) -> bool:

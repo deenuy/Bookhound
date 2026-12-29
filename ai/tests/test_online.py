@@ -275,6 +275,11 @@ def test_a_real_cover_is_redrawn_as_a_jpeg(monkeypatch):
     assert stored[:2] == b"\xff\xd8"  # JPEG, redrawn here rather than copied
 
 
+def test_a_logo_in_place_of_a_cover_is_refused(monkeypatch):
+    cover_transport(monkeypatch, png((640, 400)), "image/png")
+    assert covers.fetch("https://archive.org/services/img/x", "internet_archive") is None
+
+
 def test_a_folder_that_is_not_hex_is_never_a_path():
     assert store.cover_path("../../etc", 1) is None and store.get_cover("..", 0) is None
     store.close_covers("../temp")  # does nothing
@@ -315,7 +320,7 @@ def test_an_unexpected_shape_is_a_bad_response(monkeypatch, online_on):
 
 def test_internet_archive_query_cannot_be_changed_by_typed_syntax():
     q = internet_archive._lucene(query.parse('clean code) OR (mediatype:movies'))
-    assert q == "(clean code mediatype movies) AND mediatype:texts"  # the words are searched, the syntax is not
+    assert q == "(clean code mediatype movies)" + internet_archive.BOOKS  # the words are searched, the syntax is not
     assert internet_archive.applies(query.parse("9781449373320")) is False  # ISBN lookups are not sent here at all
 
 
@@ -686,7 +691,7 @@ def test_the_one_book_that_was_asked_for_ends_the_search(monkeypatch, online_on,
 def test_a_book_with_many_readers_comes_before_one_with_none():
     q, known = query.parse("books by Ann Lee"), {"authors": ["Ann Lee"], "year": 2020, "source": "openlibrary"}
     assert rank.score(Book(title="Read", readers=400, **known), q) > rank.score(Book(title="Not read", **known), q)
-    assert text.person("Lee, Ann.") == "Ann Lee" and text.person("Ann Lee et al.") == "Ann Lee" and text.person("Lee, Ann, 1950-") == "Lee, Ann, 1950-"
+    assert text.person("Lee, Ann.") == "Ann Lee" and text.person("Ann Lee et al.") == "Ann Lee" and text.person("Lee, Ann M., 1950- author") == "Ann M. Lee" and text.person("Ann Lee, Bo Marsh") == "Ann Lee, Bo Marsh"
 
 
 def test_a_place_high_on_the_web_beats_a_word_in_the_title():

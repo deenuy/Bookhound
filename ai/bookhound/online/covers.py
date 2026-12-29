@@ -32,6 +32,8 @@ def _redraw(data: bytes) -> bytes:
     with Image.open(io.BytesIO(data)) as img:
         if img.format not in FORMATS or img.width * img.height > MAX_PIXELS:
             raise ValueError("format or size")
+        if img.width > img.height * 1.1:
+            raise ValueError("wider than a book")  # a logo, which the Internet Archive sends for a book without a cover
         img.draft("RGB", (400, 600))
         img = img.convert("RGB")
         img.thumbnail((400, 600))

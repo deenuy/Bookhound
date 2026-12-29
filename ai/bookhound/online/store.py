@@ -85,7 +85,7 @@ def close_covers(folder: str) -> None:
 
 
 def sweep(older_than: float = COVERS_TTL) -> None:
-    """At the start of the service with 0, because no list survives it. `covers` is where versions before 0.9 kept every cover."""
+    """At the start of the service with 0, because no list survives it. `covers` is where versions before 0.8 kept every cover."""
     now = time.time()
     for f in (root() / "temp").iterdir():
         try:
