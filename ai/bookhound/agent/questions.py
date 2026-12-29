@@ -17,6 +17,9 @@ INSIDE = re.compile(r"[,;:!()\"“”\[\]|\u2013\u2014\n]|\.(?!\d)|\s-\s")  # a 
 WANTS_NUMBER = re.compile(r"\bhow (?:many|much)\b|\b(?:calculate|compute|work out|sum|total|average|mean|median|percentage)\b|\bwhat (?:is|are) the (?:\w+ ){0,3}(?:precision|recall|ndcg|score|rate|value|number|reciprocal rank)\b", re.I)
 
 
+DIAGRAM = "Can you explain this diagram in your own words?"  # always the same words, so that a reply to it is known to be about the picture
+
+
 def one_question(text: str) -> bool:
     """One sentence that asks one thing, with at most 15 words, a question mark at the end and nothing before the question."""
     if not isinstance(text, str) or "\n" in text.strip():

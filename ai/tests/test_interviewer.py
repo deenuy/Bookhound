@@ -140,6 +140,7 @@ def test_every_type_of_block_was_decided_on():
     s = blocks.Said(text="A delta is land.", citations=[blocks.Maker(EVIDENCE).cite(1)])
     ref = s.citations
     one = [blocks.Summary(sentences=[s]), blocks.CompareTable(columns=["", "A"], rows=[[s, s]]), blocks.Definition(term="Delta", definition="Land.", citations=ref), blocks.Steps(items=[s]), blocks.Script(sentences=[s]),
+           blocks.Diagram(arrows=[blocks.Arrow(text="A feeds B.", citations=ref, source="A", label="feeds", target="B")]),
            blocks.Marks(question="Q", points=[blocks.Point(text="P", citations=ref, about="what", said="yes")], mistakes=[blocks.Mistake(text="M", citations=ref, said="x")], better=blocks.Said(text="B", citations=ref), worked=[blocks.Method(text="W", citations=ref)])]
     types = {t.model_fields["type"].default for t in typing.get_args(typing.get_args(blocks.Block)[0])}
     assert {b.type for b in one} | NO_CHECK == types and all(blocks.statements(b) for b in one)
@@ -177,6 +178,17 @@ def test_an_explanation_is_marked_with_two_calls(conversation):
     assert kept["question"] == REPLY and kept["user_id"] == "me" and kept["persona"] == "interviewer" and kept["thread_id"]
     search = [s["query"] for s in r["steps"] if s["name"] == "act"]
     assert search and not any("raw scores of two lists" in q for q in search)  # the reply never chooses its own evidence
+
+
+def test_a_diagram_can_be_the_question_and_the_marker_reads_its_arrows(coached):  # noqa: F811
+    from bookhound.agent import questions
+    from test_coach import FLOW
+    first, events = coached("How does rank fusion work?", spoken(diagram=FLOW), follow_ups=True, Exercise=[json.dumps(PRACTICE)])
+    assert events[-1]["interview"][-1]["question"] == questions.DIAGRAM and questions.one_question(questions.DIAGRAM) and len(events[-1]["interview"]) == 2
+    REPLIES.update(Marking=[form()], Verdicts=[json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})])
+    SEEN.clear()
+    r = ask(REPLY, Scope("me"), thread_id=uuid.UUID(first["id"]), persona="coach", reply_to=questions.DIAGRAM)
+    assert r["checks"]["marked"] and "Keyword search gives ranks to Fusion." in asked("Marking")[0]["messages"][-1]["content"]
 
 
 def test_the_marks_bring_the_next_question_and_a_reply_to_it_counts(conversation):

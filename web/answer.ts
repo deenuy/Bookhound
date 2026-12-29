@@ -9,6 +9,7 @@ export type Block =
   | { type: "book_list"; items: { document_id: number; title: string; authors: string[]; year?: number | null; citations: Ref[] }[] }
   | { type: "steps"; items: Said[] }
   | { type: "script"; sentences: Said[]; /** The parts of a long one. `start` is the place of its first sentence */ parts?: { title: string; start: number }[] }
+  | { type: "diagram"; arrows: (Said & { source: string; label: string; target: string })[] }
   | { type: "marks"; question: string; points: (Said & { said: "yes" | "partly" | "no" | "opposite" })[]; mistakes: (Said & { said: string })[]; better?: Said | null; worked: (Said & { here?: string })[]; result?: string;
       marks: { name: string; score?: number | null; reason: string }[]; total?: number | null; most?: number | null; next?: string | null }
   | { type: "abstain"; reason: string; library_boundary: string }
@@ -25,6 +26,7 @@ const CHECKS: Record<Block["type"], (b: any) => boolean> = {
   book_list: (b) => all(b.items, (i) => Number.isInteger(i?.document_id) && text(i.title) && Array.isArray(i.authors) && refs(i.citations)),
   steps: (b) => all(b.items, said),
   script: (b) => all(b.sentences, said) && (b.parts === undefined || (Array.isArray(b.parts) && b.parts.every((p: any) => text(p?.title) && Number.isInteger(p.start)))),
+  diagram: (b) => all(b.arrows, (a) => said(a) && text(a.source) && text(a.label) && text(a.target)),
   marks: (b) => text(b.question) && [b.points, b.mistakes, b.worked].every((xs) => Array.isArray(xs) && xs.every(said)) && (b.better == null || said(b.better)) && Array.isArray(b.marks) && b.marks.every((m: any) => text(m?.name) && text(m.reason)),
   abstain: (b) => text(b.reason) && text(b.library_boundary),
   markdown: (b) => text(b.text),
@@ -45,7 +47,7 @@ export const inMarks = (b: Extract<Block, { type: "marks" }>): Said[][] => [b.po
 /** The passages that are cited, in the order in which they are read. */
 function read(answer: string, shown: Block[] | null): number[] {
   const of = (xs?: { citations?: Ref[] }[]) => (xs ?? []).flatMap((x) => (x.citations ?? []).map((c) => c.n));
-  return shown?.flatMap((b) => (b.type === "summary" || b.type === "script" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items)
+  return shown?.flatMap((b) => (b.type === "summary" || b.type === "script" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items) : b.type === "diagram" ? of(b.arrows)
     : b.type === "marks" ? of(inMarks(b).flat()) : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
 }
 

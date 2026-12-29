@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { type Block, inMarks, type Ref, type Said, spoken } from "@/answer";
+import { Diagram } from "./Diagram";
 import { Icon } from "./Icon";
 import { Copy, Line, Prose } from "./Prose";
 import css from "./Blocks.module.css";
@@ -76,6 +77,7 @@ const DRAWN: { [T in Block["type"]]: ComponentType<Of<T>> } = {
   book_list: ({ b, cite }) => <ul className={css.books}>{b.items.map((d) => <BookCard key={d.document_id} d={d} cite={cite} />)}</ul>,
   steps: ({ b, cite }) => <ol className={css.steps}>{b.items.map((s, i) => <li key={i}><Statement s={s} cite={cite} /></li>)}</ol>,
   script: Script,
+  diagram: ({ b, cite }) => <Diagram arrows={b.arrows} outline={<ul>{b.arrows.map((a, i) => <li key={i}><Statement s={a} cite={cite} /></li>)}</ul>} />,
   marks: Marks,
   abstain: ({ b }) => <div className={css.abstain}><Icon name="search" /><div><b>{b.reason}</b><p>{b.library_boundary}</p></div></div>,
   markdown: ({ b, cite, small, alone }) => (b.own ? <p className={alone ? undefined : css.own}>{b.text.split("\n\n").map((t, i) => <span key={i}>{t} </span>)}</p> : <Prose text={b.text} cite={cite} small={small} />),

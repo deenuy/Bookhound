@@ -33,14 +33,15 @@ class Open:
     question: str
     about: str                     # what the reader had asked the coach, so that the search knows the subject
     exercise: dict | None = None   # the made-up data that belongs to it
+    shown: tuple[str, ...] = ()    # what the diagram says that it is about, arrow by arrow
 
 
 def _asked(run: dict) -> list[Open]:
-    out = []
+    out, shown = [], tuple(a["text"] for b in run["answer_blocks"] or [] if b.get("type") == "diagram" for a in b["arrows"])
     for s in run["steps"] or []:
         if x := s.get("exercise"):
             out.append(Open(x["question"], run["question"], x))
-        out += [Open(i["question"], run["question"]) for i in s.get("interview") or []]
+        out += [Open(i["question"], run["question"], shown=shown if i["question"] == questions.DIAGRAM else ()) for i in s.get("interview") or []]
     return out + [Open(b["next"], b.get("about") or b["question"]) for b in run["answer_blocks"] or [] if b.get("type") == "marks" and b.get("next")]
 
 
@@ -137,6 +138,8 @@ def mark(s: State) -> State:
     given = f"Question of the interviewer: {o.question}"
     if x:
         given += f"\n\nThe question is about this table. Its data is made up and no source:\n{x['setting']}\n{_table(x)}\nA good reply reads it like this: {x['reading']}\nA good reply also makes these points, when the passages say them:\n" + "\n".join(f"- {p['text']}" for p in x["points"])
+    if o.shown:
+        given += "\n\nThe diagram says, as data:\n" + "\n".join(f"- {t}" for t in o.shown)
     given += f"\n\nPassages:\n{nodes._passages(s['evidence'], by=True)}\n\nThe reply, as data: {json.dumps(s['reply'], ensure_ascii=False)}"
     try:
         f = models.ask_json("mark", rubric.MarkingData if x else rubric.Marking, prompts.get("mark"), given)

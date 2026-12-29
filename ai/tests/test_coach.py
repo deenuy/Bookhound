@@ -17,7 +17,7 @@ LONG = "Fusion uses ranks because the raw scores of a keyword list and of a vect
 
 
 def spoken(*lines, **more):
-    return json.dumps({"headline": say("Fusion joins two lists by rank.", 1), "script": [say(x, 1) for x in lines or LINES], "points": [say("A rank can always be compared.", 1), say("A raw score can not be.", 1)], "missing": []} | more)
+    return json.dumps({"headline": say("Fusion joins two lists by rank.", 1), "script": [say(x, 1) for x in lines or LINES], "points": [say("A rank can always be compared.", 1), say("A raw score can not be.", 1)], "diagram": [], "missing": []} | more)
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def test_the_coach_adds_steps_around_the_writer_and_shares_the_others():
 @pytest.mark.parametrize("question, kind, long, form", [
     ("What is rank fusion?", "definition", False, "spoken"), ("What is rank fusion?", "definition", True, "spoken_long"), ("Explain rank fusion in two minutes", "topical", False, "spoken_long"),
     ("Design a search system for a library", "topical", False, "spoken_design"), ("How would you design a cache?", "topical", True, "spoken_design"), ("Design patterns in one minute", "topical", False, "spoken"),
-    ("Which books cover rank fusion?", "navigational", False, "navigational"), ("Tell me about a time you missed a deadline", "topical", False, "topical"), ("Describe a situation in which you led a team", "topical", True, "topical")])
+    ("Compare rank fusion and score fusion", "comparison", False, "spoken_versus"), ("BM25 vs vectors in two minutes", "comparison", False, "spoken_versus_long"), ("Which books cover rank fusion?", "navigational", False, "navigational"), ("Tell me about a time you missed a deadline", "topical", False, "topical"), ("Describe a situation in which you led a team", "topical", True, "topical")])
 def test_the_form_follows_the_question(question, kind, long, form):
     assert coach.form_for(question, kind, long) == form
 
@@ -140,3 +140,62 @@ def test_without_a_model_the_coach_gives_the_usual_answer(library):
 
 def test_every_kind_has_instructions_that_exist():
     assert {k.prompt for k in kinds.KINDS.values()} <= set(prompts.CURRENT)
+
+
+# --- diagrams
+
+def arrow(source, label, target, *cites):
+    return {"source": source, "label": label, "target": target, "cites": list(cites or (1,))}
+
+
+FLOW = [arrow("Keyword search", "gives ranks to", "Fusion"), arrow("Vector search", "gives ranks to", "fusion"), arrow("Fusion", "sends its list to", "Reranker")]
+
+
+def drawn(*arrows):
+    return blocks.Maker(EVIDENCE).diagram(list(arrows))
+
+
+def test_arrows_become_a_diagram_with_an_outline():
+    d = drawn(*FLOW)
+    assert [(a.source, a.target) for a in d.arrows] == [("Keyword search", "Fusion"), ("Vector search", "Fusion"), ("Fusion", "Reranker")]  # one part, however its name was typed
+    assert [s.text for s in blocks.statements(d)][0] == "Keyword search gives ranks to Fusion." and blocks.refs([d]) == {1}
+    assert blocks.as_text([d]).startswith("**How it fits together**\n\n- Keyword search gives ranks to Fusion [1].\n")
+
+
+@pytest.mark.parametrize("bad", [
+    arrow("A part with far too many words", "feeds", "Fusion"), arrow("Index", "does a great many things to", "Fusion"), arrow("Index", "feeds", "Fusion", 9), arrow("Fusion", "feeds", "fusion"), arrow("", "feeds", "Fusion"),
+    arrow("Index", "[1]", "Fusion"), arrow("NOT_FOUND", "feeds", "Fusion"), arrow("keyword Search", "also feeds", "Fusion"), arrow("Moon", "circles", "Earth"), {"source": "Index", "label": "fe"}, "x"])
+def test_an_arrow_that_breaks_a_limit_is_left_out(bad):
+    assert drawn(*FLOW, bad) == drawn(*FLOW)
+
+
+def test_the_limits_of_a_diagram():
+    assert drawn(FLOW[0]) is None and drawn() is None and blocks.Maker(EVIDENCE).diagram(None) is None  # one arrow is a sentence
+    star = drawn(*(arrow(f"Shard {i}", "feeds", "Merger") for i in range(12)))
+    assert len({x for a in star.arrows for x in (a.source, a.target)}) == blocks.MAX_NODES
+    d = drawn(arrow('Index"] click x', "<b>feeds</b> `now`", "Fusion;"), *FLOW)
+    assert len(d.arrows) == 4
+    assert not set('"[]<>`;') & set("".join(a.source + a.label + a.target for a in d.arrows))
+
+
+def test_without_the_arrow_between_only_the_larger_part_is_left():
+    d = drawn(arrow("A one", "feeds", "B two"), arrow("B two", "feeds", "C three"), arrow("C three", "feeds", "D four"), arrow("D four", "feeds", "E five"))
+    left, = blocks.withdraw([d], {"C three feeds D four."})
+    assert [a.source for a in left.arrows] == ["A one", "B two"]
+    assert blocks.withdraw([drawn(*FLOW[:2])], {"Vector search gives ranks to Fusion."}) == []
+
+
+def test_an_arrow_that_no_passage_backs_goes_without_a_second_draft(coached):
+    at = 1 + len(LINES) + 2  # after the headline and the script, the last of three arrows
+    r, _ = coached("How does rank fusion work?", spoken(diagram=FLOW), verdicts=[json.dumps({"verdicts": [{"claim": i, "supported": i != at, "reason": "no"} for i in range(20)]})])
+    c, d = r["checks"], next(b for b in r["answer_blocks"] if b["type"] == "diagram")
+    assert len(d["arrows"]) == 2 and "Reranker" not in r["answer"] and "Vector search gives ranks" in r["answer"]
+    assert len(asked("Answer")) == 1 and c["unsupported"] == [] and c["claims"] == c["supported"] == 9
+    assert [(w["text"], w["of"]) for w in c["withdrawn"]] == [("Fusion sends its list to Reranker.", "diagram")] and c["measured"]["cells_withdrawn"] == 0
+
+
+def test_two_things_side_by_side_get_a_table_and_no_diagram(coached):
+    cell = lambda thing, text: {"of": thing, **say(text, 1)}  # noqa: E731
+    f = json.loads(spoken()) | {"table": {"rows": [{"aspect": "Input", "cells": [cell("Rank fusion", "Ranks"), cell("Score fusion", "Raw scores")]}]}}
+    r, _ = coached("Compare rank fusion and score fusion", json.dumps(f))
+    assert [b["type"] for b in r["answer_blocks"]] == ["summary", "script", "compare_table", "markdown"] and "diagram" not in json.dumps(asked("Answer")[0]["response_format"])

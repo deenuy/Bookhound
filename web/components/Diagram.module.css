@@ -1,0 +1,5 @@
+/* A diagram in an answer, with its outline */
+.diagram { padding: 14px 20px 16px; border: 1px solid var(--bh-border-subtle); border-radius: 14px; } .diagram figcaption { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; color: var(--bh-ink-secondary); } .diagram figcaption b { font-weight: 600; } .diagram figcaption > button { margin-left: auto; }
+.drawing { margin: 4px 0 12px; overflow-x: auto; text-align: center; } .drawing svg { max-width: 100%; height: auto; }
+.diagram ul { margin: 0; padding-left: 20px; } .diagram li + li { margin-top: 4px; } .diagram details { font-size: 15px; } .diagram summary { width: fit-content; cursor: pointer; color: var(--bh-ink-muted); } .diagram details ul { margin-top: 8px; }
+@media print { .diagram { break-inside: avoid; } .diagram figcaption button { display: none; } }

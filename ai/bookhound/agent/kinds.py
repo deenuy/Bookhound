@@ -28,9 +28,11 @@ KINDS = {
     "unanswerable": Kind(("abstain",), ("abstain",)),
     "chit_chat": Kind(("markdown",), ("markdown",)),
     # An answer to say aloud, for the interview coach (coach.py). `_plain` never chooses one of these.
-    "spoken": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "script", "points"), "coach_write"),
-    "spoken_long": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "beats", "points"), "coach_write"),
-    "spoken_design": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "design", "points"), "coach_write"),
+    "spoken": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "script", "diagram", "points"), "coach_write"),
+    "spoken_long": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "beats", "diagram", "points"), "coach_write"),
+    "spoken_design": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "design", "diagram", "points"), "coach_write"),
+    "spoken_versus": Kind(("summary", "script", "compare_table", "markdown"), ("summary", "script", "compare_table"), ("headline", "script", "table", "points"), "coach_write"),  # two things side by side say more in a table
+    "spoken_versus_long": Kind(("summary", "script", "compare_table", "markdown"), ("summary", "script", "compare_table"), ("headline", "beats", "table", "points"), "coach_write"),
     "marks": Kind(("marks",), ("marks",)),  # what the interviewer says to a reply (interviewer.py)
 }  # A follow-up has no entry: it takes the kind of the question it stands for.
 

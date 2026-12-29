@@ -142,6 +142,8 @@ def exercise(s: State) -> State:
         if attempt == 1 and offline.terms(f.look_for):
             evidence, wrong = _more(_one_line(f.look_for), s, evidence), []
     simple = [q for q in simple if not made or not questions.same(q["question"], made["question"])]
+    if any(b.type == "diagram" for b in blocks.read(s.get("answer_blocks"))) and not questions.asked_before(questions.DIAGRAM, before):
+        simple = simple[:(PLAIN if made else PLAIN + 1) - 1] + [{"about": "what", "question": questions.DIAGRAM}]
     if made or simple:
         nodes._step("suggest", "A question to practise", interview=simple[:PLAIN if made else PLAIN + 1], **({"exercise": made} if made else {}))
     return {}

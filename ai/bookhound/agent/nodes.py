@@ -350,7 +350,7 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
 def _in_blocks(s: State, kind: str, critique: list[dict]) -> State | None:
     emit = get_stream_writer()
     emit({"type": "reset"})
-    things = kinds.compared(s["question"], s.get("named"), s.get("asked", "")) if kind == "comparison" else []
+    things = kinds.compared(s["question"], s.get("named"), s.get("asked", "")) if "table" in kinds.KINDS[kind].fields else []
     r = _fill(s, kind, things, _prompt(s, s["question"]) + _repairs(s, critique))
     if r is None:
         return None
@@ -584,23 +584,35 @@ def verify(s: State) -> State:
         from . import interviewer
         return out | interviewer.finish(s, checks)
     from .graph import after_verify
+    arrows = {x.text for b in blocks.read(s["answer_blocks"]) if b.type == "diagram" for x in blocks.statements(b)}
+    if bad and all(c["text"] in arrows for c in bad):  # a picture without one arrow is still right, and a second draft would cost a minute
+        return out | _withdrawn(s, checks)
     return out if not bad or after_verify(s | out) == "write" else out | _withdrawn(s, checks)
 
 
 def _withdrawn(s: State, checks: dict) -> State:
-    """No second try is left. In a table a wrong entry reads like a fact about the thing above it, so it goes. A sentence stays, and the reader is told which one it is.
+    """No second try is left. In a table a wrong entry reads like a fact about the thing above it, and in a picture nobody sees that an arrow is in doubt, so both go. A sentence stays, and the reader is told which one it is.
     The counts are then about the answer that is shown, and what went is kept beside them."""
     made, wrong = blocks.read(s["answer_blocks"]), {c["text"] for c in checks["unsupported"]}
-    gone = {x.text for b in made if b.type == "compare_table" for x in blocks.statements(b)} & wrong
+    kinds_of = {x.text: b.type for b in made if b.type in ("compare_table", "diagram") for x in blocks.statements(b)}
+    gone = kinds_of.keys() & wrong
     if not gone:
         return {}
     left = blocks.withdraw(made, gone)
-    before, after = (blocks.as_text([b for b in x if b.type == "compare_table"]) for x in (made, left))
-    taken = [c for c in checks["unsupported"] if c["text"] in gone]
-    _step("verify", f"Entries that no passage backs, now Not covered: {len(taken)}")
-    kept = any(b.type == "compare_table" for b in left)
-    return {"answer_blocks": blocks.dump(left), "answer": s["answer"].replace(before, after).replace("\n\n\n\n", "\n\n").strip(), "format": s["format"] | {"ok": s["format"]["ok"] and kept},
-            "checks": checks | {"claims": checks["claims"] - len(taken), "unsupported": [c for c in checks["unsupported"] if c["text"] not in gone], "withdrawn": taken}}
+    answer = s["answer"]
+    for t in {kinds_of[x] for x in gone}:
+        before, after = (blocks.as_text([b for b in x if b.type == t]) for x in (made, left))
+        answer = answer.replace(before, after)
+    taken = [c | ({"of": "diagram"} if kinds_of[c["text"]] == "diagram" else {}) for c in checks["unsupported"] if c["text"] in gone]
+    if arrows := sum("of" in c for c in taken):
+        _step("verify", f"Arrows that no passage backs, left out: {arrows}")
+    if entries := len(taken) - arrows:
+        _step("verify", f"Entries that no passage backs, now Not covered: {entries}")
+    kept = all(any(b.type == "compare_table" for b in x) for x in (made, left)) or not any(b.type == "compare_table" for b in made)
+    count = lambda x: sum(len(blocks.statements(b)) for b in x if b.type == "diagram")  # noqa: E731
+    loose = max(0, count(made) - count(left) - arrows)  # backed, and no longer in the picture, because an arrow between is gone
+    return {"answer_blocks": blocks.dump(left), "answer": answer.replace("\n\n\n\n", "\n\n").strip(), "format": s["format"] | {"ok": s["format"]["ok"] and kept},
+            "checks": checks | {"claims": checks["claims"] - len(taken) - loose, "supported": checks["supported"] - loose, "unsupported": [c for c in checks["unsupported"] if c["text"] not in gone], "withdrawn": taken}}
 
 
 MAX_LABEL = 60

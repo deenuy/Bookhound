@@ -7,6 +7,7 @@ const ALL = [
   { type: "summary", sentences: [s] }, { type: "compare_table", columns: ["", "Delta", "Estuary"], rows: [[s, s, { text: "Not covered", citations: [] }]] },
   { type: "definition", term: "Delta", definition: "Land.", citations: c }, { type: "passage_quote", text: "A delta", document_id: 7, page: 3, title: "Rivers", citations: c },
   { type: "book_list", items: [{ document_id: 7, title: "Rivers", authors: [], citations: [] }] }, { type: "steps", items: [s] }, { type: "script", sentences: [s, s], parts: [{ title: "Why", start: 1 }] },
+  { type: "diagram", arrows: [{ ...s, source: "A", label: "feeds", target: "B" }] },
   { type: "marks", question: "Why?", points: [{ ...s, said: "yes" }], mistakes: [], better: s, worked: [], marks: [{ name: "correct", score: 4, reason: "Fine." }], total: 4, most: 4 },
   { type: "abstain", reason: "Not here.", library_boundary: "I read 3 passages." }, { type: "markdown", text: "**x**" }];
 

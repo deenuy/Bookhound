@@ -87,7 +87,7 @@ def test_what_a_list_of_books_should_be_about():
 
 def test_every_kind_has_a_form_that_can_only_hold_its_own_blocks():
     makes = {"summary": "summary", "definition": "definition", "table": "compare_table", "steps": "steps", "details": "markdown", "quotes": "passage_quote", "books": "book_list",
-             "headline": "summary", "script": "script", "beats": "script", "design": "script", "points": "markdown"}
+             "headline": "summary", "script": "script", "beats": "script", "design": "script", "diagram": "diagram", "points": "markdown"}
     for name, k in kinds.KINDS.items():
         assert {makes[f] for f in k.fields} <= set(k.allowed) and set(k.required) <= set(k.allowed)
         if k.fields:

@@ -86,6 +86,19 @@ class Script(BaseModel):
     parts: list[Part] = []  # the beats of a long answer
 
 
+class Arrow(Said):
+    """One thing does something to another. `text` says it as a sentence, so that it is checked like one."""
+    source: str
+    label: str
+    target: str
+
+
+class Diagram(BaseModel):
+    """How something works, as parts and arrows. The page draws it, and the arrows in words are its outline."""
+    type: Literal["diagram"] = "diagram"
+    arrows: list[Arrow]
+
+
 class Point(Said):
     """One thing that the passages say on the question, and whether the reply has it."""
     about: Literal["what", "why", "limits"]
@@ -137,7 +150,7 @@ class Markdown(BaseModel):
     own: bool = False
 
 
-Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Marks | Abstain | Markdown, Field(discriminator="type")]
+Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Diagram | Marks | Abstain | Markdown, Field(discriminator="type")]
 
 
 class AnswerBlocks(BaseModel):
@@ -193,6 +206,16 @@ class DesignBeat(BaseModel):
     sentences: list[Sentence] = Field(min_length=1, max_length=4)
 
 
+class ArrowIn(BaseModel):
+    source: str
+    label: str
+    target: str
+    cites: list[int] = Field(min_length=1, max_length=3)
+
+
+MAX_NODES, MAX_LABEL = 9, 4  # parts in a diagram, and words on a part or an arrow. More can not be read at a glance
+
+
 # name: (type, what the writer is told). The order of a kind's fields is the order in which the reader sees them appear.
 FIELDS = {
     "summary": (Annotated[list[Sentence], Field(min_length=1, max_length=3)], "the direct answer in one to three sentences, most important first"),
@@ -206,6 +229,7 @@ FIELDS = {
     "script": (Annotated[list[Sentence], Field(min_length=4, max_length=6)], "what to say aloud in half a minute, in four to six sentences: what it is, why it matters, how it works, and what it costs or where it fails"),
     "beats": (Annotated[list[Beat], Field(min_length=3, max_length=4)], "what to say aloud in two minutes, in three or four parts with twelve to eighteen sentences in all. `title` names the part in one to three words"),
     "design": (Annotated[list[DesignBeat], Field(min_length=2, max_length=len(DESIGN))], f"what to say aloud in two minutes about a design, in this order: {', '.join(DESIGN)}. Leave a part out when no passage backs it"),
+    "diagram": (Annotated[list[ArrowIn], Field(max_length=10)], f"only when the passages say how something works from part to part: three to ten arrows that hang together in one picture. `source` and `target` name a part in one to three words, and the same part always with the same words. `label` is what the source does to the target, in at most {MAX_LABEL} words, so that source, label and target read as one sentence. Otherwise empty"),
     "points": (Annotated[list[Sentence], Field(min_length=2, max_length=5)], "three to five short facts to remember under pressure, one short sentence each"),
 }
 
@@ -275,6 +299,21 @@ NOTHING = re.compile(r"^(?:not covered|not (?:stated|mentioned|specified|discuss
 def _name(x: str) -> str:
     """"B-Trees" and "b-tree" are one thing."""
     return " ".join(w.removesuffix("s") for w in re.findall(r"[\w+#]+", x.lower()))
+
+
+def _label(x: str) -> str:
+    """A few plain words. What could mean something to the program that draws goes, and so do numbers of passages."""
+    return " ".join(re.sub(r"[^\w\s.,%+/'’-]", " ", NUMBERS.sub("", x)).split()).rstrip(".,")
+
+
+def _connected(arrows: list[Arrow]) -> Diagram | None:
+    """The largest group of arrows that hang together, when there are at least two. Loose parts beside it would explain nothing."""
+    groups: list[tuple[set[str], list[Arrow]]] = []
+    for a in arrows:
+        touched = [g for g in groups if g[0] & {a.source, a.target}]
+        groups = [g for g in groups if g not in touched] + [({a.source, a.target}.union(*(g[0] for g in touched)), [x for g in touched for x in g[1]] + [a])]
+    best = max((g[1] for g in groups), key=len, default=[])
+    return Diagram(arrows=[a for a in arrows if a in best]) if len(best) > 1 else None
 
 
 class Maker:
@@ -363,6 +402,24 @@ class Maker:
                 out += said
         return Script(sentences=out, parts=parts) if out else None
 
+    def diagram(self, xs) -> Diagram | None:
+        """The arrows that keep the limits and hang together. One that breaks a limit goes, because half a label says something else."""
+        names, out = {}, []
+        for x in xs if isinstance(xs, list) else []:
+            if not isinstance(x, dict) or not all(isinstance(x.get(k), str) for k in ("source", "label", "target")):
+                continue  # still being written
+            source, label, target = (_label(x[k]) for k in ("source", "label", "target"))
+            if not all((source, label, target)) or any(len(t.split()) > MAX_LABEL for t in (source, label, target)) or "NOT_FOUND" in f"{source}{label}{target}":
+                continue
+            a, b = _name(source) or source, _name(target) or target
+            if a == b or len(names.keys() | {a, b}) > MAX_NODES or any((_name(o.source) or o.source, _name(o.target) or o.target) == (a, b) for o in out):
+                continue
+            source, target = names.get(a, source), names.get(b, target)
+            if (s := self.said({"text": f"{source} {label} {target}.", "cites": x.get("cites")})) and s.citations:
+                names |= {a: source, b: target}
+                out.append(Arrow(text=s.text[:1].upper() + s.text[1:], citations=s.citations, source=source, label=label, target=target))
+        return _connected(out)
+
     def make(self, kind: str, f: dict, things: list[str] = ()) -> list[Block]:
         self.invalid, self.uneven, out = 0, False, []
         if said := self.all_said(f.get("summary") or ([f["headline"]] if f.get("headline") else [])):
@@ -376,6 +433,8 @@ class Maker:
             out.append(Steps(items=steps))
         if script := self.script(f):
             out.append(script)
+        if drawing := self.diagram(f.get("diagram")):
+            out.append(drawing)
         before = {s.text.lower() for b in out for s in statements(b)}
         if more := [s for s in self.all_said(f.get("details") or f.get("points")) if s.text.lower() not in before]:
             out.append(Markdown(text="\n".join(f"- {s.text} {_marks(s.citations)}".rstrip() for s in more), citations=[c for s in more for c in s.citations]))
@@ -455,7 +514,7 @@ def misplaced(t: CompareTable) -> dict[str, str]:
 
 
 def withdraw(made: list[Block], wrong: set[str]) -> list[Block]:
-    """The answer without the table entries that their passages do not back. Each says "Not covered" in its place. A row or a table in which nothing is left goes."""
+    """The answer without the table entries and the arrows that their passages do not back. An entry says "Not covered" in its place, and an arrow goes, with what it alone held on to the picture. A row, a table or a diagram in which nothing is left goes."""
     out = []
     for b in made:
         if isinstance(b, CompareTable):
@@ -463,6 +522,8 @@ def withdraw(made: list[Block], wrong: set[str]) -> list[Block]:
             if not (rows := [r for r in rows if any(c.citations for c in r)]):
                 continue
             b = CompareTable(columns=b.columns, rows=rows)
+        elif isinstance(b, Diagram) and not (b := _connected([a for a in b.arrows if a.text not in wrong])):
+            continue
         out.append(b)
     return out
 
@@ -477,6 +538,8 @@ def statements(b: Block) -> list[Said]:
         return [Said(text=f"{b.term}: {b.definition}", citations=b.citations)]
     if isinstance(b, Steps):
         return b.items
+    if isinstance(b, Diagram):
+        return [Said(text=a.text, citations=a.citations) for a in b.arrows]
     if isinstance(b, Marks):
         return [Said(text=x.text, citations=x.citations) for x in [*b.points, *b.mistakes, *([b.better] if b.better else []), *b.worked]]
     if isinstance(b, CompareTable):
@@ -520,6 +583,8 @@ def as_text(blocks: list[Block]) -> str:
             out.append(f"“{b.text}” [{b.citations[0].n}]")
         elif isinstance(b, BookList):
             out.append("\n".join("- " + ", ".join(filter(None, [b2.title, "by " + " and ".join(b2.authors[:3]) if b2.authors else "", str(b2.year or "")])) + "".join(f" [{c.n}]" for c in b2.citations) for b2 in b.items))
+        elif isinstance(b, Diagram):
+            out.append("**How it fits together**\n\n" + "\n".join(f"- {_cited(a.text, a.citations)}" for a in b.arrows))
         elif isinstance(b, Marks):
             out.append(_marked(b))
         elif isinstance(b, Abstain):
@@ -531,7 +596,7 @@ def as_text(blocks: list[Block]) -> str:
 
 def refs(blocks: list[Block]) -> set[int]:
     """The numbers of all passages that the answer cites."""
-    return {c.n for b in blocks for x in [b, *getattr(b, "sentences", []), *getattr(b, "items", []), *(statements(b) if isinstance(b, Marks) else []), *(c for r in getattr(b, "rows", []) for c in r)] for c in getattr(x, "citations", [])}
+    return {c.n for b in blocks for x in [b, *getattr(b, "sentences", []), *getattr(b, "items", []), *getattr(b, "arrows", []), *(statements(b) if isinstance(b, Marks) else []), *(c for r in getattr(b, "rows", []) for c in r)] for c in getattr(x, "citations", [])}
 
 
 def read(raw: list[dict] | None) -> list[Block]:

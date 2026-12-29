@@ -167,6 +167,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, open: waiti
     return <Cite key={key} s={s} no={compact ? undefined : no} onCite={onCite} />;
   };
   const h = heard(t), x = exercise(t);
+  const arrows = t.checks?.withdrawn?.filter((w) => w.of === "diagram").length ?? 0, entries = (t.checks?.withdrawn?.length ?? 0) - arrows;
   const c = t.checks, fine = !!c?.answered && !!c.complete && !c.unsupported.length;
   const whole = () => { const { answer, sources } = withPractice(numbered(t)); return [answer, sources.length ? `Sources\n${sources.map((s) => `[${s.n}] ${s.title}, page ${s.page}`).join("\n")}` : ""].filter(Boolean).join("\n\n"); };
   return (
@@ -179,7 +180,8 @@ export function Answer({ t, onCite, compact, again, printing, extra, open: waiti
       <div aria-live="polite" aria-busy={t.draft}>{blocks ? <Blocks blocks={blocks} cite={cite} small={compact} /> : <Prose text={t.answer} cite={cite} small={compact} />}</div>
       {!t.draft && !t.done && <p className={look.cut}>{t.sorry ?? "This answer was not finished."} {again && <button type="button" className="link" data-click="again" onClick={again}>Ask again</button>}</p>}
       {c?.answered && !fine && <p className={look.part}>{!c.complete ? "The support check did not finish, so verify the citations yourself." : `${c.supported} of ${c.claims} statements are backed by the passages they cite. ${c.unsupported.length === 1 ? "This one is not" : "These are not"}:`}</p>}
-      {!!c?.withdrawn?.length && !c.marked && <p className={look.part}>{c.withdrawn.length === 1 ? "One table entry was" : `${c.withdrawn.length} table entries were`} not backed by the passage {c.withdrawn.length === 1 ? "it cites" : "they cite"}, so the table says Not covered there.</p>}
+      {!c?.marked && entries > 0 && <p className={look.part}>{entries === 1 ? "One table entry was" : `${entries} table entries were`} not backed by the passage {entries === 1 ? "it cites" : "they cite"}, so the table says Not covered there.</p>}
+      {arrows > 0 && <p className={look.part}>{arrows === 1 ? "One arrow was" : `${arrows} arrows were`} not backed by the passage {arrows === 1 ? "it cites" : "they cite"}, so the diagram leaves {arrows === 1 ? "it" : "them"} out.</p>}
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
       {t.done && t.closing && <p className={look.warm}>{t.closing.text}</p>}
       {t.done && list.length > 0 && (!compact || printing) && <section className={look.sources} aria-label="Sources"><h3>Sources</h3><ol>{list.map((s, i) => (

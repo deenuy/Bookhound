@@ -45,7 +45,12 @@ def form_for(question: str, kind: str, long: bool) -> str:
     """The kind of answer the coach gives. A list of books stays one, and a question about the reader's own life goes to the usual writer, because the library can not know it."""
     if kind == "navigational" or PERSONAL.search(question.strip()):
         return kind
-    return "spoken_design" if DESIGN.search(question.strip()) else "spoken_long" if long or TWO_MINUTES.search(question) else "spoken"
+    long = long or bool(TWO_MINUTES.search(question))
+    if DESIGN.search(question.strip()):
+        return "spoken_design"
+    if kind == "comparison":
+        return "spoken_versus_long" if long else "spoken_versus"
+    return "spoken_long" if long else "spoken"
 
 
 def brief(s: State) -> State:
