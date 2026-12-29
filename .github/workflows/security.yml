@@ -15,3 +15,18 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: python3 infra/audit.py
+  # The counts for the badge in the README. They are kept on a branch of their own, so main has no commit from a machine.
+  badge:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    concurrency: badge
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 infra/components.py --badge > /tmp/cve.json && cat /tmp/cve.json
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git fetch -q origin badges; then git switch -q -c badges FETCH_HEAD; else git switch -q --orphan badges; fi
+          cp /tmp/cve.json cve.json && git add cve.json
+          git diff --cached --quiet || { git commit -q -m "Known CVEs, $(date -u +%F)" && git push origin badges; }

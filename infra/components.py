@@ -5,6 +5,7 @@ Only the names and versions of public packages leave the computer. The counts co
 the same source as the Services page. When nobody could answer, the count is a dash and never a zero.
 
 usage: python3 infra/components.py [--demo] [--installed]     --installed says what is there now, for the end of the setup
+       python3 infra/components.py --badge                    the packages' counts as JSON, for the badge in the README (security.yml)
 """
 from __future__ import annotations
 
@@ -180,7 +181,18 @@ def size(model: str) -> str:
 
 # ---- The table
 
+def badge() -> int:
+    """All packages together, in the form that shields.io reads. No answer is an error, so that an old count is kept and never replaced by a wrong one."""
+    counts = [of_packages(system, wanted) for system, wanted in packages().items()]
+    c = {k: sum(x[k] for x in counts) for k in (*LEVELS, "unrated")}
+    colour = "critical" if c["critical"] else "orange" if c["high"] else "yellow" if c["medium"] + c["unrated"] else "brightgreen"
+    print(json.dumps({"schemaVersion": 1, "label": "known CVEs", "message": shown(c).replace("  ", " "), "color": colour}))
+    return 0
+
+
 def main() -> int:
+    if "--badge" in sys.argv:
+        return badge()
     demo, after = "--demo" in sys.argv, "--installed" in sys.argv
     have, new, lists = installed(), {} if after else attempt(newest) or {}, packages()
     names = {"postgres": ("PostgreSQL", "documents, words, vectors and the work queue"), "pgvector": ("pgvector", "search by meaning, inside PostgreSQL"),

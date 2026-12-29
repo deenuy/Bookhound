@@ -9,6 +9,8 @@
 
 [![Tests](https://github.com/deenuy/Bookhound/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/deenuy/Bookhound/actions/workflows/test.yml)
 [![Security scan](https://github.com/deenuy/Bookhound/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/deenuy/Bookhound/actions/workflows/security.yml)
+[![Release version](https://img.shields.io/github/package-json/v/deenuy/Bookhound?label=release&color=0B57D0)](CHANGELOG.md)
+[![Known CVEs in the packages: critical, high, medium, low](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdeenuy%2FBookhound%2Fbadges%2Fcve.json)](https://github.com/deenuy/Bookhound/actions/workflows/security.yml)
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache_2.0-blue)](LICENSE)
 
 Bookhound is a private search engine and research assistant for your own books and papers. Drop in PDFs, EPUBs, articles or saved email. It works out what each file is, reads it, indexes it by words and by meaning, and answers questions with a citation to the exact page. The models run on your computer through Ollama, so your library stays with you.
