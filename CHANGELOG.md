@@ -10,6 +10,7 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 - **Added Conversations to the Quality page.** Each conversation is one row with its questions, tokens, slowest answer, statements backed and your thumbs up or down. Open it to see the scores of every answer, and to go to its traces. You can show only those that need a look.
 - **Added a link to the scores under every answer.** It opens the conversation on the Quality page.
+- **Added a guardrail for questions that no book can answer.** A share price of yesterday, the weather or a letter to write is turned away at once, with a hint on what to ask instead. Nothing is searched for it, and the Quality page counts it apart. It is off until the owner sets `BOOKS_ONLY=on`.
 
 ### Bug Fixes
 
