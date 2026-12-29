@@ -107,6 +107,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `MIN_SIMILARITY` | `0.5` | A match by meaning below this is dropped. The value fits the default embedding model, so measure again with `bookhound eval retrieval` after a change of model |
 | `RERANK_MODEL` | empty | Reorders the best results, such as `BAAI/bge-reranker-v2-m3` |
 | `JUDGE_MODEL` | empty | Reads finished answers when the computer is free, and says whether they are right. Best from another family than `CHAT_MODEL`, such as `gemma4:12b`. Results are on **Quality**, **Scorecard**. See [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md) |
+| `ANSWER_MODE` | `blocks` | `blocks` gives each question the form that fits it, such as a table for a comparison or a list of books. `prose` writes running text only |
 | `FOLLOW_UPS` | `on` | After an answer, suggests up to three questions to ask next. It is one more call to `CHAT_MODEL`, made after the answer is saved and shown |
 | `DECISION_MODEL`, `DECISION_BASE_URL`, `DECIDE_YES_AT`, `DECIDE_NO_AT` | off | A small model for yes or no steps. Measure it first with `bookhound eval decisions` |
 
@@ -122,6 +123,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** then links each answer to its trace |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | off | Traces of each AI step. See the [tracing guide](TRACING-GUIDE.md) |
 | `TRACE_CONTENT` | `false` | `true` sends questions and passages to Langfuse too, and not only timings |
 | `NATS_URL`, `NATS_TOKEN` | off | Clicks through an event stream. See the [clicks guide](CLICKSTREAM-GUIDE.md) |

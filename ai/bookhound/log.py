@@ -13,16 +13,28 @@ import re
 import sys
 import threading
 import time
+import tomllib
 import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 SERVICE = os.environ.get("BOOKHOUND_SERVICE", "ai")
-try:
-    VERSION = version("bookhound-ai")
-except PackageNotFoundError:  # running from a source tree without an install
-    VERSION = "unknown"
+
+
+def _version() -> str:
+    """Of the code that runs. What is installed can be older, because a source tree is not installed again for each version."""
+    try:
+        return tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())["project"]["version"]
+    except (OSError, KeyError, tomllib.TOMLDecodeError):  # installed as a package, without its source tree
+        try:
+            return version("bookhound-ai")
+        except PackageNotFoundError:
+            return "unknown"
+
+
+VERSION = _version()
 
 # The only field names a log line may carry. Adding one is a decision: say what it holds, and that it is not text.
 FIELDS = frozenset({

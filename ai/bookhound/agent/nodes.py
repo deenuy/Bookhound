@@ -1,15 +1,18 @@
 """The seven steps of the graph. Each takes the state and returns what changed."""
 import re
+import textwrap
 import time
 from dataclasses import replace
 
 from langgraph.config import get_stream_writer
+from pydantic import ValidationError
 
-from .. import db, errors, log, prompts, tools
+from .. import db, errors, log, prompts, tools, tracing
+from ..config import settings
 from ..llm import decide, models, offline
 from ..retrieval import search
 from ..tools import ToolCall
-from . import authors
+from . import authors, blocks, kinds
 from .state import FollowUps, Plan, Reflection, State, Verdicts
 
 _log = log.get()
@@ -34,10 +37,13 @@ def _step(name: str, text: str, **detail) -> None:
 
 def author(s: State) -> State:
     """Finds the person whose words are asked for, before any model is used. When several people fit, the reader is asked and the run ends here."""
+    if settings().answer_mode == "blocks" and (reply := kinds.small_talk(s["question"])):
+        return _answered(s, "chit_chat", [blocks.Markdown(text=reply, own=True)]) | {"named": None, "evidence": [], "revisions": 0, "checked": time.monotonic(),
+                                                                                    "checks": {"answered": True, "claims": 0, "supported": 0, "unsupported": [], "complete": True}}
     # With one book open the question is about that book, whoever is named.
     n = None if s["scope"].document_id else authors.resolve(s["question"], authors.catalogue(s["scope"]), s.get("earlier", []))
     if not n:
-        return {"named": None}
+        return {"named": None, "asked": s["question"]}
     if n.status == "ask":
         text = (f"I found no author called “{n.asked}” in your library. Did you mean {'one of these' if len(n.people) > 1 else 'this one'}?" if not n.close else
                 f"I found {len(n.people)} authors in your library who could be “{n.asked}”. Which one did you mean?")
@@ -46,9 +52,9 @@ def author(s: State) -> State:
         _step("author", "Asking which author is meant", choices=n.choices)
         return {"named": n, "answer": text, "evidence": [], "revisions": 0, "checked": time.monotonic(),
                 "checks": {"answered": False, "asked_back": True, "claims": 0, "unsupported": []}}
-    books = f"{len(n.documents)} {'book' if len(n.documents) == 1 else 'books'} by {' and '.join(n.people)}"
+    books = f"{len(n.documents)} {'book' if len(n.documents) == 1 else 'books'} {n.whose}"
     _step("author", f"I found no book by “{n.asked}”, so I search the whole library" if n.status == "unknown" else f"{n.why} Searching the {books}".strip())
-    return {"named": n, "question": n.question}
+    return {"named": n, "question": n.question, "asked": s["question"]}
 
 
 def _known(s: State) -> authors.Named | None:
@@ -89,7 +95,7 @@ def plan(s: State) -> State:
             d = db.one("SELECT title FROM documents WHERE id=%s", (s["scope"].document_id,))
             context += f"\nThe reader has document {s['scope'].document_id} open ({d['title']}) at page {s.get('page') or 1}. Search only that document."
         if n:
-            context += f"\nThe books by {' and '.join(n.people)} are chosen already, and every search looks only there. Search for the topic, without the name."
+            context += f"\nThe books {n.whose} are chosen already, and every search looks only there. Search for the topic, without the name."
         try:
             p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST), f"{context}\n\nQuestion: {q}")
         except Exception as e:  # a failed plan degrades to plain search
@@ -160,7 +166,7 @@ def _another_way(r: Reflection, s: State) -> list[ToolCall]:
 # An answer that opens by saying what the passages do not hold is a refusal, whatever follows.
 REFUSES = re.compile(r"^(?:based on [^,.]{0,60}, )?(?:the|these|your|none of the)\s+(?:[\w-]+ ){0,2}(?:passages|text|texts|sources|excerpts|library|documents)\b[^.]{0,80}?\b(?:do|does|did) not\b", re.I)
 # Lines that code adds to an answer. They are true by themselves and are not checked against a passage.
-OWN = re.compile(r"^(?:I read “|I searched the books by |I found no book by “|The passages I read )")
+OWN = re.compile(r"^(?:I read “|I searched the books by |I found no book by “|“[^”]+” is not by |The passages I read )")
 
 
 def _refuses(text: str) -> bool:
@@ -172,20 +178,42 @@ def _count(n: int, one: str) -> str:
 
 
 def _refusal(s: State) -> str:
-    """Says what was searched, so that the reader can tell a gap in the library from a search that went wrong."""
+    return f"{NOT_FOUND} {_searched(s)}"
+
+
+def _searched(s: State) -> str:
+    """What was searched, so that the reader can tell a gap in the library from a search that went wrong."""
     n, e = s.get("named"), s["evidence"]
     read = f"I read {_count(len(e), 'passage')} from {_count(len({x['document_id'] for x in e}), 'book')}" if e else ""
     if n and n.status == "unknown":
-        return f"{NOT_FOUND} I found no book by “{n.asked}”. " + (f"{read} by other people, and none of them covers it." if e else "The search found no passage in other books either.")
+        return f"I found no book by “{n.asked}”. " + (f"{read} by other people, and none of them covers it." if e else "The search found no passage in other books either.")
     if n:
-        return " ".join(filter(None, [NOT_FOUND, n.why, f"{read} by {' and '.join(n.people)}, and none of them covers it." if e else f"The search found no passage in the books by {' and '.join(n.people)}."]))
-    return f"{NOT_FOUND} " + (f"{read}, and none of them covers it." if e else "The search found no passage on it.")
+        return " ".join(filter(None, [n.why, f"{read} {n.whose}, and none of them covers it." if e else f"The search found no passage in the books {n.whose}."]))
+    return f"{read}, and none of them covers it." if e else "The search found no passage on it."
 
 
-def _framed(text: str, gaps: list[str], n: authors.Named | None) -> str:
-    """The answer with what the reader has to know about it: how a name was read, and which parts are not covered."""
+def _notes(gaps: list[str], n: authors.Named | None) -> tuple[str, list[str]]:
+    """What the reader has to know about an answer: how a name was read, and which parts are not covered."""
     first = "" if not n else n.why if n.status == "known" else f"I found no book by “{n.asked}” in your library, so this comes from books by other people."
-    return "\n\n".join(filter(None, [first, text, *(f"The passages I read do not cover this part: {g}." for g in gaps)]))
+    return first, [f"The passages I read do not cover this part: {g}." for g in gaps]
+
+
+def _answered(s: State, kind: str, made: list, gaps: list[str] = (), draft: str | None = None, **about) -> State:
+    """The answer in both forms. The text says how a name was read before anything else, as it always did. The blocks begin with the answer, and the note follows."""
+    first, last = _notes(gaps, s.get("named"))
+    text = blocks.as_text(made)
+    lines = [x for x in (first, *last) if x]
+    everything = made + ([blocks.Markdown(text="\n\n".join(lines), own=True)] if lines else [])
+    form = {"fallback": False, "invalid": 0, "ok": not kinds.problems("unanswerable" if made[0].type == "abstain" else kind, blocks.dump(made), about.pop("things", []))} | about
+    if settings().answer_mode == "blocks":
+        get_stream_writer()({"type": "blocks", "blocks": blocks.dump(everything)})
+    tracing.note(intent=tracing.Code(kind), answer_block_types=[tracing.Code(b.type) for b in made], format_fallback=form["fallback"], invalid_citation_count=form["invalid"])
+    return {"answer": "\n\n".join(filter(None, [first, text, *last])), "answer_blocks": blocks.dump(everything), "kind": kind, "draft": text if draft is None else draft, "gaps": list(gaps), "format": form}
+
+
+def _declined(s: State, kind: str) -> State:
+    out = _answered(s | {"named": None}, kind, [blocks.Abstain(reason=NOT_FOUND, library_boundary=_searched(s))])
+    return out | {"answer": _refusal(s)}
 
 
 def _about_the_author(n: authors.Named | None) -> str:
@@ -193,43 +221,202 @@ def _about_the_author(n: authors.Named | None) -> str:
         return ""
     if n.status == "unknown":
         return f"\n\nNo book by {n.asked} is in the library. Answer from the passages, and do not say that {n.asked} said it."
+    if n.titles:
+        return f"\n\nThe passages are from the book {n.whose}, which the question asks for."
     return f"\n\nThe passages are from books by {' and '.join(n.people)}. When a book has several authors, write what the book says, and not what one of them says."
 
 
+# A small model sometimes goes on after its answer and copies what it was told to repair, or talks about the draft. The reader knows of no draft.
+ECHO = re.compile(r"(?:^|\n)[^\n]*(?:these statements are not supported by their citations|\bfix or remove them\b).*", re.I | re.S)
+ABOUT_THE_DRAFT = re.compile(r"\byour draft\b|\bthe draft (?:contains?|has|says|states|suggest(?:s|ed)|claim(?:s|ed))\b", re.I)
+
+
+def _without_echo(text: str) -> str:
+    return "\n\n".join(p for p in ECHO.sub("", text).split("\n\n") if not ABOUT_THE_DRAFT.search(p)).strip()
+
+
+def _prompt(s: State, question: str) -> str:
+    return f"Question: {question}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(s.get('named'))}"
+
+
+def _repairs(s: State, critique: list[dict]) -> str:
+    if not critique:
+        return ""
+    return (f"\n\nYour draft:\n{s['draft']}\n\nThese statements are not supported by their citations. Fix or remove them:\n" +
+            "\n".join(f"- {c['text']} ({c['reason']})" for c in critique) + "\n\nWrite only the finished answer. Do not mention the draft or this list.")
+
+
 def write(s: State) -> State:
-    emit, n = get_stream_writer(), s.get("named")
-    critique = s.get("checks", {}).get("unsupported", [])
+    """The answer in blocks that fit the question. When the form can not be filled in twice, the answer is running text, so a matter of form never costs the reader the answer."""
+    critique, on = s.get("checks", {}).get("unsupported", []), settings().answer_mode == "blocks"
+    kind = s.get("kind") or kinds.of(s.get("asked", s["question"]), s["question"], s.get("named"), bool(s["scope"].document_id), s.get("earlier", []))
     _step("write", "Revising unsupported statements" if critique else "Writing from the passages")
+    if kind == "navigational" and on and not models.is_offline():
+        return _books(s, kind)
     if not s["evidence"]:
-        return {"answer": _refusal(s)}
+        return _declined(s, kind)
+    if on and not models.is_offline() and not s.get("format", {}).get("fallback"):
+        if (out := _in_blocks(s, kind, critique)) is not None:
+            return out
+        _log.warning("write.form_not_usable", component="agent", kind=kind)
+    return _in_text(s, kind, critique)
+
+
+REFUSED = object()
+NO_ANSWER = re.compile(r'[^\[\]]*(?:\[\s*\{\s*)?[^\[\]]*"text"\s*:\s*"\s*NOT_FOUND')  # as the first text of the form
+MAY_REFUSE = re.compile(r"(?:NOT|based on|the|these|your|none)\b", re.I)
+SHOW_EVERY = 0.12  # seconds between two looks at a form that is being written
+
+
+def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True):
+    """(blocks, parts not covered, citations dropped), REFUSED when the passages hold no answer, or None when two tries gave no usable form."""
+    from .graph import MAX_SECONDS
+    form, maker, emit, wrong = blocks.form(kind, things), blocks.Maker(s["evidence"]), get_stream_writer(), ""
+    system = prompts.get("write_blocks", fields=blocks.told(kind, things))
+    for attempt in (1, 2):
+        if attempt == 2 and time.monotonic() - s["started"] > MAX_SECONDS:
+            return None
+        text, shown, looked = "", None, time.monotonic()
+        try:
+            stream = models.stream_json("write_blocks", form, system, asked + (f"\n\nYour last form could not be used: {wrong}. Fill it in again." if wrong else ""))
+            for t in stream:
+                text += t
+                if NO_ANSWER.match(text):
+                    stream.close()
+                    return REFUSED
+                if show and (now := time.monotonic()) - looked > SHOW_EVERY:
+                    looked = now
+                    so_far = blocks.half(text)
+                    # A sentence that may still turn out to be a refusal is not shown until it is clear.
+                    if (first := next(blocks.texts(so_far), "")) and (REFUSES.match(first) or (len(first) < 80 and MAY_REFUSE.match(first))):
+                        continue
+                    if (half := blocks.dump(maker.make(kind, so_far, things))) and half != shown:
+                        shown = half
+                        emit({"type": "blocks", "blocks": half, "draft": True})
+            f = form.model_validate_json(text).model_dump()
+        except ValidationError as e:
+            wrong = "; ".join(f"{'.'.join(map(str, p['loc'])) or 'form'}: {p['type']}" for p in e.errors(include_input=False)[:5])
+            continue
+        except (InterruptedError, tracing.Expected):
+            raise
+        except Exception as e:  # a server that can not do this. When it is down altogether, the running text fails too and says so
+            _log.warning("write.form_failed", exc=e, component="agent", code=errors.classify(e).code)
+            return None
+        if REFUSES.match(next(blocks.texts(f), "")):
+            return REFUSED
+        # What the passages do not hold is told once, by code. NOT_FOUND can also stand further on, beside something that was answered.
+        f = blocks.without(f, lambda t: "NOT_FOUND" in t or bool(GAP.match(t)))
+        made = maker.make(kind, f, things)
+        if not made or not any(blocks.statements(b) or b.type == "markdown" for b in made):
+            return REFUSED
+        if lacks := kinds.problems(kind, blocks.dump(made), things):
+            wrong = "; ".join(lacks)
+            continue
+        about = " ".join([s["question"], *s["parts"]])
+        return made, [g for g in (" ".join(x.split()).rstrip(" .?") for x in f["missing"]) if g and offline.overlap(g, about) >= 0.5], maker.invalid
+    return None
+
+
+def _in_blocks(s: State, kind: str, critique: list[dict]) -> State | None:
+    emit = get_stream_writer()
+    emit({"type": "reset"})
+    things = kinds.compared(s["question"], s.get("named")) if kind == "comparison" else []
+    r = _fill(s, kind, things, _prompt(s, s["question"]) + _repairs(s, critique))
+    if r is None:
+        return None
+    if r is REFUSED and critique and s["checks"]["supported"]:  # what was supported is worth more than a refusal
+        return {}
+    if r is REFUSED and len(s["parts"]) > 1 and not critique:
+        # One part without evidence can turn the whole answer into a refusal. Asked alone, the other parts are answered.
+        # The question stays beside each part: "techniques recommended" by itself was answered from passages on any subject.
+        _step("write", "Answering each part by itself")
+        good, bad, invalid, simple = [], [], 0, kind if kind in ("known_item", "author_scoped") else "topical"
+        for p in s["parts"][:4]:
+            alone = _fill(s, simple, [], _prompt(s, f"{p} (one part of: {s['question']})"), show=False)
+            if alone in (None, REFUSED):
+                bad.append(p.rstrip(" .?"))
+            else:
+                good, invalid = good + alone[0], invalid + alone[2]
+        r, things = (blocks.joined(good), bad, invalid) if good else REFUSED, []
+    if r is REFUSED:
+        return _declined(s, kind)
+    made, gaps, invalid = r
+    if any(ABOUT_THE_DRAFT.search(c.text) for b in made for c in blocks.statements(b)):
+        return {} if critique else None
+    out = _answered(s, kind, made, gaps, invalid=invalid, things=things)
+    emit({"type": "token", "text": out["answer"]})  # for a page that does not know blocks
+    return out
+
+
+def _in_text(s: State, kind: str, critique: list[dict]) -> State:
+    """Running text with numbers in brackets: the only form before there were blocks, and what is left when a model can not fill in a form."""
+    fallback = {"fallback": True, "ok": False}
+
+    def done(text: str, gaps: list[str]) -> State:
+        return _answered(s, kind, [blocks.markdown(text, s["evidence"])], gaps, draft=text, **fallback)
+
     if models.is_offline():
         text = offline.write(s["question"], [e["text"] for e in s["evidence"]])
-        return {"answer": _framed(text, [], n) if text else _refusal(s)}
-
-    def prompt(question: str) -> str:
-        return f"Question: {question}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(n)}"
-
-    asked = prompt(s["question"])
-    if critique:
-        asked += f"\n\nYour draft:\n{s['draft']}\n\nThese statements are not supported by their citations. Fix or remove them:\n" + "\n".join(f"- {c['text']} ({c['reason']})" for c in critique)
+        return done(text, []) if text else _declined(s, kind)
+    emit = get_stream_writer()
     emit({"type": "reset"})
     text = ""
-    for t in models.stream_text("write", prompts.get("write"), asked):
+    for t in models.stream_text("write", prompts.get("write"), _prompt(s, s["question"]) + _repairs(s, critique)):
         text += t
         emit({"type": "token", "text": t})
+    if critique and not (text := _without_echo(text)):
+        return {}
     if critique and _refuses(text) and s["checks"]["supported"]:  # what was supported is worth more than a refusal
         return {}
     gaps = s.get("gaps", [])
     if not critique and _refuses(text) and len(s["parts"]) > 1:
-        # One part without evidence can turn the whole answer into a refusal. Asked alone, the other parts are answered.
         _step("write", "Answering each part by itself")
-        alone = [(p, "".join(models.stream_text("write", prompts.get("write"), prompt(p))).strip()) for p in s["parts"][:4]]
+        alone = [(p, "".join(models.stream_text("write", prompts.get("write"), _prompt(s, f"{p} (one part of: {s['question']})"))).strip()) for p in s["parts"][:4]]
         good, bad = [a for _, a in alone if not _refuses(a)], [p.rstrip(" .?") for p, a in alone if _refuses(a)]
         if good:
             text, gaps = "\n\n".join(good), bad
-    if "NOT_FOUND" in text:
-        return {"answer": _refusal(s)}
-    return {"answer": _framed(text.strip(), gaps, n), "draft": text.strip(), "gaps": gaps}
+    return _declined(s, kind) if "NOT_FOUND" in text else done(text.strip(), gaps)
+
+
+MAX_BOOKS = 20
+
+
+def _books(s: State, kind: str) -> State:
+    """A list from the catalogue. The model says at most which of the books found are about the subject, and never writes a title."""
+    n, about = s.get("named"), kinds.subject(s["question"], s.get("named"))
+    if n and n.status == "unknown":
+        return _declined(s, kind)
+    scope = replace(s["scope"], documents=tuple(n.documents)) if n else s["scope"]
+    where, params = scope.where()
+    pages: dict[int, list[int]] = {}
+    for i, e in enumerate(s["evidence"], 1):
+        mine = pages.setdefault(e["document_id"], [])
+        if e["page"] not in {s["evidence"][k - 1]["page"] for k in mine}:
+            mine.append(i)
+    ids = list(n.documents) if n and not about else list(dict.fromkeys([*pages, *(d["id"] for d in search.search_library(about or s["question"], scope, k=8))]))[:12]
+    rows = {r["id"]: r for r in db.rows(f"SELECT d.id, d.title, d.authors, d.year, d.summary FROM documents d WHERE {where} AND d.id = ANY(%(ids)s)", params | {"ids": ids})}
+    found = [rows[i] for i in ids if i in rows]
+    if about and found:
+        listing = "\n\n".join(f"[{i}] {d['title']}{_by(d['authors'])}{', ' + str(d['year']) if d['year'] else ''}. {(d['summary'] or '')[:240]}" +
+                              (f"\nFrom page {s['evidence'][k[0] - 1]['page']}: {s['evidence'][k[0] - 1]['text'][:300]}" if (k := pages.get(d["id"])) else "") for i, d in enumerate(found, 1))
+        try:
+            picked = models.ask_json("pick_books", blocks.form(kind), prompts.get("pick_books", fields=blocks.told(kind)), f"Question: {s['question']}\n\nBooks:\n{listing}").books
+            found = [found[i - 1] for i in dict.fromkeys(picked) if 1 <= i <= len(found)]
+        except Exception as e:  # then the books that a search inside them found, which is a fact and not an opinion
+            _log.warning("pick_books.failed", exc=e, component="agent", code=errors.classify(e).code)
+            found = [d for d in found if d["id"] in pages]
+    else:
+        found = sorted(found, key=lambda d: (-(d["year"] or 0), d["title"]))
+    found = list({(d["title"].lower(), tuple(d["authors"])): d for d in reversed(found)}.values())[::-1]  # a PDF and an EPUB of one book are one line
+    if not found:
+        return _declined(s, kind)
+    cite = blocks.Maker(s["evidence"]).cite
+    said = f"{_count(len(found), 'title')} in your library {'is' if len(found) == 1 else 'are'} " + (f"about this{', ' + n.whose if n else ''}." if about else f"{n.whose}." if n else "listed here.")
+    said += f" The first {MAX_BOOKS} are shown." if len(found) > MAX_BOOKS else ""
+    out = _answered(s, kind, [blocks.Summary(sentences=[blocks.Said(text=said)], own=True), blocks.BookList(items=[
+        blocks.Book(document_id=d["id"], title=d["title"], authors=d["authors"], year=d["year"], citations=[cite(i) for i in pages.get(d["id"], [])[:2]]) for d in found[:MAX_BOOKS]])])
+    get_stream_writer()({"type": "token", "text": out["answer"]})
+    return out
 
 
 FENCE = re.compile(r"^[ \t]*```[^\n]*\n(.*?)(?:^[ \t]*```[ \t]*$|\Z)", re.M | re.S)
@@ -261,7 +448,7 @@ def split_claims(answer: str) -> list[dict]:
         if table:
             parts = [", ".join(c.strip() for c in line.strip("|").split("|") if c.strip())]
         else:
-            parts = re.split(r"(?<=[.!?])\s+", re.sub(r"([.!?])\s*((?:\[\d+(?:,\s*\d+)*\]\s*)+)", r" \2\1 ", line).strip())
+            parts = re.split(r"(?<=[.!?])(?<![\s(][A-Z]\.)(?<!^[A-Z]\.)\s+", re.sub(r"([.!?])\s*((?:\[\d+(?:,\s*\d+)*\]\s*)+)", r" \2\1 ", line).strip())
         for s in parts:
             refs = [int(n) for g in re.findall(r"\[([\d,\s]+)\]", s) for n in g.split(",") if n.strip()]
             plain = re.sub(r"\s*\[[\d,\s]+\]", "", s).strip()
@@ -273,7 +460,8 @@ def split_claims(answer: str) -> list[dict]:
 def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> bool:
     """Fills in the verdicts. Returns False when any claim was left unjudged."""
     used = sorted({r for _, c in claims for r in c["refs"]})
-    body = "\n\n".join(f"[{r}] {evidence[r - 1]['text'][:3500]}" for r in used)
+    # With the authors, or "Penhallow explains it" is refused because an author seldom names themselves.
+    body = "\n\n".join(f"[{r}] {evidence[r - 1]['title']}{_by(evidence[r - 1].get('authors') or [])}\n{evidence[r - 1]['text'][:3500]}" for r in used)
     listing = "\n".join(f"claim {i}: {c['text']} (cites {c['refs']})" for i, c in claims)
     try:
         verdicts = {v.claim: v for v in models.ask_json("verify", Verdicts, prompts.get("verify"), f"Passages:\n{body}\n\nClaims:\n{listing}").verdicts}
@@ -287,10 +475,19 @@ def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> boo
     return all(i in verdicts for i, _ in claims)
 
 
+# "The passages do not mention X" credits nobody. "X does not recommend it" does, so a bare "not" is no denial.
+DENIES = re.compile(r"\b(?:no|none of the) (?:\w+ )?(?:books?|passages?|sources?|texts?|excerpts?)\b|\b(?:passages?|sources?|library|texts?|excerpts?)\b[^.]{0,40}\b(?:do|does|did|is|are)(?: not|n['’]t)\b"
+                    r"|\bnot (?:attributed?|credit(?:ed)?|mention(?:ed)?|named?|found)\b", re.I)
+
+
+# "The passages say nothing about the price." No page can prove that, so it is not counted, as long as the sentence says nothing else.
+GAP = re.compile(r"^(?=.*\b(?:passages?|sources?|excerpts?|library|(?:provided|these|the) texts?)\b)(?=.*(?:\b(?:no|not|none|nor|neither|never|nothing|lacks?|without)\b|n['’]t\b))(?!.*(?:;|,\s*but\b|\balthough\b|\binstead\b|\bbecause\b)).*$", re.I | re.S)
+
+
 def _credited_wrongly(c: dict, s: State) -> str:
     """A name in a statement has to come from the cited books: as an author, or in the passage itself. The question is no proof of it."""
     n = s.get("named")
-    if not n:
+    if not n or DENIES.search(c["text"]):
         return ""
     said, cited = f" {' '.join(authors.words(c['text']))} ", [s["evidence"][r - 1] for r in c["refs"]]
     for person in n.people:
@@ -301,11 +498,22 @@ def _credited_wrongly(c: dict, s: State) -> str:
     return ""
 
 
+def _claims(s: State) -> list[dict]:
+    """The statements to check, from the blocks and not from how they look."""
+    out = []
+    for b in blocks.read(s["answer_blocks"]):
+        if b.type == "markdown" and not b.own:
+            out += split_claims(b.text)
+        else:
+            out += [{"text": x.text, "refs": [c.n for c in x.citations]} for x in blocks.statements(b)]
+    return out
+
+
 def verify(s: State) -> State:
     """Four checks, cheapest first: citations exist, sentences are cited, a named person is in the cited books, cited passages support the claim."""
     if s["answer"].startswith(NOT_FOUND):
         return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
-    claims, n = split_claims(s["answer"]), len(s["evidence"])
+    claims, n = [c for c in _claims(s) if c["refs"] or not GAP.match(c["text"])], len(s["evidence"])
     for c in claims:
         c["ok"], c["reason"] = True, ""
         if any(not 1 <= r <= n for r in c["refs"]):
@@ -341,26 +549,31 @@ def verify(s: State) -> State:
     return {"checks": checks, "checked": time.monotonic(), "revisions": s["revisions"] + 1}
 
 
+MAX_LABEL = 60
+
+
 def suggest(s: State) -> State:
     """Up to three questions to ask next. The answer is saved and shown before this runs, so a failure here costs nothing else."""
-    cited = {r for c in split_claims(s["answer"]) for r in c["refs"]}
+    if not s["evidence"]:
+        return {}
+    cited = blocks.refs(blocks.read(s["answer_blocks"]))
     unused = [e for i, e in enumerate(s["evidence"], 1) if i not in cited]
     passages = _passages(unused + [e for i, e in enumerate(s["evidence"], 1) if i in cited], 500)
     try:
-        found = models.ask_json("suggest", FollowUps, prompts.get("suggest"), f"Question: {s['question']}\n\nAnswer:\n{s['answer']}\n\nPassages:\n{passages}").questions
+        found = models.ask_json("suggest", FollowUps, prompts.get("suggest"), f"Question: {s['question']}\n\nAnswer:\n{s['answer']}\n\nPassages:\n{passages}").follow_ups
     except Exception as e:
         _log.warning("suggest.failed", exc=e, component="agent", code=errors.classify(e).code)
         return {}
     # A suggestion must be about what was found, and must not ask the same thing twice.
     everything, asked, keep = " ".join(e["title"] + " " + e["text"] for e in s["evidence"]), [set(offline.terms(s["question"]))], []
-    for q in (" ".join(x.split()) for x in found):
+    for label, q in ((" ".join(x.label.split()), " ".join(x.query.split())) for x in found):
         words = set(offline.terms(q))
         if not words or not q.endswith("?") or len(q) > 120 or offline.overlap(q, everything) < 0.6 or any(len(words & a) / len(words | a) > 0.7 for a in asked):
             continue
         asked.append(words)
-        keep.append(q)
+        keep.append({"label": label if 0 < len(label) <= MAX_LABEL else textwrap.shorten(q, MAX_LABEL, placeholder="…"), "query": q})
     if keep:
-        _step("suggest", "Questions to ask next", questions=keep[:3])
+        _step("suggest", "Questions to ask next", questions=[k["query"] for k in keep[:3]], follow_ups=keep[:3])  # a page that knows no labels reads the questions
     return {}
 
 

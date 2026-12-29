@@ -604,3 +604,43 @@ CREATE TABLE IF NOT EXISTS score_outbox (
   next_try timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (run_id, name)
 );
+
+-- What made this answer: version of the app, prompts, models, settings of the search and a stamp of the library. ai/bookhound/provenance.py. Empty for older answers.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS made_with jsonb NOT NULL DEFAULT '{}';
+-- The answer in typed blocks, for the page. `answer` holds the same as text. Empty for answers from before there were blocks.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS answer_blocks jsonb;
+-- What the answer should have said, in the reader's words. The answer itself is never changed, and nothing takes this for the truth.
+ALTER TABLE answer_feedback ADD COLUMN IF NOT EXISTS correction text NOT NULL DEFAULT '' CHECK (char_length(correction) <= 4000 AND (NOT good OR correction = ''));
+-- The result of each question, [{question, passed: [..]}], so that two runs of the same questions can be compared one by one.
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS cases jsonb NOT NULL DEFAULT '[]';
+
+-- One answer in five, always the same ones. A person is shown these and the evaluators read them, whatever they look like, so that rates from them are fair.
+-- Here and not in the code, because the review page and the worker have to choose the same answers.
+CREATE OR REPLACE FUNCTION in_random_share(run uuid) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT ('x' || left(md5(run::text), 7))::bit(28)::int % 100 < 20 $$;
+
+-- The same question again: its words in small letters, the book that was open, and the conversation when it was not the first question there, because "which are his?" means something else in each.
+CREATE OR REPLACE FUNCTION question_key(question text, book bigint, thread uuid) RETURNS text LANGUAGE sql IMMUTABLE AS
+  $$ SELECT trim(lower(regexp_replace(question, '[^[:alnum:]+#]+', ' ', 'g'))) || coalesce(' @' || book, '') || coalesce(' >' || thread, '') $$;
+-- What a person decided about a question: a test question from now on, or not. Nothing else writes here, so a thumb can never make a test question.
+-- A candidate has no row: it is a question with a vote or a review and without a decision (api/src/examples.ts), so a vote that is taken back takes it away.
+-- An approved question stays when the conversation is deleted. Its pages are named by the file, which survives a new reading.
+CREATE TABLE IF NOT EXISTS examples (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id      text NOT NULL,
+  key          text NOT NULL,                     -- question_key of the answer it came from
+  question     text NOT NULL CHECK (char_length(question) BETWEEN 1 AND 2000),
+  status       text NOT NULL CHECK (status IN ('approved', 'rejected', 'duplicate', 'archived')),
+  answerable   text CHECK (answerable IN ('yes', 'partly', 'no')), -- from this library
+  book         text,                              -- the file that was open, and that the question is about
+  pages        jsonb NOT NULL DEFAULT '[]',       -- the right ones: [{file, page, hash}]. hash is the passage, when the answer had it
+  answer       text NOT NULL DEFAULT '' CHECK (char_length(answer) <= 4000), -- what a right answer says
+  duplicate_of bigint REFERENCES examples,
+  run_id       uuid REFERENCES agent_runs ON DELETE SET NULL,
+  -- Fixed by the question, so nobody can move one. The results of held out questions are shown as totals only.
+  half         text GENERATED ALWAYS AS (CASE WHEN ('x' || left(md5(key), 7))::bit(28)::int % 2 = 0 THEN 'tune' ELSE 'held_out' END) STORED,
+  reviewed_by  text NOT NULL,
+  reviewed_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, key),
+  CHECK (status <> 'approved' OR (answerable IS NOT NULL AND (answerable = 'no') = (pages = '[]'))),
+  CHECK ((status = 'duplicate') = (duplicate_of IS NOT NULL))
+);

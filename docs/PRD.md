@@ -6,6 +6,7 @@ Older features are described in their own guides and are added here when they ch
 
 - [Recently opened](#recently-opened)
 - [Ask your library](#ask-your-library)
+- [Answers that fit the question](#answers-that-fit-the-question)
 - [Export a conversation](#export-a-conversation)
 - [Feedback on answers](#feedback-on-answers)
 - [Books that are ready](#books-that-are-ready)
@@ -74,7 +75,7 @@ An answer from a local model takes a minute or more. Without a sign of what is h
 | A1 | One box searches or asks. A switch shows which, and Enter does it |
 | A2 | While it works, the page shows what it looks for, each search, the books found and the time so far |
 | A3 | When the answer starts, this folds to one line, such as "Worked for 1m 7s", that opens again |
-| A4 | The page shows headings, lists, tables and code when an answer has them. How often the model writes them depends on its instructions (decision 42). Code, tables and the whole answer can be copied |
+| A4 | The page shows headings, lists, tables and code when an answer has them. Which form an answer takes is under [Answers that fit the question](#answers-that-fit-the-question). Code, tables and the whole answer can be copied |
 | A5 | Each statement links to the page it came from |
 | A6 | The sources are behind a button with their number |
 | A7 | Statements and code that the passages do not support are always shown, never behind a button |
@@ -104,6 +105,56 @@ The LangGraph workflow is plan, search, reflect, write, verify and then suggest.
 ### How to tell that it works
 
 The automated tests are in `api/test/markdown.test.ts` and `ai/tests/`. Whether the writing got better or worse is measured with `bookhound eval answers`, as the [evals guide](EVALS-GUIDE.md) explains. By hand: ask for a comparison with an example in code. Watch the books appear, copy the code, open the sources, and press one of the questions below.
+
+## Answers that fit the question
+
+**State:** released in version 0.7.0. `ANSWER_MODE=prose` gives running text as before. The comparison with running text below says whether it stays the default.
+
+### The need
+
+Every answer came out as paragraphs. A reader who compares two methods wants a table, one who asks what a term means wants a definition, and one who asks which books they own wants the books. In running text the reader has to find the answer inside the answer, and has to match a number in brackets with a list further down.
+
+### What it must do
+
+| Number | Requirement |
+|---|---|
+| F1 | An answer is made of typed parts: summary, comparison table, definition, quotation, list of books, steps, "not in your library", and plain text for the rest. The answer service says what each part is, and the page decides how it looks |
+| F2 | The direct answer comes first, in at most three sentences |
+| F3 | The kind of question decides which parts are allowed and which one has to be there. The table below is kept in one place in the code, `agent/kinds.py` |
+| F4 | The kind of question changes only the form. What is searched, and in which books, stays the same |
+| F5 | Every statement, and every cell of a table, has its own source. The source names the book and page, opens it there, and shows the passage when the pointer or the keyboard is on it |
+| F6 | A source that is not among the passages found is dropped and counted, before any model checks the answer. A quotation is shown only when its words stand in the passage |
+| F7 | A list of books comes from the catalogue. A model may choose among the books found, and never writes a title |
+| F8 | What the passages do not cover is said once, by name, and the rest is answered |
+| F9 | A matter of form never costs the reader the answer. A form that can not be used is asked for once more, and then the answer is running text |
+| F10 | The questions to ask next are short buttons. The whole question shows on hover and is what gets asked |
+| F11 | A table fits a phone and the narrow panel beside an open book, without scrolling sideways |
+| F12 | A page or program that knows only text still gets the whole answer as text. Copying, exporting and the search in old answers use that text |
+| F13 | A greeting or a thank you gets a short reply, and nothing is searched |
+
+| Kind of question | Has to have | May have |
+|---|---|---|
+| On a subject | summary | steps, a quotation, further points |
+| About one book, or in an author's words | summary | a quotation, further points |
+| Comparison | summary and a table with a column for each thing compared | |
+| What a term means | definition | a quotation, further points |
+| Summary of a book | summary | its parts in order |
+| Which books | list of books | |
+| Not in the library | what was searched, and that it is not there | |
+| Greeting | one short line | |
+
+A follow-up such as "and for papers?" takes the kind of the question before it.
+
+### How to tell that it works
+
+- `ai/tests/test_blocks.py` has one question of each kind, the broken forms, and the sources and quotations that have to be dropped. `web/test/answer.test.ts` has the page's side.
+- **Format compliance** on the Quality page is the share of answers with the form their question asks for. Running text in its place counts against it. The goal is 95%.
+- The comparison with running text, `make eval-visual-ab`, asks the same questions both ways and compares the screens. Blocks stay the default when all of this holds: preferred in 60% of the pairs that are no tie, at least 30% fewer words on the screen, the answer in view without scrolling in 90%, running text needed in at most 5%, citations and support no worse than 2 points, no more questions declined, and at most 10% slower.
+
+### Left out
+
+- Charts and pictures. The passages are text, and a chart would show numbers that nobody can check.
+- Blocks that a reader can edit or rearrange.
 
 ## Export a conversation
 

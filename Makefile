@@ -8,7 +8,7 @@ export PATH := $(PATH):$(HOME)/.local/bin
 
 # The ports are 3000, 4000 and 8000. Change them in .env, or for one run: make start WEB_PORT=3100 API_PORT=4100 AI_PORT=8100
 
-.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test standards version check app pack dmg mac-app mac-app-deploy mac-app-status mac-app-rollback mac-app-on-push runtime server server-start server-stop server-restart server-status server-test logs progress clean
+.PHONY: help setup tools doctor install start clean-start audit audit-fix demo stop status db models add index test eval-visual-ab standards version check app pack dmg mac-app mac-app-deploy mac-app-status mac-app-rollback mac-app-on-push runtime server server-start server-stop server-restart server-status server-test logs progress clean
 
 # The Mac mini services are launchd agents, and the server-* commands control them with infra/ctl.sh.
 # From another computer, REMOTE=user@host runs the same command over ssh, in REMOTE_DIR on that computer.
@@ -84,6 +84,19 @@ index: install .env ## Build the vector index, once, after the first bulk load
 ## Check
 test: doctor install .env ## Python and api tests. Needs the database, no models
 	@$(DEV) test
+
+ifndef AB_RUN
+AB_RUN := evals/visual_ab/runs/$(shell date +%Y-%m-%d-%H%M)
+endif
+AB_STEP = $(DEV) with-db uv run --project ai python evals/visual_ab
+eval-visual-ab: install .env ## Compare typed answers with running text on the screen. Takes hours and needs the models. See evals/visual_ab/README.md
+	@test -f evals/visual_ab/cases.yaml || { echo 'First copy evals/visual_ab/cases.example.yaml to cases.yaml and write your questions.'; exit 1; }
+	cd evals/visual_ab && npm ci --no-audit --no-fund
+	@$(AB_STEP)/run.py $(AB_RUN)
+	node evals/visual_ab/shots.mjs $(AB_RUN)
+	@$(AB_STEP)/judge.py $(AB_RUN)
+	@$(AB_STEP)/report.py $(AB_RUN) evals/visual_ab/report
+	@echo 'Now rate twelve pairs yourself: uv run --project ai python evals/visual_ab/review.py evals/visual_ab/report'
 
 standards: ## Safety hook, one version everywhere, links and writing rules
 	@python3 .claude/hooks/test_guard.py

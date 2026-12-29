@@ -27,7 +27,11 @@ export type Goal = { dimension: string; name: string; goal: number | null; more:
   state: "met" | "missed" | "few" | "baseline" | "missing" };
 type Verdicts = Record<string, { pass: number; fail: number; unclear: number }>;
 export type Evaluator = { name: "analyst" | "judge"; model: string | null; done: number; failed: number; skipped: number; verdicts: Verdicts; accepted: [number, number]; caught: [number, number]; step_right: [number, number] | null };
-export type Scorecard = { goals: Goal[]; days: number; enough: number; evaluators: null | { answers: number; evaluators: Evaluator[]; differ: [number, number]; steps: [string, number][]; failures: [string, number][] }; unsent: number };
+export type Scorecard = { goals: Goal[]; days: number; enough: number; evaluators: null | { answers: number; evaluators: Evaluator[]; differ: [number, number]; steps: [string, number][]; failures: [string, number][] }; unsent: number; kinds: Kinds; compared: Compared[] };
+/** The reader's answers by label. Answers from before the labels are in `answers` and not in `labelled`. */
+export type Kinds = { answers: number; labelled: number; stopped: number; counts: Record<"outcome" | "intent" | "topic" | "failure" | "outlier", [string, number][]>; refused_by_intent: [string, number, number][] };
+/** Two runs of the same test questions. A question passed when it did so in most of its runs. */
+export type Compared = { suite: string; questions: number; times: number; before: string; now: string; worse: string[]; better: string[]; passed: [number, number]; changed: string[]; same_library: boolean; verdict: "look" | "ok" };
 
 /** A value or a target in the unit of its measure. One decimal for a share, because 97.6% and 98% are on different sides of a target. */
 export const inUnit = (x: number | null, unit: Goal["unit"]) => (x === null ? "none" : unit === "ms" ? millis(x) : unit === "score" ? x.toFixed(2) : `${Number((x * 100).toFixed(1))}%`);
@@ -67,8 +71,8 @@ export const DEFINE = {
   slowest: "P95, the 95th percentile: 95 in 100 searches were answered faster than this.",
   clickRank: "The average of 1 divided by the rank of the clicked result, counted as 0 for a search with no click. 1.00 means every search had its first result clicked. It shows where clicks land, not whether a result was right.",
   rightFirst: "Share of questions whose right page is the first result.",
-  rightTop5: "Share of questions whose right page is in the top 5. Each question has one right page, so this is also recall at 5.",
-  rightTopK: (k: string) => `Share of questions whose right page is in the top ${k}. Each question has one right page, so this is also recall at ${k}.`,
+  rightTop5: "Share of questions with a right page in the top 5. Most have one right page, and then this is recall at 5.",
+  rightTopK: (k: string) => `Share of questions with a right page in the top ${k}. Most have one right page, and then this is recall at ${k}.`,
   mrr: "Mean reciprocal rank: for each question, 1 divided by the rank of the right page, or 0 when it was not found. Averaged over the questions.",
   ndcg: "Normalised discounted cumulative gain. A right page at rank r scores 1 divided by log2(r + 1). With one right page per question, that is the whole score, averaged over the questions.",
   cites: "Share of questions with an answer in the library whose answer cites the page that holds it.",

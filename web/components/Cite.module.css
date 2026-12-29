@@ -1,0 +1,9 @@
+/* The chip itself is .cite in globals.css, which the review page uses with a number in it. */
+a.chip, button.chip { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; padding: 0 8px; margin: 0 0 0 5px; font-weight: 450; vertical-align: 1px; white-space: nowrap; }
+.chip > span { overflow: hidden; text-overflow: ellipsis; } .chip > b { flex: none; font-weight: 600; }
+.chip:hover { text-decoration: underline; text-underline-offset: 2px; }
+.chip:focus-visible { outline: 2px solid var(--bh-focus-ring); outline-offset: 1px; }
+.card { --wide: min(360px, 100vw - 32px); position: fixed; z-index: 30; top: var(--y); left: clamp(var(--wide) / 2 + 16px, var(--x), 100vw - var(--wide) / 2 - 16px); translate: -50%; display: grid; gap: 3px; width: var(--wide); margin-top: 8px; padding: 14px 16px;
+  border: 1px solid var(--bh-border-card); border-radius: 14px; background: var(--bh-bg-card); color: var(--bh-ink-primary); box-shadow: 0 8px 28px #00000033; font: 400 14px/1.5 var(--bh-font-sans); text-align: left; overflow-wrap: anywhere; pointer-events: none; }
+.above { margin-top: -8px; translate: -50% -100%; }
+.card b { font-weight: 600; line-height: 1.35; } .card i { font-style: normal; font-size: 13px; color: var(--bh-ink-muted); } .card > span { margin-top: 5px; color: var(--bh-ink-secondary); }

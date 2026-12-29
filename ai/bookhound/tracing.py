@@ -30,13 +30,17 @@ class Expected(Exception):
     """An early stop that is part of normal work. It ends the run without marking its trace as an error."""
 
 
+class Code(str):
+    """A word from a list in this program, such as the kind of a question. Never text from a reader or a document, so it may stand in a trace."""
+
+
 def _withhold(*, data, **_):
-    """Keeps structure, numbers and yes or no. All text is replaced, because it can come from a private document."""
+    """Keeps structure, numbers, yes or no, and codes. All other text is replaced, because it can come from a private document."""
     if isinstance(data, dict):
         return {k: _withhold(data=v) for k, v in data.items()}
     if isinstance(data, list | tuple):
         return [_withhold(data=v) for v in data]
-    return data if data is None or isinstance(data, bool | int | float) else "[content withheld]"
+    return data if data is None or isinstance(data, bool | int | float | Code) else "[content withheld]"
 
 
 _local = False
@@ -144,6 +148,12 @@ def step(node: Callable, as_type: str = "span") -> Callable:
             s.update(output=_sizes(out))
             return out
     return run
+
+
+def note(**facts) -> None:
+    """Adds facts to the step that runs now. Words among them have to be a `Code`."""
+    if (lf := _langfuse()) and _current():
+        lf.update_current_span(metadata=facts)
 
 
 def score(name: str, value: float | bool | str, trace_id: str | None = None, once: bool = False) -> None:

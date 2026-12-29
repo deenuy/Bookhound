@@ -112,6 +112,8 @@ Next time, use **Sign in** on the same page.
 6. Find **Scores** on the trace. `statements supported` of 1 means every statement in the answer is backed by a source.
 7. Switch from the tree to **Timeline** to see where the time went, or to **Graph** to see the steps as a drawing. In the graph, **Aggregated** shows the shape and **Expanded** shows each call as it happened.
 
+The details of `write` say what kind of question it was (`intent`), which blocks the answer has, whether it fell back to running text (`format_fallback`) and how many sources were dropped (`invalid_citation_count`). These are words from lists in the code and never text from a book, so they are shown although other text is withheld.
+
 **"[content withheld]" is not an error.** Bookhound sends the structure and leaves out questions, titles and passages. To see the text too, set `TRACE_CONTENT=true` in Bookhound's `.env` and restart the `ai` service and the worker. Only later traces have it. Collections that opted out of AI stay withheld.
 
 ## Part 4. How the AI team is organised

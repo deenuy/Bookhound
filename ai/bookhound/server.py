@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Match
 
-from . import db, errors, lifecycle, log, measures, tracing
+from . import db, errors, evals, lifecycle, log, measures, tracing
 from .agent import ask, live
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
@@ -278,7 +278,7 @@ def ingestion_flow():
 
 @app.get("/quality/scorecard")
 def quality_scorecard(x_user: str = Header()):
-    return measures.scorecard(x_user)
+    return measures.scorecard(x_user) | {"compared": [c for suite in ("retrieval", "answers") if (c := evals.compare(suite))]}
 
 
 @app.get("/ingestion/stats")

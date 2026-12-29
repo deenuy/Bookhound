@@ -90,7 +90,7 @@ def test_every_prompt_version_is_complete():
     import string
 
     from bookhound import prompts
-    given = {"plan": {"tools"}, "reflect": {"tools"}, "identify": {"topics"}, "draft_golden": {"kind", "wording"}}
+    given = {"plan": {"tools"}, "reflect": {"tools"}, "identify": {"topics"}, "draft_golden": {"kind", "wording"}, "write_blocks": {"fields"}, "pick_books": {"fields"}}
     files = list(prompts.HERE.glob("*/*.md"))
     assert {f.parent.name for f in files} == set(prompts.CURRENT)
     for f in files:

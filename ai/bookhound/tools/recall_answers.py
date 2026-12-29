@@ -15,6 +15,8 @@ def run(c: Call, s: Scope):
           AND to_tsvector('english', r.question || ' ' || r.answer) @@ tq
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.sources) x WHERE NOT EXISTS (
                 SELECT 1 FROM documents d WHERE d.id=(x->>'document_id')::bigint AND {where}))
+          AND NOT EXISTS (SELECT 1 FROM jsonb_path_query(r.answer_blocks, '$[*].items[*].document_id') x WHERE NOT EXISTS (
+                SELECT 1 FROM documents d WHERE d.id=(x #>> '{{}}')::bigint AND {where}))
         ORDER BY ts_rank_cd(to_tsvector('english', r.question || ' ' || r.answer), tq) DESC, r.created_at DESC LIMIT 3""",
         params | {"q": " OR ".join(re.findall(r"[^\W_]{3,}", c.query)) or c.query})
     return [], "\n".join(f"{p['day']} asked: {p['question']} Answer began: {p['answer'][:300]}" for p in past) or "Nothing asked before on this"

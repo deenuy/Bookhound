@@ -3,6 +3,9 @@ import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, askStream, changed, readAlong, readHref, shorten, type Checks, type Run, type Source, type Step } from "@/lib";
+import { type Block, drawable, followUps, pages } from "@/answer";
+import { Blocks } from "./Blocks";
+import { Cite } from "./Cite";
 import { Export } from "./Export";
 import { Feedback } from "./Feedback";
 import { Icon, type IconName } from "./Icon";
@@ -11,7 +14,7 @@ import { Problem, Type } from "./ui";
 import look from "./Ask.module.css";
 
 /** `id` is there as soon as the question is kept, and `done` when the answer is. */
-type Turn = { question: string; answer: string; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean };
+type Turn = { question: string; answer: string; blocks?: Block[] | null; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean };
 
 /** The agent, used on the search page and beside the reader. `scope` limits it to one open document, `notebook` to a selection. `run` opens a saved conversation. */
 export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { initial?: string; run?: string; scope?: number; notebook?: number | null; page?: number; onCite?: (s: Source) => void; onSaved?: (first: string) => void }) {
@@ -32,13 +35,14 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     const mine = (stop.current = new AbortController()), free = () => { if (stop.current === mine) setBusy(false); };
     try {
       await open((e) => {
-        if (e.type === "started") { patch(() => ({ id: e.id, since: Date.now() - (e.ms ?? 0), steps: [], answer: "" })); changed(); onSaved?.(thread ?? e.id); } // the address holds it from now on, so a reload comes back here
+        if (e.type === "started") { patch(() => ({ id: e.id, since: Date.now() - (e.ms ?? 0), steps: [], answer: "", blocks: null })); changed(); onSaved?.(thread ?? e.id); } // the address holds it from now on, so a reload comes back here
         else if (e.type === "step") patch((t) => ({ steps: [...t.steps, e] })); // the suggestions come as a step after "done"
         else if (e.type === "sources") patch(() => ({ sources: e.sources }));
         else if (e.type === "reset") patch(() => ({ again: true })); // a second draft follows, and the first stays readable until it starts
         else if (e.type === "token") patch((t) => ({ answer: t.again ? e.text : t.answer + e.text, again: false }));
+        else if (e.type === "blocks") patch(() => ({ blocks: e.blocks })); // half an answer while it is written, and then all of it
         else if (e.type === "error") setError(e.text);
-        else if (e.type === "done") { const r = e as Run; patch(() => ({ answer: r.answer, sources: r.sources, checks: r.checks, steps: r.steps, id: r.id, ms: r.latency_ms, draft: false, done: true })); free(); changed(); }
+        else if (e.type === "done") { const r = e as Run; patch(() => ({ answer: r.answer, blocks: r.answer_blocks, sources: r.sources, checks: r.checks, steps: r.steps, id: r.id, ms: r.latency_ms, draft: false, done: true })); free(); changed(); }
       }, mine.signal);
     } catch (e) {
       if (!mine.signal.aborted) setError((e as Error).message);
@@ -78,7 +82,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     api<(Run & { feedback: number | null })[]>(`/threads/${run}`).then((all) => {
       if (!live) return;
       const at = all.length - 1, going = all[at].answer === null; // or it was cut off, which the answer service knows
-      setTurns(all.map((r, i) => ({ question: r.question, answer: r.answer ?? "", steps: r.steps, sources: r.sources, checks: r.answer === null ? undefined : r.checks, id: r.id, ms: r.latency_ms, draft: going && i === at, done: r.answer !== null, vote: r.feedback ?? 0 })));
+      setTurns(all.map((r, i) => ({ question: r.question, answer: r.answer ?? "", blocks: r.answer_blocks, steps: r.steps, sources: r.sources, checks: r.answer === null ? undefined : r.checks, id: r.id, ms: r.latency_ms, draft: going && i === at, done: r.answer !== null, vote: r.feedback ?? 0 })));
       if (going) void receive(at, run, (on, signal) => readAlong(all[at].id, on, signal));
     }, (e) => live && setError(e.message));
     return () => { live = false; stop.current?.abort(); };
@@ -94,7 +98,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   }, []);
 
   const done = turns.filter((t) => t.done);
-  const next = busy ? [] : turns.at(-1)?.steps.find((s) => s.name === "suggest")?.questions ?? [];
+  const next = busy ? [] : followUps(turns.at(-1)?.steps.find((s) => s.name === "suggest"));
   const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
   return (
     <div className={`ask ${look.ask}`} data-surface={scope ? "read.ask" : "ask"}>
@@ -103,7 +107,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
         <button type="button" data-click="author" onClick={() => ask(c.question)}><b>{c.name}</b>{c.count > 0 && <span>{c.count} {c.count === 1 ? "book" : "books"}</span>}</button>
         {c.books.length > 0 && <details><summary>Show books</summary><ul>{c.books.map((b) => <li key={b.id}><Link href={`/doc/${b.id}`}>{b.title}</Link></li>)}{c.count > c.books.length && <li>{c.count - c.books.length} more</li>}</ul></details>}
       </li>)}</ul>}
-      {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q}><button type="button" data-click="follow-up" onClick={() => ask(q)}><Icon name="follow" />{q}</button></li>)}</ul>}
+      {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q.query}><button type="button" data-click="follow-up" title={q.query} onClick={() => ask(q.query)}><Icon name="follow" />{q.label}</button></li>)}</ul>}
       <Problem text={error} />
       <form className={look.box} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Question"
@@ -118,33 +122,33 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
 
 function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn; onCite?: (s: Source) => void; compact: boolean; again?: () => void; printing: boolean; extra: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const cite = (n: number, key: string) => {
-    const s = t.sources.find((x) => x.n === n);
+  const at = (n?: number) => t.sources.find((x) => x.n === n);
+  const cite = (n: number, key: string, before?: number) => {
+    const s = at(n), last = at(before);
     if (!s) return <span key={key} className="cite bad">{n}</span>;
-    const label = `${s.title}, page ${s.page}`;
+    if (last && last.n !== s.n && last.document_id === s.document_id && last.page === s.page) return null; // two passages of one page
     if (printing) return <span key={key} className="cite">{n}</span>;
-    return onCite ? <button key={key} className="cite" title={label} onClick={() => onCite(s)}>{n}</button>
-      : <Link key={key} className="cite" title={label} href={readHref(s, "answer")}>{n}</Link>;
+    return <Cite key={key} s={s} short={compact || last?.document_id === s.document_id} onCite={onCite} />;
   };
-  const cited = t.sources.filter((s) => s.cited), c = t.checks, fine = !!c?.answered && !!c.complete && !c.unsupported.length;
+  const cited = t.sources.filter((s) => s.cited), listed = pages(cited), blocks = drawable(t.blocks), c = t.checks, fine = !!c?.answered && !!c.complete && !c.unsupported.length;
   const whole = () => [t.answer, cited.length ? `Sources\n${cited.map((s) => `[${s.n}] ${s.title}, page ${s.page}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
   return (
     <section className="turn">
       <h2>{t.question}</h2>
       <Work t={t} />
-      <div aria-live="polite" aria-busy={t.draft}><Prose text={t.answer} cite={cite} small={compact} /></div>
+      <div aria-live="polite" aria-busy={t.draft}>{blocks ? <Blocks blocks={blocks} cite={cite} small={compact} /> : <Prose text={t.answer} cite={cite} small={compact} />}</div>
       {!t.draft && !t.done && <p className={look.cut}>This answer was not finished. {again && <button type="button" className="link" data-click="again" onClick={again}>Ask again</button>}</p>}
       {c?.answered && !fine && <p className={look.part}>{!c.complete ? "The support check did not finish, so verify the citations yourself." : `${c.supported} of ${c.claims} statements are backed by the passages they cite. ${c.unsupported.length === 1 ? "This one is not" : "These are not"}:`}</p>}
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
       {t.done && t.id && !c?.asked_back && <div className={look.actions}>
         <Copy text={whole} label="Copy answer" />
         <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
-        {cited.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />{cited.length} {cited.length === 1 ? "source" : "sources"}</button>}
+        {cited.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />Sources ({listed.length})</button>}
         {extra}
-        {fine && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
+        {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
       </div>}
-      {(open || printing) && <ol className={look.sources}>{cited.map((s) => (
-        <li key={s.n}><span className="cite">{s.n}</span><div>{printing ? <b>{s.title}, page {s.page}</b> : <Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link>} <Type of={s.doc_type} /><p>{shorten(s.text, 220)}</p></div></li>
+      {(open || printing) && <ol className={look.sources}>{(printing ? cited : listed).map((s) => (
+        <li key={s.n}><span className="cite">{printing ? s.n : `p.${s.page}`}</span><div>{printing ? <b>{s.title}, page {s.page}</b> : <Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link>} <Type of={s.doc_type} /><p>{shorten(s.text, 220)}</p></div></li>
       ))}</ol>}
     </section>
   );
@@ -159,9 +163,9 @@ const time = (ms: number) => { const s = Math.max(1, Math.round(ms / 1000)); ret
 function Work({ t }: { t: Turn }) {
   const [now, setNow] = useState(Date.now), [open, setOpen] = useState<boolean | null>(null);
   useEffect(() => { if (!t.draft) return; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, [t.draft]);
-  const steps = t.steps.filter((s) => s.name !== "suggest"), last = steps.at(-1), shown = open ?? (t.draft && !t.answer);
+  const steps = t.steps.filter((s) => s.name !== "suggest"), last = steps.at(-1), shown = open ?? (t.draft && !t.answer && !t.blocks?.length);
   if (!t.draft && !steps.length) return null;
-  const doing = !last ? "Planning the search" : last.name === "reflect" && !last.text.startsWith("Still") ? "Writing the answer" : last.name === "write" && t.answer ? "Writing and checking the answer" : NOW[last.name];
+  const doing = !last ? "Planning the search" : last.name === "reflect" && !last.text.startsWith("Still") ? "Writing the answer" : last.name === "write" && (t.answer || t.blocks) ? "Writing and checking the answer" : NOW[last.name];
   return (
     <div className={look.work}>
       <button type="button" className={look.head} data-click="steps" aria-expanded={shown} onClick={() => setOpen(!shown)}>

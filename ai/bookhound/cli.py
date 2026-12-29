@@ -250,7 +250,7 @@ def retrieval(k: int = 10, unreviewed: bool = False, gate: bool = False):
 
 
 @eval_app.command()
-def answers(unreviewed: bool = False, prompt: list[str] = typer.Option([], help="Try another version, such as write=v2. Repeat for more")):
+def answers(unreviewed: bool = False, times: int = typer.Option(1, help="Ask each question this often. 3 or more to compare two versions"), prompt: list[str] = typer.Option([], help="Try another version, such as write=v2. Repeat for more")):
     """The whole agent on the reviewed questions, with the first component that broke for each failure."""
     choices = dict(p.partition("=")[::2] for p in prompt)
     if choices and settings().model_provider == "offline":
@@ -258,7 +258,7 @@ def answers(unreviewed: bool = False, prompt: list[str] = typer.Option([], help=
     ready()
     try:
         with prompts.trying(choices):
-            r = evals.answers(unreviewed)
+            r = evals.answers(unreviewed, times)
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
     if r["config"]["prompts"]:
@@ -267,6 +267,24 @@ def answers(unreviewed: bool = False, prompt: list[str] = typer.Option([], help=
         typer.echo(f"{a}: {b}")
     for f in r["failures"]:
         typer.echo(f"{f['cause']}: {f['question']}")
+
+
+@eval_app.command()
+def compare(suite: str = "answers"):
+    """The last two runs of the same questions, one by one. Exits with 1 when a question got worse, so that a person looks before a release."""
+    c = evals.compare(suite)
+    if not c:
+        raise typer.BadParameter(f"There are no two runs of eval {suite} with the same questions yet.")
+    typer.echo(f"{c['questions']} questions, {c['times']} times each. Passed before: {c['passed'][0]}, now: {c['passed'][1]}. Changed: {', '.join(c['changed']) or 'nothing'}")
+    if not c["same_library"]:
+        typer.echo("The library changed between the two runs, so a difference can come from the books.")
+    if c["times"] < 3:
+        typer.echo("Each question ran fewer than 3 times. A single run can go either way.")
+    for name in ("worse", "better"):
+        for q in c[name]:
+            typer.echo(f"{name}: {q}")
+    if c["worse"]:
+        raise typer.Exit(1)
 
 
 @eval_app.command()

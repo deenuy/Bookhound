@@ -30,3 +30,7 @@ web/public/pdfjs
 *.sqlite
 *.pem
 *.key
+# Questions, answers and pictures of a private library. Only the program and the example belong here.
+/evals/visual_ab/cases.yaml
+/evals/visual_ab/runs/
+/evals/visual_ab/report/

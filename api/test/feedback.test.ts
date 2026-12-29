@@ -71,6 +71,27 @@ test("reasons and comment are each optional, and a changed mind replaces everyth
   assert.ok(log.includes("request.done") && !log.includes("marmalade")); // the reader's words are not logged
 });
 
+test("a correction is kept apart from the answer, is not sent or logged, and goes when the vote turns", async () => {
+  const run = await answer(), said = async () => (await q(`SELECT correction FROM answer_feedback WHERE run_id = $1`, [run]))[0].correction;
+  await vote(ann, run, { good: false, correction: "  Because of the quince.  " });
+  assert.equal(await said(), "Because of the quince.");
+  assert.equal((await q(`SELECT answer FROM agent_runs WHERE id = $1`, [run]))[0].answer, "Because.");
+  assert.ok(!JSON.stringify(await q(`SELECT * FROM score_outbox WHERE run_id = $1`, [run])).includes("quince") && !log.includes("quince"));
+  await vote(ann, run, { good: true, correction: "left over" });
+  assert.equal(await said(), "");
+  assert.equal((await vote(ann, run, { good: false, correction: "x".repeat(4001) })).status, 400);
+});
+
+test("the review page shows the reader's own words and no link to a trace that has no address", async () => {
+  await q(`DELETE FROM agent_runs WHERE user_id = $1`, [ann]);
+  const run = await answer();
+  await vote(ann, run, { good: false, reasons: ["inaccurate"], comment: "Not so", correction: "It rains" });
+  const { next } = (await call(ann, "/reviews")).data;
+  assert.deepEqual([next.id, next.reasons, next.comment, next.correction, next.trace], [run, ["inaccurate"], "Not so", "It rains", null]);
+  assert.ok(["random", "thumb"].includes(next.chosen), "a person is asked for a reason also when the evaluators are off");
+  assert.equal((await call(ben, "/reviews")).data.next, null);
+});
+
 test("codes that are not known, and a comment that is too long, are refused", async () => {
   const run = await answer();
   for (const body of [{ good: false, reasons: ["rude"] }, { good: false, reasons: ["too_long", "too_long"] }, { good: false, comment: "x".repeat(1001) }, { good: true, page: "home" }, { good: "maybe" }, {}])

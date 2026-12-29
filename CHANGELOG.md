@@ -4,6 +4,36 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.7.0 - 2026-12-29
+
+Answers take the form that the question asks for, and every statement shows where it comes from.
+
+### New Features
+
+- Added answers that fit the question: a table when you compare things, a definition when you ask what something means, your books with their covers when you ask which ones you have, and numbered steps when you ask how to do something.
+- Added a source to every statement and every cell of a table. It names the book and page, shows the passage when you point at it, and opens the page.
+- Added short buttons for the questions to ask next. The whole question shows when you point at one.
+- Added a way to say what an answer should have said, and to turn a question you judged into a test question for later versions. Nothing becomes a test question by itself.
+- Added a comparison of typed answers with running text on your own library, for those who develop Bookhound.
+
+### UX Improvements
+
+- Improved questions that name a book as their source: only that book is searched, and the answer says so when it holds nothing on the subject.
+- Improved the choice between authors when a name is written with an initial.
+- Improved the note on what your library does not cover. It names each missing part once.
+- Improved tables on a phone and beside an open book. They no longer have to be scrolled sideways.
+- Improved greetings and thanks. They get a short reply at once, and nothing is searched.
+
+### Bug Fixes
+
+- Fixed statements that were credited to a person who did not write the cited book.
+- Fixed parts of a question that were answered with passages on another subject.
+
+### Changed
+
+- Changed the database: this version adds a table and some columns when it starts. Nothing is removed, and older answers look as before.
+- Changed the look of answers by default. Set `ANSWER_MODE=prose` to get running text as before.
+
 ## What's New in Bookhound 0.6.0 - 2026-12-29
 
 Questions about an author find the right author, and every answer can be measured, from the plan to the last sentence.

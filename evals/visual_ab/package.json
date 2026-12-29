@@ -1,0 +1,7 @@
+{
+  "name": "bookhound-visual-ab",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": { "playwright-core": "^1.55.0" }
+}

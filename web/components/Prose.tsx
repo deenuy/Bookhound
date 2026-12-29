@@ -32,16 +32,25 @@ function Formula({ tex, block, whole = true }: { tex: string; block?: boolean; w
 
 const plain = (text: string) => inline(text).map((x) => (x.kind === "cite" ? "" : x.kind === "math" ? `$${x.text}$` : x.text)).join("").replace(/\s+([.,;:])/g, "$1").trim();
 
-/** An answer with its headings, lists, tables and code. `cite` draws the number of a passage. */
-export function Prose({ text, cite, small }: { text: string; cite: (n: number, key: string) => ReactNode; small?: boolean }) {
+type Draw = (n: number, key: string, before?: number) => ReactNode;
+
+/** Bold, code, formulas and citations inside one line. */
+export function Line({ text, cite }: { text: string; cite?: Draw }) {
+  let before: number | undefined;
   const show = (x: Inline, i: number): ReactNode => {
-    if (x.kind === "cite") return x.refs.map((n, k) => cite(n, `${i}-${k}`));
+    if (x.kind === "cite") return x.refs.map((n, k) => { const last = before; before = n; return cite ? cite(n, `${i}-${k}`, last) : `[${n}]`; });
+    if (x.text.trim()) before = undefined;
     if (x.kind === "math") return <Formula key={i} tex={x.text} />;
     if (x.kind === "code") return <code key={i}>{x.text}</code>;
     if (x.kind === "bold") return <strong key={i}>{inline(x.text).map(show)}</strong>;
     return x.kind === "italic" ? <em key={i}>{x.text}</em> : x.text;
   };
-  const line = (t: string) => inline(t).map(show);
+  return <>{inline(text).map(show)}</>;
+}
+
+/** An answer with its headings, lists, tables and code. `cite` draws the source of a statement. `before` is the number of a citation that stands right before it. */
+export function Prose({ text, cite, small }: { text: string; cite: Draw; small?: boolean }) {
+  const line = (t: string) => <Line text={t} cite={cite} />;
   return (
     <div className={small ? `${look.prose} ${look.small}` : look.prose}>
       {blocks(text).map((b, i) => {

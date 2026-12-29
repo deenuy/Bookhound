@@ -11,7 +11,8 @@ from .authors import Named
 class Plan(BaseModel):
     question: str = Field(description="The question rewritten to stand alone, using the conversation if needed")
     simple: bool = Field(description="True when one search is clearly enough")
-    parts: list[str] = Field(description="What a complete answer must cover, one short phrase each", max_length=5)
+    # A part may be asked alone. "Techniques recommended" without its subject was answered from passages about anything.
+    parts: list[str] = Field(description="What a complete answer must cover, one short phrase each. Each one names its subject, so that it can be understood without the question", max_length=5)
     calls: list[ToolCall] = Field(min_length=1, max_length=4)
 
 
@@ -30,12 +31,18 @@ class Verdicts(BaseModel):
     verdicts: list[Verdict]
 
 
+class FollowUp(BaseModel):
+    label: str = Field(description="The same question in two to six words, for a small button")
+    query: str = Field(description="The whole question, which stands alone and ends with a question mark")
+
+
 class FollowUps(BaseModel):
-    questions: list[str] = Field(description="Questions to ask next, at most three. Empty when nothing is left to ask")
+    follow_ups: list[FollowUp] = Field(description="Questions to ask next, at most three. Empty when nothing is left to ask")
 
 
 class State(TypedDict, total=False):
     question: str
+    asked: str  # the words of the reader, before a name was corrected and the question was made to stand alone
     history: list[dict]
     scope: Scope
     page: int | None
@@ -52,7 +59,10 @@ class State(TypedDict, total=False):
     rounds: int
     first_found: int  # passages after the first round, so that the gain of the later ones can be told
     revisions: int
-    answer: str
+    kind: str  # which kind of question it is, a name from kinds.KINDS
+    answer: str  # the same as the blocks, as Markdown. Everything that reads text uses this
+    answer_blocks: list[dict]
+    format: dict  # fallback: the form could not be filled in. invalid: citations and quotes that were dropped. ok: the blocks fit the kind
     draft: str  # the answer as the model wrote it, without the lines that code adds
     gaps: list[str]  # parts that were asked by themselves and are not covered
     checks: dict
