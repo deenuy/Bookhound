@@ -12,7 +12,7 @@ jobs:
     container: ubuntu:24.04
     steps:
       - run: apt-get update -q && apt-get install -y -q git sudo curl ca-certificates
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: An ordinary user with a fresh copy
         run: |
           useradd -m -s /bin/bash reader
@@ -40,7 +40,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: ./setup.sh --check --demo
       - name: Set up, start the sample library and search it
         run: |
@@ -57,7 +57,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The script can be read by the PowerShell that comes with Windows, and -Check changes nothing
         shell: powershell
         run: |

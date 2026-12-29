@@ -10,9 +10,9 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: python3 infra/audit.py
   # The counts for the badge in the README. They are kept on a branch of their own, so main has no commit from a machine.
@@ -22,7 +22,7 @@ jobs:
     permissions: { contents: write }
     concurrency: badge
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: python3 infra/components.py --badge > /tmp/cve.json && cat /tmp/cve.json
       - run: |
           git config user.name 'github-actions[bot]'
