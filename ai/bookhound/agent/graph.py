@@ -1,9 +1,11 @@
 """The research agent, as a LangGraph state machine.
 
-    author -> plan -> act -> reflect -> write -> verify -> (saved and shown) -> suggest
-      |                ^________|         ^________|
-  (asks back)     (at most 2 extra rounds)  (at most 1 revision)
+    guard -> author -> plan -> act -> reflect -> write -> verify -> (saved and shown) -> suggest
+      |        |                ^________|         ^________|
+  (turned    (asks back)   (at most 2 extra rounds)  (at most 1 revision)
+   away)
 
+`guard` turns away what no book can answer, before anything is searched (guard.py).
 `author` compares names with the catalogue, without a model. When several people fit, the run ends with a question to the reader.
 A greeting ends there too. `write` fills in a form that fits the kind of question (kinds.py), and code makes typed blocks from it (blocks.py).
 
@@ -42,6 +44,10 @@ def _late(s: State) -> bool:
     return time.monotonic() - s["started"] > MAX_SECONDS
 
 
+def after_guard(s: State) -> str:
+    return END if s.get("outside") else "author"
+
+
 def after_author(s: State) -> str:
     return END if s.get("checks") else "plan"  # a question back to the reader, or a greeting, is finished
 
@@ -66,9 +72,10 @@ def after_verify(s: State) -> str:
 
 def build():
     g = StateGraph(State)
-    for node in (nodes.author, nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify, nodes.suggest):
+    for node in (nodes.guard, nodes.author, nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify, nodes.suggest):
         g.add_node(node.__name__, tracing.step(node))
-    g.add_edge(START, "author")
+    g.add_edge(START, "guard")
+    g.add_conditional_edges("guard", after_guard, ["author", END])
     g.add_conditional_edges("author", after_author, ["plan", END])
     g.add_edge("plan", "act")
     g.add_conditional_edges("act", after_act, ["reflect", "write"])
@@ -110,7 +117,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
                     steps.append(data)
             emit(data)
         if keep:
-            if not state["checks"].get("asked_back"):  # a question to the reader is neither an answer nor a refusal
+            if not state["checks"].get("asked_back") and not state["checks"].get("outside"):  # neither an answer nor a gap in the library
                 tracing.score("answered", bool(state["checks"]["answered"]))
             if state["checks"].get("claims"):
                 tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])

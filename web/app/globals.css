@@ -300,6 +300,10 @@ button.qp-sort:hover:not(:disabled) { background: none; text-decoration: underli
 .qp-failedstage.any { border-color: var(--status-error); }
 .qp-failedstage.any .qp-value { color: var(--status-error); }
 .qp-stage { font: var(--type-label); color: var(--label-secondary); }
+.qpage button.qp-open { display: inline-flex; align-items: flex-start; gap: var(--space-2); text-align: left; white-space: normal; font: var(--type-strong); color: var(--label-primary); } .qp-open .icon { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--label-secondary); transition: rotate .15s; } .qp-open[aria-expanded="true"] .icon { rotate: 90deg; } .qp-open + small { display: block; margin-left: 24px; font: var(--type-caption); }
+.qp-votes, .qp-votes span { display: inline-flex; align-items: center; gap: var(--space-1); } .qp-votes { gap: var(--space-3); } .qp-votes .icon { width: 16px; height: 16px; }
+.qpage .qp-inside > td { padding: 0 0 var(--space-4) 24px; } .qp-answers ol { margin: 0; padding-left: 20px; } .qp-answers li + li { margin-top: var(--space-4); } .qp-answers li > p { margin: 0 0 var(--space-2); }
+.qp-answers dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-2); padding: var(--space-3) var(--space-4); background: var(--bh-bg-response); border-radius: var(--radius-lg); } .qp-answers dt { font: var(--type-caption); color: var(--label-secondary); } .qp-answers dd { margin: 0; font-variant-numeric: tabular-nums; } .qp-answers .qp-actions { margin-top: 0; }
 .qp-warn { display: block; margin-top: var(--space-2); color: var(--status-warn); font: var(--type-caption); }
 .qp-line { display: inline; }
 .qp-line-gap { margin: var(--space-3) 0 0; }

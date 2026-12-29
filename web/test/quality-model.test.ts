@@ -1,7 +1,7 @@
 // The rules behind the Quality page: which problems are listed, how a share is shown, and what each figure is called.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { atDepth, attention, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
+import { atDepth, attention, backed, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
 
 const run = (suite: string, metrics: object, config: object = {}, failures: Suite["failures"] = []): Suite => ({ suite, created_at: "2026-12-01T10:00:00Z", config, metrics: metrics as Record<string, any>, failures });
 const empty = (over: Partial<Quality> = {}): Quality => ({
@@ -142,4 +142,14 @@ test("a target reads as a target, and a value keeps the decimal that decides", (
 test("a missed question shows at which depth its page was found", () => {
   assert.deepEqual(atDepth(30), { hits: [0, 0, 0, 1], reciprocal: "0.033" });
   assert.deepEqual(atDepth(null), { hits: [0, 0, 0, 0], reciprocal: "0" });
+});
+
+test("a conversation says what it could not check, and never a share of nothing", () => {
+  assert.equal(backed({ claims: 7, supported: 6 }), "6 of 7");
+  assert.equal(backed({ claims: null, supported: null }), "none to check");
+  assert.equal(measure(true), "yes");
+  assert.equal(measure(8), "8");
+  assert.equal(result("none").tone, "ok");
+  assert.equal(result("something_new").words, "something new", "a code that this page does not know is still shown");
+  assert.equal(tabOf("conversations"), "conversations");
 });

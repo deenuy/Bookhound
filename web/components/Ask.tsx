@@ -102,7 +102,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   const next = busy ? [] : followUps(turns.at(-1)?.steps.find((s) => s.name === "suggest"));
   const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
   return (
-    <div className={`ask ${look.ask}`} data-surface={scope ? "read.ask" : "ask"}>
+    <div className={`ask ${look.ask} ${scope ? look.panel : look.page}`} data-surface={scope ? "read.ask" : "ask"}>
       {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
       {choices.length > 0 && <ul className={look.people} aria-label="Which author do you mean?">{choices.map((c) => <li key={c.name}>
         <button type="button" data-click="author" onClick={() => ask(c.question)}><b>{c.name}</b>{c.count > 0 && <span>{c.count} {c.count === 1 ? "book" : "books"}</span>}</button>
@@ -148,6 +148,7 @@ export function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn
         <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
         {cited.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />Sources ({listed.length})</button>}
         {extra}
+        {!compact && <Link className={look.toggle} href={`/quality?tab=conversations&run=${t.id}`}><Icon name="quality" />Scores</Link>}
         {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
       </div>}
       {(open || printing) && <ol className={look.sources}>{(printing ? cited : listed).map((s) => (
@@ -157,8 +158,8 @@ export function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn
   );
 }
 
-const ICONS: Record<string, IconName> = { author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check" };
-const NOW: Record<string, string> = { author: "Planning the search", plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing" };
+const ICONS: Record<string, IconName> = { guard: "check", author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check" };
+const NOW: Record<string, string> = { guard: "Reading your question", author: "Planning the search", plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing" };
 const SHOWN = 4;
 const time = (ms: number) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 

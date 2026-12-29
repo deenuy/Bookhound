@@ -48,6 +48,7 @@ class State(TypedDict, total=False):
     scope: Scope
     page: int | None
     earlier: list[str]  # the questions of this conversation, newest first
+    outside: str | None  # why this is no question for the books, a word from guard.Outside
     named: Named | None  # whose words the question asks for
     started: float
     checked: float  # when the last check of the answer ended

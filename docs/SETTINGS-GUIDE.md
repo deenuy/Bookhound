@@ -110,6 +110,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `ANSWER_MODE` | `blocks` | `blocks` gives each question the form that fits it, such as a table for a comparison or a list of books. `prose` writes running text only |
 | `FOLLOW_UPS` | `on` | After an answer, suggests up to three questions to ask next. It is one more call to `CHAT_MODEL`, made after the answer is saved and shown |
 | `PERSONALISE_ASK` | `off` | Lets each reader say how they like to be answered: about them, length, depth and their own wishes. It adds a page to the account menu. The check of an answer never sees it. Compare `bookhound eval answers` with and without `--profile` before you turn it on |
+| `BOOKS_ONLY` | `off` | Turns away questions that no book can answer, such as a share price of yesterday, the weather, or a letter to write, before anything is searched. Fixed rules look first, then one short call to `CHAT_MODEL`. When that call fails, the question goes on as before |
 | `DECISION_MODEL`, `DECISION_BASE_URL`, `DECIDE_YES_AT`, `DECIDE_NO_AT` | off | A small model for yes or no steps. Measure it first with `bookhound eval decisions` |
 
 ### Who may use it
@@ -124,7 +125,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** then links each answer to its trace |
+| `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** and **Conversations** on the Quality page then link each answer to its trace |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | off | Traces of each AI step. See the [tracing guide](TRACING-GUIDE.md) |
 | `TRACE_CONTENT` | `false` | `true` sends questions and passages to Langfuse too, and not only timings |
 | `NATS_URL`, `NATS_TOKEN` | off | Clicks through an event stream. See the [clicks guide](CLICKSTREAM-GUIDE.md) |

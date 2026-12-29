@@ -1,5 +1,6 @@
 // Reading answers one at a time and saying what went wrong first. This is where the evals get their questions from.
 import type { FastifyInstance } from "fastify";
+import { conversations, trace } from "./conversations.ts";
 import { rows } from "./db.ts";
 import { examples } from "./examples.ts";
 import { toLangfuse } from "./outbox.ts";
@@ -14,14 +15,13 @@ const BODY = { type: "object", required: ["good"], additionalProperties: false, 
 const CHOSEN = `coalesce((SELECT e.chosen FROM evaluations e WHERE e.run_id = r.id AND e.evaluator = 'code' AND e.status = 'done' ORDER BY e.created_at DESC LIMIT 1), CASE WHEN in_random_share(r.id) THEN 'random' WHEN r.feedback = -1 THEN 'thumb' WHEN r.checks->'labels'->>'failure' = 'wrong_author' THEN 'author' END)`;
 
 /** Where a browser opens the trace of an answer. Langfuse has its own sign-in. The address that the services use is often not one that a browser can reach. */
-const LANGFUSE = (process.env.LANGFUSE_LINK ?? "").replace(/\/+$/, "");
-const trace = (run: string) => (/^https?:\/\//.test(LANGFUSE) ? `${LANGFUSE}/traces/${run.replaceAll("-", "")}` : null);
 
 /** The step that finished before the one that failed. The same step fails for different reasons after different ones. */
 const before = (steps: { name: string }[], failed: string) => { const i = steps.findIndex((s) => s.name === failed); return i > 0 ? steps[i - 1].name : "start"; };
 
 export async function reviews(app: FastifyInstance) {
   await examples(app);
+  await conversations(app);
 
   app.get("/reviews", async (req) => {
     const [[next], [counts], failed] = await Promise.all([

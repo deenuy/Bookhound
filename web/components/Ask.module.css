@@ -1,4 +1,11 @@
 .ask { padding-bottom: 8px; }
+/* The box stands at the bottom of the window from the start, and not under the last line. The numbers are the space that `main` keeps around the page. */
+.page, .panel { display: flex; flex-direction: column; }
+.page { min-height: calc(100dvh - 48px); margin-bottom: -48px; padding-bottom: 0; }
+:is(.page, .panel) > .box { margin-top: auto; }
+:is(.page, .panel) > :nth-last-child(2) { margin-bottom: 28px; }
+@media (min-width: 901px) { .panel { min-height: calc(100dvh - 78px); padding-bottom: 0; } }
+@media (max-width: 900px) { .page { min-height: calc(100dvh - 92px); margin-bottom: -32px; } }
 
 /* What the agent did */
 .work { margin-bottom: 14px; color: var(--bh-ink-muted); font-size: 15px; }
@@ -15,7 +22,7 @@
 .part { width: fit-content; margin-top: 16px; padding: 6px 14px; border-radius: 14px; background: var(--bh-partial-bg); color: var(--bh-partial-ink); font-size: 14px; font-weight: 500; }
 .unsupported { margin: 8px 0 0; padding-left: 20px; font-size: 14px; } .unsupported em { color: var(--bh-partial-ink); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 14px 0 0 -9px; }
-.toggle { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 0; font-size: 14px; color: var(--bh-ink-secondary); } .toggle[aria-expanded="true"] { background: var(--bh-bg-hover); } .toggle :global(.icon) { width: 17px; height: 17px; }
+.toggle { text-decoration: none; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 0; font-size: 14px; color: var(--bh-ink-secondary); } .toggle[aria-expanded="true"] { background: var(--bh-bg-hover); } .toggle :global(.icon) { width: 17px; height: 17px; }
 .export { position: relative; } .choices { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 12; width: 280px; padding: 8px; border: 1px solid var(--bh-border-card); border-radius: 18px; background: var(--bh-bg-card); box-shadow: 0 6px 24px #0000002e; } .choices button { display: grid; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; text-align: left; white-space: normal; } .choices b { font-weight: 550; } .choices span { font-size: 13px; font-weight: 400; color: var(--bh-ink-muted); }
 .backed { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 13px; color: var(--bh-match-ink); } .backed :global(.icon) { width: 15px; height: 15px; }
 .sources { list-style: none; font-variant-numeric: tabular-nums; margin: 8px 0 0; padding: 0; } .sources li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--bh-border-subtle); } .sources :global(.cite) { flex: none; height: 20px; margin: 2px 0 0; } .sources p { color: var(--bh-ink-secondary); font-size: 14px; }
@@ -32,4 +39,4 @@
 .box textarea { flex: 1; min-width: 0; max-height: 200px; padding: 8px 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; font-size: 16px; line-height: 1.5; box-shadow: none; }
 
 /* On paper: the conversation and nothing else */
-@media print { .work, .actions, .next, .people, .box { display: none !important; } .ask { padding: 0; } .sources::before { content: "Sources"; display: block; margin: 14pt 0 6pt; font-weight: 600; } .sources li { break-inside: avoid; } }
+@media print { .page, .panel { display: block; min-height: 0; margin: 0; } .work, .actions, .next, .people, .box { display: none !important; } .ask { padding: 0; } .sources::before { content: "Sources"; display: block; margin: 14pt 0 6pt; font-weight: 600; } .sources li { break-inside: avoid; } }

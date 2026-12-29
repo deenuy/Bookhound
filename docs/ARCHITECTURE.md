@@ -56,6 +56,8 @@ Details that matter in use:
 
 ```mermaid
 flowchart LR
+  guard -->|no question for the books| away[turned away]
+  guard --> author
   author -->|several people fit| reader[question to the reader]
   author --> plan --> act --> reflect
   reflect -->|gaps| act
@@ -67,6 +69,7 @@ flowchart LR
 
 | Pattern | Where |
 | --- | --- |
+| Guardrail | `guard` turns away what no book can answer, before anything is searched. Fixed rules first, then one short model call |
 | Entity resolution | `author` finds whose words are asked for, by comparing names with the catalogue. No model is involved |
 | Planning | `plan` splits the question into parts and chooses tools |
 | Tool use | `act` runs read-only tools inside the reader's permissions |
@@ -193,6 +196,8 @@ Identity comes from Tailscale or the desktop app. An account adds a name, a pict
 A notebook is a reader's own list of documents. It is one more clause in `Scope.where()`, so search, the agent and its tools all stay inside it, and it can only narrow what the reader may see, never widen it.
 
 A follow-up question stores the id of the first one, so a conversation can be opened again. If an answer quotes a document that the reader can no longer open, that answer is left out.
+
+With `BOOKS_ONLY` on, `agent/guard.py` is the first step. It turns away what no book can answer, such as a price of today or a letter to write, with a reply that code wrote. Nothing is searched for it, and the Quality page counts it apart from refusals.
 
 With `PERSONALISE_ASK` on, `agent/personal.py` turns a reader's wishes into a few sentences that follow the rules in the prompts of the planner and the writer. The check never gets them. Decision 57 has the order in which wishes win.
 

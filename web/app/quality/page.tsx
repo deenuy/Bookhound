@@ -4,6 +4,7 @@ import { Suspense, useRef, type KeyboardEvent } from "react";
 import { Problem, useApi } from "@/components/ui";
 import { CatalogueHealth } from "./Catalogue";
 import { Evaluations } from "./Evaluations";
+import { Conversations } from "./Conversations";
 import { QualityOverview } from "./Overview";
 import { PipelineHealth, CollectionsPanel } from "./Pipeline";
 import { CannotFind, QueryDiagnostics, SearchesWithoutClicks, SearchPerformance } from "./Search";
@@ -52,6 +53,7 @@ function Quality() {
 function Panel({ tab, q }: { tab: Tab; q: Data }) {
   switch (tab) {
     case "overview": return <QualityOverview q={q} />;
+    case "conversations": return <Conversations />;
     case "scorecard": return <Scorecard />;
     case "search": return (
       <>

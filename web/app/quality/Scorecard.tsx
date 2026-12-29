@@ -46,7 +46,7 @@ export function Scorecard() {
 }
 
 const LABELS = { outcome: "Outcome", intent: "Asked for", topic: "Topic", failure: "Fault that code can prove", outlier: "Unusual" } as const;
-const SAID: Record<string, string> = { asked_back: "asked back", library: "the whole library", author: "an author's words", document: "one document", none: "none", all_rounds: "used every round", not_finished: "check did not finish", wrong_author: "wrong credit", unsupported: "unsupported statement" };
+const SAID: Record<string, string> = { asked_back: "asked back", outside: "not for the books", library: "the whole library", author: "an author's words", document: "one document", none: "none", all_rounds: "used every round", not_finished: "check did not finish", wrong_author: "wrong credit", unsupported: "unsupported statement" };
 const said = (code: string) => SAID[code] ?? code.replaceAll("_", " ");
 
 /** What kind of answers these were. Counts and not percentages, because there are few of them. */

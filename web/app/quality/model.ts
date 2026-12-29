@@ -45,7 +45,7 @@ export const atDepth = (rank: number | null | undefined) => ({ hits: DEPTHS.map(
 
 export type Collection = { name: string; ai_enabled: boolean; members: number; documents: number };
 
-export const TABS = [["overview", "Overview"], ["scorecard", "Scorecard"], ["search", "Search"], ["catalogue", "Catalogue"], ["evaluations", "Evaluations"], ["pipeline", "Pipeline"]] as const;
+export const TABS = [["overview", "Overview"], ["conversations", "Conversations"], ["scorecard", "Scorecard"], ["search", "Search"], ["catalogue", "Catalogue"], ["evaluations", "Evaluations"], ["pipeline", "Pipeline"]] as const;
 export type Tab = (typeof TABS)[number][0];
 /** Anything that is not a known tab opens the overview, so an old or wrong link never shows an empty page. */
 export const tabOf = (value: string | null): Tab => (TABS.some(([key]) => key === value) ? (value as Tab) : "overview");
@@ -269,3 +269,21 @@ export const DEV = {
   identification: "bookhound eval identification",
   reports: "bookhound eval reports",
 } as const;
+
+export type RunRow = { id: string; question: string; at: string; ms: number | null; tokens_in: number; tokens_out: number; calls: number; calls_failed: number; claims: number | null; supported: number | null;
+  failure: string; outcome: string | null; outlier: string | null; measured: Record<string, number | boolean>; vote: number; reasons: string[]; reviewed: boolean | null; personal: boolean; version: string | null; trace: string | null };
+export type Conversation = { id: string; session: string | null; answers: number; tokens_in: number; tokens_out: number; claims: number; supported: number; slowest: number | null; up: number; down: number; failures: string[]; list: RunRow[] };
+export type Conversations = { total: number; page: number; conversations: Conversation[] };
+
+/** The scores that code gives an answer, by their names in ai/bookhound/measures.py. Citation support is left out: it is "statements backed" as a share. */
+export const MEASURES: Record<string, string> = {
+  arguments_valid: "Plans usable as written", constraint_preserved: "Stayed with the named author or book", recovery_success: "Gap filled by another round", evidence_gain: "Passages found by later rounds",
+  format_compliance: "Right form for the question", cells_withdrawn: "Table entries withdrawn",
+};
+export const measure = (v: number | boolean) => (v === true ? "yes" : v === false ? "no" : v.toLocaleString());
+export const backed = (x: { claims: number | null; supported: number | null }) => (x.claims ? of(x.supported ?? 0, x.claims) : "none to check");
+const RESULTS: Record<string, { words: string; tone: "ok" | "warn" | "problem" | "none" }> = {
+  none: { words: "No fault found", tone: "ok" }, unsupported: { words: "Unsupported statement", tone: "warn" }, wrong_author: { words: "Wrong credit", tone: "problem" },
+  not_finished: { words: "Check did not finish", tone: "warn" }, stopped: { words: "No answer", tone: "problem" }, running: { words: "Being answered", tone: "none" },
+};
+export const result = (code: string) => RESULTS[code] ?? { words: code.replaceAll("_", " "), tone: "none" as const };

@@ -13,6 +13,7 @@ from ..llm import decide, models, offline
 from ..retrieval import search
 from ..tools import ToolCall
 from . import authors, blocks, kinds, personal
+from . import guard as door
 from .state import FollowUps, Plan, Reflection, State, Verdicts
 
 _log = log.get()
@@ -33,6 +34,21 @@ def _passages(evidence: list[dict], limit: int = 2400, by: bool = False) -> str:
 
 def _step(name: str, text: str, **detail) -> None:
     get_stream_writer()({"type": "step", "name": name, "text": text, **detail})
+
+
+def guard(s: State) -> State:
+    """Lets questions for the books through. What no book can answer ends here, with a reply that code wrote. See guard.py."""
+    if settings().answer_mode == "blocks" and kinds.small_talk(s["question"]):
+        return {"outside": None}  # `author` greets back
+    why = door.outside(s["question"], s.get("earlier", []), bool(s["scope"].document_id))
+    if settings().books_only:
+        tracing.note(guard=tracing.Code(why or "books"))
+    if not why:
+        return {"outside": None}
+    _step("guard", "Not a question for your books", outside=why)
+    return _answered(s | {"named": None}, "unanswerable", [blocks.Abstain(reason=door.REASON, library_boundary=door.REPLIES[why])]) | {
+        "answer": f"{door.REASON} {door.REPLIES[why]}", "outside": why, "evidence": [], "revisions": 0, "checked": time.monotonic(),
+        "checks": {"answered": False, "outside": why, "claims": 0, "unsupported": []}}
 
 
 def author(s: State) -> State:

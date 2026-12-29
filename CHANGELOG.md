@@ -4,6 +4,18 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.10.0 - 2026-12-29
+
+### New Features
+
+- **Added Conversations to the Quality page.** Each conversation is one row with its questions, tokens, slowest answer, statements backed and your thumbs up or down. Open it to see the scores of every answer, and to go to its traces. You can show only those that need a look.
+- **Added a link to the scores under every answer.** It opens the conversation on the Quality page.
+- **Added a guardrail for questions that no book can answer.** A share price of yesterday, the weather or a letter to write is turned away at once, with a hint on what to ask instead. Nothing is searched for it, and the Quality page counts it apart. It is off until the owner sets `BOOKS_ONLY=on`.
+
+### Bug Fixes
+
+- **Fixed the question box moving down while an answer was written.** It now stays at the bottom of the window from the start.
+
 ## What's New in Bookhound 0.9.0 - 2026-12-29
 
 ### New Features
