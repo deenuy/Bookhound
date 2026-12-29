@@ -7,7 +7,7 @@ from bookhound import db, log, prompts
 from bookhound.agent import ask, graph, nodes, personal
 from bookhound.agent.personal import Notes, Profile
 from bookhound.config import settings
-from bookhound.llm import models
+from bookhound.llm import models, offline
 from bookhound.retrieval.search import Scope
 from bookhound.server import app
 from fastapi.testclient import TestClient
@@ -91,6 +91,7 @@ def test_every_prompt_is_as_before_without_a_profile(library, monkeypatch):
             yield "Reciprocal rank fusion joins several ranked lists into one list [1]."
         with monkeypatch.context() as m:
             m.setattr(models, "is_offline", lambda: False)
+            m.setattr(models, "embed", lambda texts, query=False: offline.embed(texts))  # the search must not look for a model either
             m.setattr(models, "ask_json", ask_json)
             m.setattr(models, "stream_text", stream_text)
             m.setattr(settings(), "answer_mode", "prose")
