@@ -14,16 +14,16 @@ const MODES = { hybrid: "Both", keyword: "Exact words", meaning: "Meaning" };
 
 function Search() {
   const params = useSearchParams(), router = useRouter();
-  const q = params.get("q") ?? "", question = params.get("ask") ?? "", mode = params.get("mode") ?? "hybrid", run = params.get("run") ?? "", type = params.get("type") ?? "", nb = Number(params.get("nb")) || null;
+  const q = params.get("q") ?? "", question = params.get("ask") ?? "", mode = params.get("mode") ?? "hybrid", run = params.get("run") ?? "", agent = params.get("agent") ?? "", type = params.get("type") ?? "", nb = Number(params.get("nb")) || null;
   const notebook = useApi<Notebook>(nb ? `/notebooks/${nb}` : null);
   // The address changes to the saved answer once there is one, so a reload shows it again instead of asking again.
   const saved = useRef("");
-  const [talk, setTalk] = useState({ n: 0, question: "", run: "" });
+  const [talk, setTalk] = useState({ n: 0, question: "", run: "", agent: "" });
   useEffect(() => {
     if (run && run === saved.current) return;
     saved.current = "";
-    setTalk((t) => ({ n: t.n + 1, question, run }));
-  }, [question, run]);
+    setTalk((t) => ({ n: t.n + 1, question, run, agent }));
+  }, [question, run, agent]);
   const [result, setResult] = useState<{ id: string; passages: Passage[]; documents: Doc[]; about: Record<string, About>; latency_ms: number } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -48,9 +48,9 @@ function Search() {
   return (
     <div className="results">
       {!asking && <Composer value={q} notebook={nb} mode={params.get("mode") ?? ""} type={type} />}
-      {nb && <p className="within">{notebook.data ? <>Only in <Link href={`/notebooks/${nb}`}>{notebook.data.name}</Link>. </> : notebook.error ? "That notebook no longer exists. " : ""}<Link href={searchHref({ q, ask: question, mode: params.get("mode") ?? "" })} hidden={!!run}>Use the whole library</Link></p>}
+      {nb && <p className="within">{notebook.data ? <>Only in <Link href={`/notebooks/${nb}`}>{notebook.data.name}</Link>. </> : notebook.error ? "That notebook no longer exists. " : ""}<Link href={searchHref({ q, ask: question, agent, mode: params.get("mode") ?? "" })} hidden={!!run}>Use the whole library</Link></p>}
       <Problem text={error} />
-      {asking && talk.n > 0 && <Ask key={talk.n} initial={talk.question} run={talk.run} notebook={nb} onSaved={(id) => { saved.current = id; history.replaceState(null, "", searchHref({ run: id, nb })); }} />}
+      {asking && talk.n > 0 && <Ask key={talk.n} initial={talk.question} agent={talk.agent} run={talk.run} notebook={nb} onSaved={(id) => { saved.current = id; history.replaceState(null, "", searchHref({ run: id, nb })); }} />}
       {!asking && q && (
         <>
           <div className="modes" role="group" aria-label="Match by">

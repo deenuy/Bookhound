@@ -238,13 +238,13 @@ def regenerate_embeddings():
 
 
 @app.command()
-def draw_graphs(name: str = typer.Argument(None, help="answers, ingestion, identification, search, recommendations or online")):
+def draw_graphs(name: str = typer.Argument(None, help="answers, coach, executive, interview, ingestion, identification, search, recommendations or online")):
     """Print the LangGraph graphs as Mermaid diagrams, drawn from the code."""
     from .agent import graph
     from .ingestion import identify
     from .online import graph as online
     from .retrieval import recommend, search
-    graphs = {"answers": graph.GRAPH, "ingestion": ingest.GRAPH, "identification": identify.GRAPH, "search": search.GRAPH, "recommendations": recommend.GRAPH, "online": online.GRAPH}
+    graphs = {"answers": graph.GRAPH, "coach": graph.COACH, "executive": graph.EXECUTIVE, "interview": graph.INTERVIEW, "ingestion": ingest.GRAPH, "identification": identify.GRAPH, "search": search.GRAPH, "recommendations": recommend.GRAPH, "online": online.GRAPH}
     if name and name not in graphs:
         raise typer.BadParameter("Choose one of " + ", ".join(graphs))
     for n in [name] if name else graphs:
@@ -284,6 +284,19 @@ def answers(unreviewed: bool = False, times: int = typer.Option(1, help="Ask eac
         raise typer.BadParameter(str(e)) from e
     if r["config"]["prompts"]:
         typer.echo("prompts: " + ", ".join(f"{n} {v}" for n, v in r["config"]["prompts"].items()))
+    for a, b in r["metrics"].items():
+        typer.echo(f"{a}: {b}")
+    for f in r["failures"]:
+        typer.echo(f"{f['cause']}: {f['question']}")
+
+
+@eval_app.command("coach")
+def eval_coach():
+    """The interview coach: can the answer be said in the time, is it backed, and does a question to practise follow? Needs a model."""
+    if settings().model_provider == "offline" or settings().answer_mode != "blocks":
+        raise typer.BadParameter("The coach needs a model and ANSWER_MODE=blocks.")
+    ready()
+    r = evals.coached()
     for a, b in r["metrics"].items():
         typer.echo(f"{a}: {b}")
     for f in r["failures"]:

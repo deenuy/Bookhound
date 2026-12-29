@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Block, drawable, followUps, notes, numbered } from "../answer.ts";
+import { type Block, drawable, followUps, notes, numbered, spoken } from "../answer.ts";
 
 const c = [{ n: 1, document_id: 7, page: 3 }], s = { text: "A delta is land.", citations: c };
 const ALL = [
   { type: "summary", sentences: [s] }, { type: "compare_table", columns: ["", "Delta", "Estuary"], rows: [[s, s, { text: "Not covered", citations: [] }]] },
   { type: "definition", term: "Delta", definition: "Land.", citations: c }, { type: "passage_quote", text: "A delta", document_id: 7, page: 3, title: "Rivers", citations: c },
-  { type: "book_list", items: [{ document_id: 7, title: "Rivers", authors: [], citations: [] }] }, { type: "steps", items: [s] },
+  { type: "book_list", items: [{ document_id: 7, title: "Rivers", authors: [], citations: [] }] }, { type: "steps", items: [s] }, { type: "script", sentences: [s, s], parts: [{ title: "Why", start: 1 }] },
+  { type: "diagram", arrows: [{ ...s, source: "A", label: "feeds", target: "B" }] },
+  { type: "marks", question: "Why?", points: [{ ...s, said: "yes" }], mistakes: [], better: s, worked: [], marks: [{ name: "correct", score: 4, reason: "Fine." }], total: 4, most: 4 },
+  { type: "brief", mode: "decision", so_what: s, reasons: [s], pick: { option: "Buy", text: "Buy it." }, needs: ["the price"], numbers: [{ text: "40", citations: c, origin: "page" }], settled: true },
   { type: "abstain", reason: "Not here.", library_boundary: "I read 3 passages." }, { type: "markdown", text: "**x**" }];
 
 test("every type of block can be drawn", () => {
@@ -15,7 +18,7 @@ test("every type of block can be drawn", () => {
 });
 
 test("an unknown or broken block sends the whole answer back to text", () => {
-  for (const b of [{ type: "pie_chart", text: "x" }, { type: "toString" }, null, "x", { type: "summary", sentences: [] }, { type: "summary", sentences: [{ text: 4 }] }, { type: "definition", term: "x" },
+  for (const b of [{ type: "pie_chart", text: "x" }, { type: "toString" }, null, "x", { type: "summary", sentences: [] }, { type: "summary", sentences: [{ text: 4 }] }, { type: "definition", term: "x" }, { type: "brief", mode: "memo", reasons: [], needs: [], numbers: [] },
     { type: "compare_table", columns: ["", "A"], rows: [[s]] }, { type: "markdown", text: "x", citations: "no" }].filter((b: any) => b?.text !== "x" || b.type !== "markdown"))
     assert.equal(drawable([...ALL, b]), null, JSON.stringify(b));
   assert.equal(drawable([]), null); assert.equal(drawable(undefined), null); assert.equal(drawable({}), null);
@@ -53,8 +56,19 @@ test("the text of a block in Markdown is read for its notes, and the words of th
   assert.deepEqual(notes("", shown, FOUND).list.map((s) => s.n), [2, 1]);
 });
 
+test("the notes of a briefing begin with what it means, and the suggestion has none", () => {
+  const b: Block = { type: "brief", mode: "decision", so_what: says(2), reasons: [says(1), says(9)], pick: { option: "Buy", text: "Buy it [7]." }, needs: [], numbers: [], settled: true };
+  assert.deepEqual(notes("", [b], FOUND).list.map((x) => x.n), [2, 1, 9]);
+});
+
 test("older answers have questions without labels", () => {
   assert.deepEqual(followUps({ questions: ["Why?"] }), [{ label: "Why?", query: "Why?" }]);
   assert.deepEqual(followUps({ questions: ["Why is it so?"], follow_ups: [{ label: "Why", query: "Why is it so?" }] }), [{ label: "Why", query: "Why is it so?" }]);
   assert.deepEqual(followUps(undefined), []);
+});
+
+test("a script says how long it takes, and its notes are read like those of a summary", () => {
+  assert.equal(spoken([{ text: "word ".repeat(66) }, { text: "Two words." }]), "68 words, about 30 seconds");
+  assert.equal(spoken([{ text: "word ".repeat(270) }]), "270 words, about 2 minutes");
+  assert.deepEqual(notes("", [{ type: "script", sentences: [says(2), says(1)] }], FOUND).list.map((x) => x.n), [2, 1]);
 });

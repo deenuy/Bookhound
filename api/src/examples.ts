@@ -11,7 +11,7 @@ const KEY = "question_key(r.question, r.scope_document_id, r.thread_id)";
 /** The answers of this reader that they judged, each with the key of its question. */
 const JUDGED = `judged AS (SELECT r.id, r.question, r.answer, r.sources, r.checks->'labels'->>'failure' AS failure, r.created_at, r.thread_id IS NOT NULL AS follow_up, ${KEY} AS key, f.good, coalesce(f.comment, '') AS comment, coalesce(f.correction, '') AS correction, f.updated_at
   FROM agent_runs r LEFT JOIN answer_feedback f ON f.run_id = r.id AND f.user_id = r.user_id LEFT JOIN reviews v ON v.run_id = r.id
-  WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND (f.run_id IS NOT NULL OR v.run_id IS NOT NULL))`;
+  WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND r.made_with->>'persona' IS DISTINCT FROM 'interviewer' AND (f.run_id IS NOT NULL OR v.run_id IS NOT NULL))`;
 
 export async function examples(app: FastifyInstance) {
   // The tests run for everyone, so only the owner decides what is in them, and only about their own questions.

@@ -674,3 +674,34 @@ CREATE TABLE IF NOT EXISTS reader_profiles (
   profile    jsonb NOT NULL CHECK (jsonb_typeof(profile) = 'object' AND octet_length(profile::text) <= 8000),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- A reader's own stories for questions on personal experience, in four parts: situation, task, action and result. They are kept in the words of the reader until
+-- the reader deletes them. No model reads them, and ai/ never opens this table. The code is api/src/coach.ts.
+CREATE TABLE IF NOT EXISTS reader_stories (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    text NOT NULL,
+  title      text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),
+  story      jsonb NOT NULL CHECK (jsonb_typeof(story) = 'object' AND octet_length(story::text) <= 12000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS reader_stories_user ON reader_stories (user_id, updated_at DESC);
+
+-- Questions of the interviewer that a reader wants to practise again. `points` are what the passages said, each with its documents and pages. They point at documents
+-- without a foreign key, so that a row stays whole when a document is deleted, and the point is then no longer shown. api/src/spacing.ts sets the date.
+CREATE TABLE IF NOT EXISTS practice_questions (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    text NOT NULL,
+  question   text NOT NULL CHECK (char_length(question) BETWEEN 1 AND 300),
+  about      text NOT NULL DEFAULT '' CHECK (char_length(about) <= 4000),
+  exercise   jsonb CHECK (exercise IS NULL OR (jsonb_typeof(exercise) = 'object' AND octet_length(exercise::text) <= 8000)),
+  points     jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(points) = 'array' AND octet_length(points::text) <= 16000),
+  marks      jsonb NOT NULL CHECK (jsonb_typeof(marks) = 'object' AND octet_length(marks::text) <= 2000),
+  times      int NOT NULL DEFAULT 1 CHECK (times > 0),
+  good       int NOT NULL DEFAULT 0 CHECK (good >= 0),
+  due        date NOT NULL,
+  marked_at  timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, question)
+);
+CREATE INDEX IF NOT EXISTS practice_questions_due ON practice_questions (user_id, due);

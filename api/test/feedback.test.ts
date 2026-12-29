@@ -122,3 +122,18 @@ test("a question back to the reader is not up for review, and hides books that w
   await q(`DELETE FROM documents WHERE id = $1`, [book.id]);
   assert.deepEqual(await shown(), []);
 });
+
+test("a reply to the interviewer is no answer: it is not up for review and no fault, and practice with a withdrawn book is hidden", async () => {
+  const [book] = await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title) VALUES ($1, $1, (SELECT name FROM collections WHERE members = '{}' LIMIT 1), 'pdf', 1, 0, 'Quiet Machines') RETURNING id`, [`practice-${tag}`]);
+  const run = await answer(), waiting = async () => (await call(ann, "/reviews")).data.waiting, all = await waiting();
+  await q(`UPDATE agent_runs SET made_with = '{"persona": "interviewer"}', checks = '{"answered": false, "marked": true, "complete": true, "claims": 4, "supported": 2, "unsupported": [], "labels": {"outcome": "marked", "failure": "none"}}' WHERE id = $1`, [run]);
+  assert.equal(await waiting(), all - 1);
+  const [talk] = (await call(ann, `/quality/conversations?run=${run}`)).data.conversations;
+  assert.deepEqual(talk.failures, ["marked"]);
+  assert.ok(!talk.claims, "its points are no statements of an answer");
+  assert.ok(!(await call(ann, "/quality/conversations?show=look")).data.conversations.some((c: any) => c.id === run));
+  await q(`UPDATE agent_runs SET steps = $2 WHERE id = $1`, [run, JSON.stringify([{ name: "suggest", text: "", exercise: { question: "Q?", points: [{ text: "From the book", documents: [Number(book.id)] }] } }])]);
+  assert.equal((await call(ann, `/threads/${run}`)).data[0].steps[0].exercise.question, "Q?");
+  await q(`DELETE FROM documents WHERE id = $1`, [book.id]);
+  assert.deepEqual((await call(ann, `/threads/${run}`)).data[0].steps, []);
+});

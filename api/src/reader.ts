@@ -1,8 +1,11 @@
 // Reader state: page text, highlights, bookmarks, and the event log the recommender learns from.
 import type { FastifyInstance } from "fastify";
+import { coach } from "./coach.ts";
 import { rows, VISIBLE } from "./db.ts";
 
 export async function reader(app: FastifyInstance) {
+  await app.register(coach); // what a reader keeps for interviews, which is reader state too
+
   app.get<{ Params: { id: string; page: string } }>("/pages/:id/:page", async (req, reply) => {
     const [p] = await rows(`SELECT p.text FROM pages p JOIN documents d ON d.id = p.document_id WHERE ${VISIBLE} AND p.document_id = $2 AND p.page_no = $3`,
       [req.user, Number(req.params.id) || 0, Number(req.params.page) || 0]);

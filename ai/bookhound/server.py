@@ -8,14 +8,15 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from starlette.routing import Match
 
 from . import db, errors, evals, lifecycle, log, measures, tracing
-from .agent import ask, authors, live, personal, spelling, warmth
+from .agent import ask, authors, coach, interviewer, live, personal, spelling, warmth
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
@@ -125,13 +126,24 @@ class SearchIn(BaseModel):
 
 
 class AskIn(BaseModel):
-    question: str = Field(min_length=2, max_length=2000)
+    question: str = Field(min_length=2, max_length=4000)  # more than 2000 only for a reply to the interviewer, because an explanation takes room
     document_id: int | None = None
     page: int | None = None
     notebook_id: int | None = None
     thread_id: uuid.UUID | None = None
     history: list[dict] = []
     once: personal.Profile | None = None  # wishes for this answer only. They are not saved
+    persona: Literal["coach", "exec"] | None = None  # who answers. A typed name such as @coach does the same for one question
+    talk: Literal["short", "long"] = "short"  # half a minute or two minutes, for the coach
+    reply_to: str | None = Field(None, max_length=300)  # the question of the interviewer that is open on the page
+    read_as: Literal["question", "explanation"] | None = None  # when a reply was read the wrong way
+    practice: int | None = None  # the reply is for this question of the page Practise
+
+    @model_validator(mode="after")
+    def _short_question(self):
+        if len(self.question) > 2000 and not (self.reply_to or self.practice):
+            raise ValueError("A question can have 2000 characters.")
+        return self
 
 
 @app.get("/health")
@@ -177,9 +189,23 @@ def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
     if body.once:
         _may_personalise()
+    if (body.persona or body.reply_to or body.practice) and not coach.is_on():
+        raise HTTPException(404, "The owner has not turned this on.")
+    practised = interviewer.saved(x_user, body.practice) if body.practice else None
+    if body.practice and not practised:
+        raise HTTPException(404, "This question is no longer kept for practice.")
+    question, by_name = personal.called(body.question) if coach.is_on() else (body.question, "")
+    persona = by_name or body.persona or ("coach" if body.reply_to or practised else "")
     profile = personal.load(x_user)[0] if settings().personalise_ask else personal.Profile()
-    notes = personal.compile(profile, body.once)
-    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups, notes=notes, warm=warmth.of(profile, x_user)))
+    notes = personal.compile(profile, body.once, persona)
+    return _answering(x_user, lambda emit: ask(question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups or bool(persona), notes=notes,
+                                                  warm=warmth.of(profile, x_user), persona=persona, long=body.talk == "long", reply_to=body.reply_to or "", read_as=body.read_as or ("question" if by_name else ""), practised=practised))
+
+
+@app.get("/personas")
+def my_personas():
+    """The agents that a reader can call, for the + and the @ of the question box. Empty when the owner has not turned them on. The names are there all the same, because saved answers show who wrote them."""
+    return {"agents": personal.AGENTS if coach.is_on() else [], "names": personal.WRITERS}
 
 
 def _answering(user: str, make) -> StreamingResponse:

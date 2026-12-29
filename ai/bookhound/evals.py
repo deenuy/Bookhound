@@ -20,7 +20,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from . import db, prompts, provenance, tracing
-from .agent import ask, authors, nodes
+from .agent import ask, authors, coach, nodes
 from .agent.personal import Notes
 from .config import settings
 from .ingestion.check import check
@@ -89,8 +89,8 @@ def _right(g: dict) -> list:
 def _save(suite: str, metrics: dict, failures: list, scores: dict | None = None, cases: list[dict] = (), **config) -> dict:
     """`scores` are the figures that also have a name in measures.SCORES. `cases` is the result of each question, so that two runs can be lined up."""
     s = settings()
-    reader = config.pop("reader", "")
-    config |= {"made_with": provenance.made_with() | ({"reader": reader} if reader else {})}
+    reader, persona = config.pop("reader", ""), config.pop("persona", "")
+    config |= {"made_with": provenance.made_with(persona) | ({"reader": reader} if reader else {})}
     config |= {"embed": s.embed_name, "chat": "offline" if models.is_offline() else s.chat_model, "rerank": s.rerank_model}
     db.rows("INSERT INTO eval_runs (suite, config, metrics, failures, cases) VALUES (%s,%s,%s,%s,%s)", (suite, Jsonb(config), Jsonb(metrics), Jsonb(failures), Jsonb(list(cases))))
     with tracing.trace(f"eval: {suite}", "evaluator", input=config, output=metrics):
@@ -185,6 +185,38 @@ def answers(include_unreviewed: bool = False, times: int = 1, notes: Notes = Not
         metrics["held out questions passed"] = round(sum(map(sum, held)) / sum(map(len, held)), 3)
     ranges = {"cites the right page": interval(sum(bool(r["cited_right_page"]) for r in yes), len(yes)), "declines when it should": interval(sum(not r["answered"] for r in no), len(no))}
     return _save("answers", metrics, failures, cases=[{"question": q, "passed": p} for q, p in passed.items()], set=provenance.questions(golden), times=times, left_out=approved()[1], questions=len(golden), answers=len(rows), answerable=len(yes), range=ranges, unreviewed=include_unreviewed, reader=notes.mark, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+
+
+SPOKEN = {False: (15, 50), True: (60, 170)}  # seconds that an answer may take to say, short and long, with some room on both sides
+
+
+def _spoken_faults(r: dict, steps: list[dict], long: bool) -> list[str]:
+    """What code can hold against an answer of the coach. Whether it is right is asked by eval answers, on the same search and the same check."""
+    script = next((b for b in r["answer_blocks"] or [] if b["type"] == "script"), None)
+    if not script:
+        return ["nothing to say aloud"]
+    n, (least, most) = coach.counts([s["text"] for s in script["sentences"]]), SPOKEN[long]
+    set_ = next((s for s in steps if s["name"] == "suggest"), {})
+    return [why for why, found in (("too short", n["seconds"] < least), ("too long", n["seconds"] > most), ("a sentence too long for one breath", n["long"] > 0), ("unsupported statement", bool(r["checks"]["unsupported"])),
+                                   ("no question to practise", not set_.get("exercise") and not set_.get("interview"))) if found]
+
+
+def coached() -> dict:
+    """The interview coach on its own questions, from coach.jsonl: is there something to say, in the time and in short sentences, is all of it backed, and does a question to practise follow?
+    Nothing is kept with the conversations."""
+    items, rows, failures, cases = _items("coach.jsonl"), [], [], []
+    for i in items:
+        events: list[dict] = []
+        r = ask(i["question"], Scope(USER), emit=events.append, persona="coach", long=i["long"], follow_ups=True, keep=False)
+        steps = [e for e in events if e["type"] == "step"]
+        wrong = _spoken_faults(r, steps, i["long"]) if i["answerable"] and r["checks"]["answered"] else ["refused"] if i["answerable"] else ["should have declined"] if r["checks"]["answered"] else []
+        rows.append({"wrong": wrong, "answered": r["checks"]["answered"], "claims": r["checks"]["claims"], "supported": r["checks"].get("supported", 0), "data": any(s.get("exercise") for s in steps), "ms": r["latency_ms"]})
+        cases.append({"question": f"{i['question']}{' (two minutes)' if i['long'] else ''}", "passed": [not wrong]})
+        failures += [{"question": cases[-1]["question"], "cause": ", ".join(wrong)}] if wrong else []
+    claims, spoke = sum(x["claims"] for x in rows), [x for x in rows if x["answered"]]
+    metrics = {"passed": round(sum(not x["wrong"] for x in rows) / len(rows), 3), "statements supported": round(sum(x["supported"] for x in rows) / claims, 3) if claims else None,
+               "with made-up data to practise on": _rate(spoke, "data") if spoke else None, "p50_ms": statistics.median(x["ms"] for x in rows), "failure causes": dict(Counter(w for x in rows for w in x["wrong"]))}
+    return _save("coach", metrics, failures, cases=cases, persona="coach", set=provenance.questions(items), questions=len(items))
 
 
 def compare(suite: str) -> dict | None:
@@ -353,7 +385,7 @@ def checker() -> dict:
         metrics |= {f"accepts good claims, {name}": accepts and round(accepts, 3), f"rejects bad claims, {name}": rejects and round(rejects, 3)}
     # Only what the model judged. A missing citation is found by code, which does not need correcting.
     seen = passed = 0
-    for r in db.rows("SELECT checks FROM agent_runs WHERE user_id <> %s AND created_at > now() - interval '30 days' AND (checks->>'claims')::int > 0", (USER,)):
+    for r in db.rows("SELECT checks FROM agent_runs WHERE user_id <> %s AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '30 days' AND (checks->>'claims')::int > 0", (USER,)):
         c = r["checks"]
         if c.get("complete", True):
             by_code = sum(u["reason"] in ("has no citation", "cites a passage that does not exist") for u in c["unsupported"])
@@ -370,7 +402,7 @@ def checker() -> dict:
 def draft_claims(n: int = 40) -> int:
     """Claims from real answers with the passage they cite, for a person to label. The checker's own view is left out, so it can not sway anyone."""
     have, bad, good = {i["claim"] for i in _items("decisions.jsonl")}, [], []
-    for r in db.rows("SELECT answer, sources, checks FROM agent_runs WHERE user_id <> %s AND (checks->>'claims')::int > 0 ORDER BY random() LIMIT 400", (USER,)):
+    for r in db.rows("SELECT answer, sources, checks FROM agent_runs WHERE user_id <> %s AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND (checks->>'claims')::int > 0 ORDER BY random() LIMIT 400", (USER,)):
         doubted = {u["text"] for u in r["checks"]["unsupported"]}
         for c in nodes.split_claims(r["answer"]):
             passage = next((s["text"] for s in r["sources"] if [s["n"]] == c["refs"]), "")

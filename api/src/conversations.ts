@@ -9,11 +9,11 @@ export const trace = (run: string) => link(`traces/${run.replaceAll("-", "")}`);
 
 const PAGE = 20;
 // The same rule as `failure` in ai/bookhound/measures.py, and older answers without labels are judged by their unsupported statements. To refuse is no fault.
-// A question turned away or asked back is named as such, and not as "no fault found": whether the turn-away was right is for the reader's thumb to say.
+// A question turned away or asked back, and a reply that the interviewer marked, is named as such, and not as "no fault found": whether the turn-away was right is for the reader's thumb to say.
 const FAILURE = `CASE WHEN r.answer IS NULL THEN CASE WHEN r.created_at < now() - interval '10 minutes' THEN 'stopped' ELSE 'running' END
-  WHEN r.checks->'labels'->>'outcome' IN ('outside', 'asked_back') THEN r.checks->'labels'->>'outcome'
+  WHEN r.checks->'labels'->>'outcome' IN ('outside', 'asked_back', 'marked') THEN r.checks->'labels'->>'outcome'
   ELSE coalesce(r.checks->'labels'->>'failure', CASE WHEN jsonb_array_length(coalesce(r.checks->'unsupported', '[]')) > 0 THEN 'unsupported' ELSE 'none' END) END`;
-const SHOW = { all: "true", look: `bool_or(r.feedback < 0 OR ${FAILURE} NOT IN ('none', 'running', 'outside', 'asked_back'))`, down: "bool_or(r.feedback < 0)" };
+const SHOW = { all: "true", look: `bool_or(r.feedback < 0 OR ${FAILURE} NOT IN ('none', 'running', 'outside', 'asked_back', 'marked'))`, down: "bool_or(r.feedback < 0)" };
 
 export type Answer = { id: string; question: string; at: string; ms: number | null; tokens_in: number; tokens_out: number; calls: number; calls_failed: number; claims: number | null; supported: number | null;
   failure: string; outcome: string | null; outlier: string | null; measured: Record<string, number | boolean>; vote: number; reasons: string[]; reviewed: boolean | null; personal: boolean; version: string | null };
@@ -42,7 +42,7 @@ export async function conversations(app: FastifyInstance) {
                  FROM model_calls WHERE run_id IN (SELECT id FROM mine) AND purpose NOT IN ('analyse', 'judge') GROUP BY 1)
       SELECT coalesce(r.thread_id, r.id) AS conversation, r.id, r.question, r.created_at AS at, r.latency_ms AS ms,
              coalesce(c.tokens_in, 0) AS tokens_in, coalesce(c.tokens_out, 0) AS tokens_out, coalesce(c.calls, 0) AS calls, coalesce(c.calls_failed, 0) AS calls_failed,
-             CASE WHEN (r.checks->>'complete')::boolean THEN (r.checks->>'claims')::int END AS claims, CASE WHEN (r.checks->>'complete')::boolean THEN (r.checks->>'supported')::int END AS supported,
+             CASE WHEN (r.checks->>'complete')::boolean AND r.checks->>'marked' IS NULL THEN (r.checks->>'claims')::int END AS claims, CASE WHEN (r.checks->>'complete')::boolean AND r.checks->>'marked' IS NULL THEN (r.checks->>'supported')::int END AS supported,
              ${FAILURE} AS failure, r.checks->'labels'->>'outcome' AS outcome, r.checks->'labels'->>'outlier' AS outlier, coalesce(r.checks->'measured', '{}') AS measured,
              coalesce(r.feedback, 0) AS vote, coalesce(f.reasons, '{}') AS reasons, v.good AS reviewed, r.made_with ? 'reader' AS personal, r.made_with->>'app' AS version
       FROM mine r LEFT JOIN cost c ON c.run_id = r.id LEFT JOIN answer_feedback f ON f.run_id = r.id AND f.user_id = r.user_id LEFT JOIN reviews v ON v.run_id = r.id

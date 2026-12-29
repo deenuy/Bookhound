@@ -14,6 +14,7 @@ class Kind:
     allowed: tuple[str, ...]            # block types, in the order in which they are shown
     required: tuple[str, ...] = ()
     fields: tuple[str, ...] = ()        # what the model fills in, see blocks.FIELDS. Empty: code writes the answer
+    prompt: str = "write_blocks"        # the instructions that go with the form, a name from prompts.CURRENT
 
 
 KINDS = {
@@ -26,6 +27,17 @@ KINDS = {
     "navigational": Kind(("summary", "book_list", "markdown"), ("book_list",), ("books",)),
     "unanswerable": Kind(("abstain",), ("abstain",)),
     "chit_chat": Kind(("markdown",), ("markdown",)),
+    # An answer to say aloud, for the interview coach (coach.py). `_plain` never chooses one of these.
+    "spoken": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "script", "diagram", "points"), "coach_write"),
+    "spoken_long": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "beats", "diagram", "points"), "coach_write"),
+    "spoken_design": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "design", "diagram", "points"), "coach_write"),
+    "spoken_versus": Kind(("summary", "script", "compare_table", "markdown"), ("summary", "script", "compare_table"), ("headline", "script", "table", "points"), "coach_write"),  # two things side by side say more in a table
+    "spoken_versus_long": Kind(("summary", "script", "compare_table", "markdown"), ("summary", "script", "compare_table"), ("headline", "beats", "table", "points"), "coach_write"),
+    # A briefing for an executive (executive.py): for a decision, to explain something, and on what can go wrong.
+    "brief": Kind(("brief", "compare_table", "markdown"), ("brief",), ("so_what", "reasons", "table", "pick", "needs"), "exec_write"),
+    "brief_explained": Kind(("brief", "markdown"), ("brief",), ("so_what", "means"), "exec_write"),
+    "brief_risks": Kind(("brief", "markdown"), ("brief",), ("so_what", "risks", "needs"), "exec_write"),
+    "marks": Kind(("marks",), ("marks",)),  # what the interviewer says to a reply (interviewer.py)
 }  # A follow-up has no entry: it takes the kind of the question it stands for.
 
 THING = r"(?:books?|papers?|titles?|documents?|articles?|reports?|slides)"

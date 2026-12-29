@@ -8,6 +8,11 @@ export type Block =
   | { type: "passage_quote"; text: string; document_id: number; page: number; title: string; citations: Ref[] }
   | { type: "book_list"; items: { document_id: number; title: string; authors: string[]; year?: number | null; citations: Ref[] }[] }
   | { type: "steps"; items: Said[] }
+  | { type: "script"; sentences: Said[]; /** The parts of a long one. `start` is the place of its first sentence */ parts?: { title: string; start: number }[] }
+  | { type: "diagram"; arrows: (Said & { source: string; label: string; target: string })[] }
+  | { type: "marks"; question: string; points: (Said & { said: "yes" | "partly" | "no" | "opposite" })[]; mistakes: (Said & { said: string })[]; better?: Said | null; worked: (Said & { here?: string })[]; result?: string;
+      marks: { name: string; score?: number | null; reason: string }[]; total?: number | null; most?: number | null; next?: string | null }
+  | { type: "brief"; mode: "decision" | "explain" | "risk"; so_what?: Said | null; reasons: Said[]; /** A judgement and no statement of a page. It is shown only when `settled`, which says that the reasons were checked */ pick?: { option: string; text: string } | null; /** Why nothing is suggested */ open?: string; needs: string[]; numbers: (Said & { origin: "page" | "yours" })[]; settled?: boolean }
   | { type: "abstain"; reason: string; library_boundary: string }
   | { type: "markdown"; text: string; citations?: Ref[]; own?: boolean };
 export type FollowUp = { label: string; query: string };
@@ -21,6 +26,10 @@ const CHECKS: Record<Block["type"], (b: any) => boolean> = {
   passage_quote: (b) => text(b.text) && text(b.title) && refs(b.citations),
   book_list: (b) => all(b.items, (i) => Number.isInteger(i?.document_id) && text(i.title) && Array.isArray(i.authors) && refs(i.citations)),
   steps: (b) => all(b.items, said),
+  script: (b) => all(b.sentences, said) && (b.parts === undefined || (Array.isArray(b.parts) && b.parts.every((p: any) => text(p?.title) && Number.isInteger(p.start)))),
+  diagram: (b) => all(b.arrows, (a) => said(a) && text(a.source) && text(a.label) && text(a.target)),
+  marks: (b) => text(b.question) && [b.points, b.mistakes, b.worked].every((xs) => Array.isArray(xs) && xs.every(said)) && (b.better == null || said(b.better)) && Array.isArray(b.marks) && b.marks.every((m: any) => text(m?.name) && text(m.reason)),
+  brief: (b) => ["decision", "explain", "risk"].includes(b.mode) && (b.so_what == null || said(b.so_what)) && (b.pick == null || text(b.pick.text)) && Array.isArray(b.reasons) && b.reasons.every(said) && Array.isArray(b.needs) && b.needs.every(text) && Array.isArray(b.numbers) && b.numbers.every(said),
   abstain: (b) => text(b.reason) && text(b.library_boundary),
   markdown: (b) => text(b.text),
 };
@@ -34,11 +43,14 @@ type Page = { n: number; page: number; document_id?: number; title?: string };
 const CODE = /(```[\s\S]*?(?:```|$)|`[^`]*`)/, MARK = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
 const inText = (t: string) => t.split(CODE).flatMap((x, i) => (i % 2 ? [] : [...x.matchAll(MARK)].flatMap((m) => m[1].split(",").map(Number))));
 
+/** The statements in the marks of a reply, in the order in which the page shows them: right, missing, to correct, to say next time, worked answer. */
+export const inMarks = (b: Extract<Block, { type: "marks" }>): Said[][] => [b.points.filter((p) => p.said === "yes"), b.points.filter((p) => p.said === "no" || p.said === "partly"), [...b.points.filter((p) => p.said === "opposite"), ...b.mistakes], b.better ? [b.better] : [], b.worked];
+
 /** The passages that are cited, in the order in which they are read. */
 function read(answer: string, shown: Block[] | null): number[] {
   const of = (xs?: { citations?: Ref[] }[]) => (xs ?? []).flatMap((x) => (x.citations ?? []).map((c) => c.n));
-  return shown?.flatMap((b) => (b.type === "summary" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items)
-    : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
+  return shown?.flatMap((b) => (b.type === "summary" || b.type === "script" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items) : b.type === "diagram" ? of(b.arrows)
+    : b.type === "brief" ? of([...(b.so_what ? [b.so_what] : []), ...b.reasons]) : b.type === "marks" ? of(inMarks(b).flat()) : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
 }
 
 /** The notes of an answer: 1 is the page that is cited first. A page has one note, also when several of its passages are cited.
@@ -64,3 +76,11 @@ export function numbered<T extends { answer: string; blocks?: unknown; sources: 
 
 /** The questions to ask next. An answer from before there were labels has the questions alone. */
 export const followUps = (step?: { follow_ups?: FollowUp[]; questions?: string[] }): FollowUp[] => step?.follow_ups ?? step?.questions?.map((q) => ({ label: q, query: q })) ?? [];
+
+const PACE = 135; // words a minute, a calm speaking voice. The same as in ai/bookhound/agent/coach.py
+
+/** How long a script takes to say, as "68 words, about 30 seconds". */
+export function spoken(sentences: { text: string }[]) {
+  const words = sentences.reduce((n, s) => n + (s.text.match(/[\p{L}\p{N}]+(?:[-'’.][\p{L}\p{N}]+)*/gu)?.length ?? 0), 0), seconds = Math.max(5, Math.round((words * 60) / PACE / 5) * 5);
+  return `${words} ${words === 1 ? "word" : "words"}, about ${seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 30) / 2} minutes`}`;
+}

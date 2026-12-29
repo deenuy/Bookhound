@@ -46,8 +46,8 @@ def by_rule(question: str) -> Outside | None:
     return "live" if NOW.search(question) and CHANGES.search(question) and not EXPLAINS.search(question) else None
 
 
-def outside(question: str, earlier: list[str] = (), book_open: bool = False) -> Outside | None:
-    """Why this is no question for the books, or None when it is one."""
+def outside(question: str, earlier: list[str] = (), book_open: bool = False, wants: str = "") -> Outside | None:
+    """Why this is no question for the books, or None when it is one. `wants` is a line of a persona on what its reader is here for."""
     if not settings().books_only:
         return None
     if found := by_rule(question):
@@ -56,6 +56,7 @@ def outside(question: str, earlier: list[str] = (), book_open: bool = False) -> 
         return None
     said = f"The question before it: {earlier[0]}\n" if earlier else ""
     said += "The reader has a book open, and \"this\" or \"it\" can mean that book.\n" if book_open else ""
+    said += wants
     try:
         about = models.ask_json("guard", Guard, prompts.get("guard"), f"{said}Question: {question}").about
     except Exception as e:

@@ -1,0 +1,11 @@
+/* Calling an agent from the question box */
+.at { position: relative; flex: none; } .plus { width: 36px; height: 36px; margin: 2px 0; }
+.list { position: absolute; bottom: calc(100% + 16px); left: 0; z-index: 12; width: min(340px, calc(100vw - 48px)); max-height: min(360px, 60vh); overflow-y: auto; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--bh-border-card); border-radius: 18px; background: var(--bh-bg-card); box-shadow: 0 6px 24px #0000002e; text-align: left; } .below { top: calc(100% + 16px); bottom: auto; }
+.list p { margin: 0; padding: 4px 12px; font-size: 13px; color: var(--bh-ink-muted); } .list > div { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--bh-border-subtle); }
+.list :is(button, li) { display: grid; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; font-size: 15px; font-weight: 450; line-height: 1.4; text-align: left; white-space: normal; cursor: pointer; } .list b { font-weight: 550; } .list span { font-size: 13px; font-weight: 400; color: var(--bh-ink-muted); }
+.list li[aria-selected="true"] { background: var(--bh-bg-hover); } .list button[aria-checked="true"] { background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); } .list button[aria-checked="true"] span { color: inherit; }
+/* As high as one line of the field, so that the box keeps its place */
+.chip { display: inline-flex; align-items: center; flex: 0 1 auto; gap: 6px; min-width: 0; max-width: 45%; height: 32px; margin: 4px 0; padding: 0 2px 0 10px; border-radius: 999px; background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); font-size: 14px; } .chip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; } .chip > :global(.icon) { width: 16px; height: 16px; } .chip button { width: 28px; height: 28px; color: inherit; } .chip button :global(.icon) { width: 14px; height: 14px; }
+@media (max-width: 560px) { .chip > :global(.icon) { display: none; } }
+/* The box of the home page breaks into two rows on a phone: the text first, and the agent beside the switch below it */
+@media (max-width: 760px) { :global(.composer) > .at { margin-right: auto; } :global(.composer) > .at ~ input { order: -1; } :global(.composer) > .chip { max-width: 100%; margin-right: auto; } }

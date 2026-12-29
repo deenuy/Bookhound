@@ -1,4 +1,4 @@
-"""The seven steps of the graph. Each takes the state and returns what changed."""
+"""The steps of the graph. Each takes the state and returns what changed."""
 import re
 import textwrap
 import time
@@ -12,7 +12,7 @@ from ..config import settings
 from ..llm import decide, models, offline
 from ..retrieval import search
 from ..tools import ToolCall
-from . import authors, blocks, kinds, personal
+from . import authors, blocks, kinds, numbers, personal
 from . import guard as door
 from .state import FollowUps, Plan, Reflection, State, Verdicts
 
@@ -40,7 +40,7 @@ def guard(s: State) -> State:
     """Lets questions for the books through. What no book can answer ends here, with a reply that code wrote. See guard.py."""
     if settings().answer_mode == "blocks" and kinds.small_talk(s["question"]):
         return {"outside": None}  # `author` greets back
-    why = door.outside(s["question"], s.get("earlier", []), bool(s["scope"].document_id))
+    why = door.outside(s["question"], s.get("earlier", []), bool(s["scope"].document_id), s.get("door", ""))
     if settings().books_only:
         tracing.note(guard=tracing.Code(why or "books"))
     if not why:
@@ -118,7 +118,7 @@ def plan(s: State) -> State:
         if n:
             context += f"\nThe books {n.whose} are chosen already, and every search looks only there. Search for the topic, without the name."
         try:
-            p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST) + _reader(s).plan, f"{context}\n\nQuestion: {q}")
+            p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST) + s.get("cover", "") + _reader(s).plan, f"{context}\n\nQuestion: {q}")
         except Exception as e:  # a failed plan degrades to plain search
             _log.warning("plan.failed", exc=e, component="agent", code=errors.classify(e).code)
             _step("plan", f"Planner failed, searching directly ({type(e).__name__})")
@@ -300,13 +300,14 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
     from .graph import MAX_SECONDS
     size = _size(s, part=not show)
     form, maker, emit, wrong = blocks.form(kind, things, size), blocks.Maker(s["evidence"]), get_stream_writer(), ""
-    system = prompts.get("write_blocks", fields=blocks.told(kind, things, size)) + _reader(s).write
+    name = kinds.KINDS[kind].prompt
+    system = prompts.get(name, fields=blocks.told(kind, things, size)) + _reader(s).write
     for attempt in (1, 2):
         if attempt == 2 and time.monotonic() - s["started"] > MAX_SECONDS:
             return None
         text, shown, looked = "", None, time.monotonic()
         try:
-            stream = models.stream_json("write_blocks", form, system, asked + (f"\n\nYour last form could not be used: {wrong}. Fill it in again." if wrong else ""))
+            stream = models.stream_json(name, form, system, asked + (f"\n\nYour last form could not be used: {wrong}. Fill it in again." if wrong else ""))
             for t in stream:
                 text += t
                 if NO_ANSWER.match(text):
@@ -349,7 +350,7 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
 def _in_blocks(s: State, kind: str, critique: list[dict]) -> State | None:
     emit = get_stream_writer()
     emit({"type": "reset"})
-    things = kinds.compared(s["question"], s.get("named"), s.get("asked", "")) if kind == "comparison" else []
+    things = kinds.compared(s["question"], s.get("named"), s.get("asked", "")) if "table" in kinds.KINDS[kind].fields else []
     r = _fill(s, kind, things, _prompt(s, s["question"]) + _repairs(s, critique))
     if r is None:
         return None
@@ -539,7 +540,8 @@ def _claims(s: State) -> list[dict]:
 
 
 def verify(s: State) -> State:
-    """Five checks, cheapest first: citations exist, sentences are cited, a table entry is about its column, a named person is in the cited books, cited passages support the claim."""
+    """Five checks, cheapest first: citations exist, sentences are cited, a table entry is about its column, a named person is in the cited books, cited passages support the claim.
+    A briefing has one more before the last: each number stands in a cited passage or in the words of the reader."""
     if s["answer"].startswith(NOT_FOUND):
         return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
     claims, n = [c for c in _claims(s) if c["refs"] or not GAP.match(c["text"])], len(s["evidence"])
@@ -554,6 +556,8 @@ def verify(s: State) -> State:
             c["ok"], c["reason"] = False, f"this is about {astray[c['text']]}, which has a column of its own"
         elif wrong := _credited_wrongly(c, s):
             c["ok"], c["reason"] = False, wrong
+        elif "typed" in s and (odd := numbers.unknown(c["text"], " ".join([s["typed"], *(s["evidence"][r - 1]["text"] for r in c["refs"])]))):
+            c["ok"], c["reason"] = False, f"{numbers.UNKNOWN}: {', '.join(odd)}"
     to_check = [(i, c) for i, c in enumerate(claims) if c["ok"]]
     checked = True
     if to_check and models.is_offline():
@@ -579,24 +583,44 @@ def verify(s: State) -> State:
     checks = {"answered": True, "claims": len(claims), "supported": len(claims) - len(bad), "unsupported": bad, "complete": checked}
     _step("verify", (f"{len(claims) - len(bad)} of {len(claims)} supported" if checked else "The support check did not finish"))
     out = {"checks": checks, "checked": time.monotonic(), "revisions": s["revisions"] + 1}
+    if s.get("open"):  # a reply to the interviewer. Its marks follow from the points that are backed
+        from . import interviewer
+        return out | interviewer.finish(s, checks)
     from .graph import after_verify
-    return out if not bad or after_verify(s | out) == "write" else out | _withdrawn(s, checks)
+    arrows = {x.text for b in blocks.read(s["answer_blocks"]) if b.type == "diagram" for x in blocks.statements(b)}
+    only_arrows = bad and all(c["text"] in arrows for c in bad)  # a picture without one arrow is still right, and a second draft would cost a minute
+    if bad and not only_arrows and after_verify(s | out) == "write":
+        return out
+    out |= _withdrawn(s, checks) if bad else {}
+    if any(b["type"] == "brief" for b in s["answer_blocks"] or []):  # no second draft is left, so now it is known what the reasons carry
+        from . import executive
+        out |= executive.settle(s | out)
+    return out
 
 
 def _withdrawn(s: State, checks: dict) -> State:
-    """No second try is left. In a table a wrong entry reads like a fact about the thing above it, so it goes. A sentence stays, and the reader is told which one it is.
+    """No second try is left. In a table a wrong entry reads like a fact about the thing above it, and in a picture nobody sees that an arrow is in doubt, so both go. A sentence stays, and the reader is told which one it is.
     The counts are then about the answer that is shown, and what went is kept beside them."""
     made, wrong = blocks.read(s["answer_blocks"]), {c["text"] for c in checks["unsupported"]}
-    gone = {x.text for b in made if b.type == "compare_table" for x in blocks.statements(b)} & wrong
+    kinds_of = {x.text: b.type for b in made if b.type in ("compare_table", "diagram") for x in blocks.statements(b)}
+    gone = kinds_of.keys() & wrong
     if not gone:
         return {}
     left = blocks.withdraw(made, gone)
-    before, after = (blocks.as_text([b for b in x if b.type == "compare_table"]) for x in (made, left))
-    taken = [c for c in checks["unsupported"] if c["text"] in gone]
-    _step("verify", f"Entries that no passage backs, now Not covered: {len(taken)}")
-    kept = any(b.type == "compare_table" for b in left)
-    return {"answer_blocks": blocks.dump(left), "answer": s["answer"].replace(before, after).replace("\n\n\n\n", "\n\n").strip(), "format": s["format"] | {"ok": s["format"]["ok"] and kept},
-            "checks": checks | {"claims": checks["claims"] - len(taken), "unsupported": [c for c in checks["unsupported"] if c["text"] not in gone], "withdrawn": taken}}
+    answer = s["answer"]
+    for t in {kinds_of[x] for x in gone}:
+        before, after = (blocks.as_text([b for b in x if b.type == t]) for x in (made, left))
+        answer = answer.replace(before, after)
+    taken = [c | ({"of": "diagram"} if kinds_of[c["text"]] == "diagram" else {}) for c in checks["unsupported"] if c["text"] in gone]
+    if arrows := sum("of" in c for c in taken):
+        _step("verify", f"Arrows that no passage backs, left out: {arrows}")
+    if entries := len(taken) - arrows:
+        _step("verify", f"Entries that no passage backs, now Not covered: {entries}")
+    kept = all(any(b.type == "compare_table" for b in x) for x in (made, left)) or not any(b.type == "compare_table" for b in made)
+    count = lambda x: sum(len(blocks.statements(b)) for b in x if b.type == "diagram")  # noqa: E731
+    loose = max(0, count(made) - count(left) - arrows)  # backed, and no longer in the picture, because an arrow between is gone
+    return {"answer_blocks": blocks.dump(left), "answer": answer.replace("\n\n\n\n", "\n\n").strip(), "format": s["format"] | {"ok": s["format"]["ok"] and kept},
+            "checks": checks | {"claims": checks["claims"] - len(taken) - loose, "supported": checks["supported"] - loose, "unsupported": [c for c in checks["unsupported"] if c["text"] not in gone], "withdrawn": taken}}
 
 
 MAX_LABEL = 60

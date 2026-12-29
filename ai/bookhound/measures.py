@@ -35,7 +35,7 @@ SCORES = {
     "topic": ("", "answer", "What most of the cited books are about, or unclear. Never a guess."),
     "intent": ("", "answer", "Asked for an author's words, about one document that was open or named, or about the whole library."),
     "answer_kind": ("", "answer", "Which form of answer the question asks for, such as a comparison, a definition or a list of books."),
-    "outcome": ("", "answer", "Answered, partly, refused, or a question back to the reader. To refuse can be right."),
+    "outcome": ("", "answer", "Answered, partly, refused, a question back to the reader, or the marks for a reply to the interviewer. To refuse can be right."),
     "failure": ("", "answer", "The first fault that code can prove: a wrong credit, an unsupported statement, or a check that did not finish."),
     "outlier": ("", "answer", "Unusual, which is not the same as wrong: slow, or every round was used."),
     "latency": ("", "trace", "Langfuse times every trace and every step."),
@@ -84,7 +84,7 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
     checks, named, out = state["checks"], state.get("named"), {}
     if calls[1]:
         out["arguments_valid"] = calls[0] == calls[1]
-    if checks.get("asked_back") or checks.get("outside"):  # no answer was tried
+    if checks.get("asked_back") or checks.get("outside") or checks.get("marked"):  # no answer was tried
         return out
     if named and named.status == "known" and state["evidence"]:
         out["constraint_preserved"] = all(e["document_id"] in named.documents for e in state["evidence"])
@@ -94,7 +94,7 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
     if (form := state.get("format")) and settings().answer_mode == "blocks":
         out["format_compliance"] = form["ok"]
     if state.get("kind") == "comparison" and checks["claims"]:
-        out["cells_withdrawn"] = float(len(checks.get("withdrawn", [])))
+        out["cells_withdrawn"] = float(sum("of" not in c for c in checks.get("withdrawn", [])))
     if checks["claims"] and checks.get("complete"):  # an unfinished check would count what it did not read as supported
         out["citation_support"] = checks["supported"] / checks["claims"]
     return out
@@ -112,15 +112,15 @@ def labels(state: dict, topics: list[list[str]], ms: int) -> dict[str, str]:
     return {"topic": counted[0][0] if clear else "unclear",
             "intent": "author" if named and not named.titles else "document" if named or scope.document_id else "library",
             **({"answer_kind": state["kind"]} if state.get("kind") else {}),
-            "outcome": "asked_back" if checks.get("asked_back") else "outside" if checks.get("outside") else "refused" if not checks["answered"] else "partly" if state.get("gaps") else "answered",
+            "outcome": "asked_back" if checks.get("asked_back") else "outside" if checks.get("outside") else "marked" if checks.get("marked") else "refused" if not checks["answered"] else "partly" if state.get("gaps") else "answered",
             "failure": "wrong_author" if any(r.startswith("the cited passage is not by") for r in reasons) else "unsupported" if reasons else "not_finished" if checks.get("complete") is False else "none",
             "outlier": "slow" if ms > SLOW else "all_rounds" if state.get("rounds", 0) > 2 else "none"}
 
 
 def kinds(user: str) -> dict:
-    """The reader's answers by label. Answers from before the labels are counted as such, so that a share never pretends to cover them."""
+    """The reader's answers by label, without the replies that the interviewer marked. Answers from before the labels are counted as such, so that a share never pretends to cover them."""
     rows = db.rows(f"""SELECT checks->'labels' AS labels, answer IS NULL AS stopped FROM agent_runs
-                       WHERE user_id=%s AND created_at > now() - interval '{DAYS} days' AND (answer IS NOT NULL OR created_at < now() - interval '10 minutes')""", (user,))  # one that still runs is not one that stopped
+                       WHERE user_id=%s AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '{DAYS} days' AND (answer IS NOT NULL OR created_at < now() - interval '10 minutes')""", (user,))  # one that still runs is not one that stopped
     known = [r["labels"] for r in rows if r["labels"]]
     return {"answers": len(rows), "labelled": len(known), "stopped": sum(r["stopped"] for r in rows),
             "counts": {k: Counter(x[k] for x in known).most_common() for k in ("outcome", "intent", "topic", "failure", "outlier")},
@@ -143,7 +143,7 @@ def scorecard(user: str) -> dict:
                              count(latency_ms)::int AS timed, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
                       FROM (SELECT latency_ms, coalesce(checks->'measured', '{{}}') AS m, (checks->>'claims')::int AS claims, (checks->>'supported')::int AS supported,
                                    coalesce((checks->>'complete')::boolean AND (checks->>'claims')::int > 0, false) AS whole
-                            FROM agent_runs WHERE user_id=%s AND answer IS NOT NULL AND NOT coalesce((checks->>'asked_back')::boolean, false) AND checks->>'outside' IS NULL AND created_at > now() - interval '{DAYS} days') r""", (user,))
+                            FROM agent_runs WHERE user_id=%s AND answer IS NOT NULL AND NOT coalesce((checks->>'asked_back')::boolean, false) AND checks->>'outside' IS NULL AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '{DAYS} days') r""", (user,))
     calls = db.one(f"""SELECT count(*) FILTER (WHERE m.ok)::int AS good, count(*)::int AS n FROM model_calls m JOIN agent_runs r ON r.id = m.run_id
                        WHERE r.user_id=%s AND m.purpose IN ('plan', 'reflect') AND m.created_at > now() - interval '{DAYS} days'""", (user,))
     search = db.one(f"SELECT count(*)::int AS n, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95 FROM searches WHERE user_id=%s AND created_at > now() - interval '{DAYS} days'", (user,))

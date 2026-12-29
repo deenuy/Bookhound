@@ -7,13 +7,14 @@ export type Passage = {
   why: { keyword_rank?: number; meaning_rank?: number; words: string[] };
 };
 import type { Block, FollowUp } from "./answer";
+import type { Exercise, Interview } from "./coach";
 
 export type Source = { n: number; document_id: number; title: string; doc_type: string; page: number; section: string; text: string; cited?: boolean };
-export type Step = { name: string; text: string; tool?: string; query?: string; found?: number; ms: number; parts?: string[]; books?: { id: number; title: string }[]; questions?: string[]; follow_ups?: FollowUp[]; choices?: Choice[] };
+export type Step = { name: string; text: string; tool?: string; query?: string; found?: number; ms: number; parts?: string[]; books?: { id: number; title: string }[]; questions?: string[]; follow_ups?: FollowUp[]; choices?: Choice[]; exercise?: Exercise; interview?: Interview[]; read?: "question" | "explanation"; reply_to?: string };
 /** An author the question may have meant. Choosing one asks `question`, which has the name in full. */
 export type Choice = { name: string; question: string; books: { id: number; title: string }[]; count: number };
-export type Run = { id: string; question: string; answer: string; /* null in a saved conversation while it is not finished */ /** The same answer in typed parts. Missing for answers from before there were blocks. */ answer_blocks?: Block[] | null; sources: Source[]; steps: Step[]; checks: Checks; latency_ms: number };
-export type Checks = { answered: boolean; /** The reader was asked which author is meant, so there is no answer to judge */ asked_back?: boolean; /** Why it was turned away as no question for the books */ outside?: string | null; claims: number; supported?: number; complete?: boolean; unsupported: { text: string; reason: string }[]; /** Table entries that say Not covered, because no passage backed them */ withdrawn?: { text: string; reason: string }[] };
+export type Run = { id: string; question: string; answer: string; /* null in a saved conversation while it is not finished */ /** The same answer in typed parts. Missing for answers from before there were blocks. */ answer_blocks?: Block[] | null; sources: Source[]; steps: Step[]; checks: Checks; latency_ms: number; /** Who answered, such as the interview coach. Null for Ask Bookhound itself */ persona?: string | null };
+export type Checks = { answered: boolean; /** The reader was asked which author is meant, so there is no answer to judge */ asked_back?: boolean; /** This was a reply to the interviewer, and the blocks hold its marks */ marked?: boolean; /** Why it was turned away as no question for the books */ outside?: string | null; claims: number; supported?: number; complete?: boolean; unsupported: { text: string; reason: string }[]; /** Table entries that say Not covered, because no passage backed them */ withdrawn?: { text: string; reason: string; /** An arrow of a diagram or a statement of a briefing, which was left out */ of?: "diagram" | "brief" }[] };
 export type Note = { id: number; document_id: number; kind: "highlight" | "bookmark"; page_no: number; quote: string; note: string; title: string };
 
 export type Notebook = { id: number; name: string; description: string; documents: number; has?: boolean };
@@ -26,7 +27,7 @@ export const changed = () => dispatchEvent(new Event(CHANGED));
 /** True in the desktop app when it only shows a library that runs on another computer, such as a Mac mini. */
 export const remote = () => typeof window !== "undefined" && !!window.bookhound?.remote;
 
-export function searchHref(p: { q?: string; ask?: string; run?: string; mode?: string; type?: string; nb?: number | null }) {
+export function searchHref(p: { q?: string; ask?: string; run?: string; mode?: string; type?: string; nb?: number | null; /** Who is asked, an id from GET /personas */ agent?: string }) {
   const s = new URLSearchParams();
   for (const [k, v] of Object.entries(p)) if (v) s.set(k, String(v));
   return `/search?${s}`;

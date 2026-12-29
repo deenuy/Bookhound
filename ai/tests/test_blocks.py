@@ -86,7 +86,9 @@ def test_what_a_list_of_books_should_be_about():
 
 
 def test_every_kind_has_a_form_that_can_only_hold_its_own_blocks():
-    makes = {"summary": "summary", "definition": "definition", "table": "compare_table", "steps": "steps", "details": "markdown", "quotes": "passage_quote", "books": "book_list"}
+    makes = {"summary": "summary", "definition": "definition", "table": "compare_table", "steps": "steps", "details": "markdown", "quotes": "passage_quote", "books": "book_list",
+             "headline": "summary", "script": "script", "beats": "script", "design": "script", "diagram": "diagram", "points": "markdown",
+             "so_what": "brief", "reasons": "brief", "means": "brief", "risks": "brief", "pick": "brief", "needs": "brief"}
     for name, k in kinds.KINDS.items():
         assert {makes[f] for f in k.fields} <= set(k.allowed) and set(k.required) <= set(k.allowed)
         if k.fields:
@@ -109,7 +111,7 @@ def test_the_length_that_was_chosen_sets_the_limits_of_the_form():
             if k.fields:
                 has = set(blocks.form(name, size=size).model_json_schema()["properties"]) - {"missing"}
                 assert has and all((f"`{f}`" in blocks.told(name, size=size)) == (f in has) for f in k.fields)
-                assert {"summary": "summary", "table": "table", "definition": "definition", "books": "books"}[k.fields[0]] in has
+                assert {"summary": "summary", "table": "table", "definition": "definition", "books": "books", "headline": "headline", "so_what": "so_what"}[k.fields[0]] in has
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 5, 8])
