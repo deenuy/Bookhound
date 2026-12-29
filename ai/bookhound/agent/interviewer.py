@@ -59,6 +59,19 @@ def find(question: str, asked: list[Open]) -> Open | None:
     return next((o for o in asked if " ".join(o.question.split()).lower() == want), None)
 
 
+def saved(user: str, practice: int) -> Open | None:
+    """A question that this reader practises again. The api keeps the table (api/src/coach.ts), and here it is only read."""
+    r = db.one("SELECT question, about, exercise FROM practice_questions WHERE user_id=%s AND id=%s", (user, practice))
+    return Open(r["question"], r["about"] or r["question"], r["exercise"]) if r else None
+
+
+def _allowed(x: dict, scope: Scope) -> dict:
+    """The exercise with the points that may still go to a model. A document can be deleted, closed to this reader or opted out of AI since the question was made."""
+    where, given = Scope(scope.user, for_ai=True).where()
+    fine = {r["id"] for r in db.rows(f"SELECT d.id FROM documents d WHERE d.id = ANY(%(ids)s) AND {where}", given | {"ids": list({d for p in x["points"] for d in p["documents"]})})}
+    return x | {"points": [p for p in x["points"] if set(p["documents"]) <= fine]}
+
+
 # --- is it an explanation, or a question?
 
 ASKS_FOR = re.compile(rf"^(?:{questions.ASKS}|explain|tell me|show me|compare|define|summari[sz]e|describe|give me|help me|find|list)\b", re.I)
@@ -134,7 +147,7 @@ def mark(s: State) -> State:
     nodes._step("mark", "Comparing your reply with the pages")
     if not s["evidence"] or models.is_offline():
         return form | unmarked("Your library has no passage on this question." if not s["evidence"] else "That needs a language model, and none is set up.")
-    x = o.exercise
+    x = o.exercise and _allowed(o.exercise, s["scope"])
     given = f"Question of the interviewer: {o.question}"
     if x:
         given += f"\n\nThe question is about this table. Its data is made up and no source:\n{x['setting']}\n{_table(x)}\nA good reply reads it like this: {x['reading']}\nA good reply also makes these points, when the passages say them:\n" + "\n".join(f"- {p['text']}" for p in x["points"])
