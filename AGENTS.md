@@ -64,7 +64,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | `tracing.py` | The ledger of model calls in Postgres, the budget check, and optional Langfuse. A new feature gets its name in `FEATURES`. Wrap every graph node in `step` and every run in `trace` |
 | `checkup.py` | What `make verify` runs: database, vectors, ingestion, search and an answer, each proved by doing it on the sample library |
 | `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
-| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps |
+| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps. The interview coach is `coach.py` (what is said aloud), `practice.py`, `questions.py` and `numbers.py` (the question with made-up data), `interviewer.py` and `rubric.py` (reading and marking a reply). `personal.py` has the list of agents that the question box offers |
 | **`prompts/`** | What the model is told, one folder for each step and one file for each version. `__init__.py` says which version is in use |
 | **`tools/`** | What the agent may use, one file for each tool. `base.py` says what a tool is, `__init__.py` lists and runs them. All five only read |
 | **`retrieval/`** | |
@@ -98,6 +98,7 @@ Imports point one way: `agent` uses `tools`, `tools` uses `retrieval`, and every
 | `activity.ts`, `stream.ts` | Clicks: taking them in, storing them once, the Activity page and its live view, the switch and the deletion. Then the optional stream in between |
 | `shelves.ts` | Want to read, reading now, finished, and a reader's own collections, stored as tags |
 | `notebooks.ts` | Notebooks, recent questions and searches, conversations |
+| `coach.ts`, `spacing.ts` | A reader's own stories and the questions to practise again, and the rule that sets their dates |
 | `feedback.ts` | Thumbs up or down on an answer, with reasons and a comment |
 | `usage.ts` | Tokens, cost, prices and the budget, all from `model_calls` |
 | `add.ts`, `ai.ts` | Uploads, folders and models, then requests forwarded to Python and the quality page |

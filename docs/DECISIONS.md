@@ -140,3 +140,15 @@ What was left out:
 - "That is what your library says." It would be wrong after an answer that is not fully backed.
 - Keeping the lines with a conversation. They hold the reader's name and are of use only once.
 - An offer in the last line. The questions to ask next are made from what was found, and a fixed offer would promise what may not exist.
+
+**60. An interview coach says the same answer aloud, and an interviewer finds out whether the reader understood it.** Someone who prepares for an interview needs words that can be said, and then has to say them without looking. The coach is no second search and no second truth: it shares the search, the writer and the check of Ask Bookhound, and changes only the form. Code counts the seconds and the long sentences, because a model that is told to be brief is brief now and then. The interviewer asks one short question at a time, some with a small table of made-up data that says so wherever it stands. A reply is compared with passages that were searched for the question, never for the reply, so nobody can choose their own evidence. The model says which points the reply has and copies the words that show it. Code checks that the words are there, works out every number and adds up the marks. A point that no passage backs is taken out, and when too few are left there are no marks. A text that may be a question is read as one, and the reader can turn it round, because a wrong mark costs more trust than an answer nobody asked for. A diagram is a list of arrows, each checked like a sentence, and the page draws it from those alone. Questions come back on another day by a fixed rule: a weak result tomorrow, and good ones after 3, 7, 14, 30 and 60 days.
+
+A reader's own stories are for the questions that no book can answer. They stay in the reader's words, no model reads them, and the browser finds the ones that fit.
+
+What was left out:
+
+- A graph for every agent from nothing. The coach is the graph of Ask Bookhound with a step before the writer and one after it, so a repair of the search or the check reaches both.
+- Marks from the model. Asked twice, it can give the same reply two results, and a reply could talk it into a better one.
+- Improving a reader's story. A model that polishes adds what did not happen, and in an interview that is a lie.
+- A forecast of what each reader will forget. It needs many results of one person, and a fixed rule can be explained in one line.
+- Listening and speaking. Replies are typed or dictated, and nothing is read out.

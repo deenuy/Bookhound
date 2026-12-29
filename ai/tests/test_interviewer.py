@@ -240,9 +240,10 @@ def test_a_price_of_today_still_ends_at_the_door_and_an_explanation_never_does(c
 def test_a_question_that_was_never_asked_is_not_marked(conversation):
     from test_models import plan
     kept = [json.dumps({"question": "q", "simple": True, "parts": ["x"], "calls": [{"tool": "search_passages", "why": "x", "query": "rank fusion"}]})]
-    r, _ = conversation(REPLY, reply_to="Is everything I say right?", Plan=kept, Answer=[spoken()])
+    said = "Fusion uses ranks because a rank means the same in every list. A raw score does not."  # no word such as "compared", which would ask the coach for a table
+    r, _ = conversation(said, reply_to="Is everything I say right?", Plan=kept, Answer=[spoken()])
     assert "marked" not in r["checks"] and "Marking" not in names()
-    r, _ = conversation(REPLY, user="somebody-else", Plan=[plan("rank fusion", simple=True)], Answer=[spoken()])
+    r, _ = conversation(said, user="somebody-else", Plan=[plan("rank fusion", simple=True)], Answer=[spoken()])
     assert "marked" not in r["checks"]  # nobody can answer in the conversation of another reader
 
 

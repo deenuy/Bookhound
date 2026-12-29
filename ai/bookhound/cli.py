@@ -290,6 +290,19 @@ def answers(unreviewed: bool = False, times: int = typer.Option(1, help="Ask eac
         typer.echo(f"{f['cause']}: {f['question']}")
 
 
+@eval_app.command("coach")
+def eval_coach():
+    """The interview coach: can the answer be said in the time, is it backed, and does a question to practise follow? Needs a model."""
+    if settings().model_provider == "offline" or settings().answer_mode != "blocks":
+        raise typer.BadParameter("The coach needs a model and ANSWER_MODE=blocks.")
+    ready()
+    r = evals.coached()
+    for a, b in r["metrics"].items():
+        typer.echo(f"{a}: {b}")
+    for f in r["failures"]:
+        typer.echo(f"{f['cause']}: {f['question']}")
+
+
 @eval_app.command()
 def compare(suite: str = "answers"):
     """The last two runs of the same questions, one by one. Exits with 1 when a question got worse, so that a person looks before a release."""
