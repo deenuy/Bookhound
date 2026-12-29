@@ -1,0 +1,16 @@
+# Questions for the comparison of the two ways to answer. Copy this file to cases.yaml, which stays on this computer, and write questions about your own library.
+# These few fit the sample library of `make demo`.
+#
+# id         short and without spaces, because it names the pictures
+# intent     topical, known_item, author_scoped, comparison, definition, summarize_doc, follow_up, navigational, unanswerable or chit_chat
+# ask        the question. For a follow-up, the question before it stands in `first`
+# holds      words that a passage of the library has to contain. `run.py` stops when none does, so that no question is asked that can not be answered
+- {id: t1, intent: topical, ask: "How does reciprocal rank fusion join two lists?", holds: "reciprocal rank fusion"}
+- {id: k1, intent: known_item, ask: "According to Practical Retrieval Systems, how is a reranker measured?", holds: "reranker precision"}
+- {id: c1, intent: comparison, ask: "What is the difference between a bi-encoder and a cross-encoder?", holds: "cross-encoder"}
+- {id: d1, intent: definition, ask: "What is vocabulary mismatch?", holds: "vocabulary mismatch"}
+- {id: s1, intent: summarize_doc, ask: "Summarise the book Agents in Production", holds: "agentic workflow"}
+- {id: f1, intent: follow_up, first: "What is interleaving?", ask: "And why not an A/B test?", holds: "interleaving"}
+- {id: n1, intent: navigational, ask: "Which books in my library cover agents?", holds: "agent"}
+- {id: u1, intent: unanswerable, ask: "How do I prune an apple tree in winter?"}
+- {id: g1, intent: chit_chat, ask: "Hello!"}

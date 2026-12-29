@@ -133,9 +133,11 @@ def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None):
 def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float) -> dict:
     """Stores the checked answer with everything that led to it."""
     ms = int((time.monotonic() - start) * 1000)
+    made = state.get("answer_blocks") if settings().answer_mode == "blocks" else None
+    if made and (form := state.get("format")):
+        state["checks"]["format"] = {"fallback": form["fallback"], "invalid": form["invalid"]}
     state["checks"]["measured"] = measures.of_run(state, measures.plans(rid))
     cited = blocks.refs(blocks.read(state.get("answer_blocks")))
-    made = state.get("answer_blocks") if settings().answer_mode == "blocks" else None
     sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
     books = {d["id"]: d for d in db.rows("SELECT id, sha256, topics FROM documents WHERE id = ANY(%s)", (list({x["document_id"] for x in sources}),))}
     state["checks"]["labels"] = measures.labels(state, [books[i]["topics"] for i in {x["document_id"] for x in sources if x["cited"]} & books.keys()], ms)

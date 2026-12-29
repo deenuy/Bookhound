@@ -42,7 +42,9 @@ def form(**fields):
     ("Do I have any books on knots?", "navigational"),
     ("What else has Orla Penhallow written?", "navigational"),
     ("What does Orla Penhallow say about deltas?", "author_scoped"),
-    ("Summarise the book Rivers of Data", "topical"),  # nothing tells yet which document is meant
+    ("Summarise the book Rivers of Data", "summarize_doc"),
+    ("Summarize chapter 4 of Rivers of Data", "summarize_doc"),
+    ("Give me an overview of river law", "topical"),  # a subject and not a work
     ("According to Rivers of Data, how do deltas form?", "known_item"),
     ("Hello!", "chit_chat"),
     ("Thank you very much", "chit_chat"),
@@ -230,7 +232,7 @@ def test_one_bad_form_is_asked_again_and_two_give_running_text(filled):
     assert r["answer_blocks"][0]["type"] == "summary" and "could not be used" in [b for b in SEEN if b.get("response_format", {}).get("json_schema", {}).get("name") == "Answer"][1]["messages"][1]["content"]
     r, events = filled("Why does chunk size matter?", "nothing like it", "{}", query="chunk size", write=["Large chunks blur the vector [1]."])
     assert [b["type"] for b in r["answer_blocks"]] == ["markdown"] and r["answer"] == "Large chunks blur the vector [1]." and r["checks"]["claims"] == 1
-    assert r["checks"]["measured"]["format_compliance"] is False and events[-1]["type"] == "done"
+    assert r["checks"]["format"] == {"fallback": True, "invalid": 0} and r["checks"]["measured"]["format_compliance"] is False and events[-1]["type"] == "done"
 
 
 def test_a_statement_without_support_is_repaired_once(filled):
