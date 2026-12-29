@@ -1,0 +1,12 @@
+{"question": "What is vocabulary mismatch in search?", "long": false, "answerable": true}
+{"question": "What do k1 and b control in BM25?", "long": false, "answerable": true}
+{"question": "Why is vector search poor at exact product codes?", "long": false, "answerable": true}
+{"question": "Why does reciprocal rank fusion use ranks instead of scores?", "long": false, "answerable": true}
+{"question": "How many candidates should a cross-encoder rerank?", "long": false, "answerable": true}
+{"question": "Compare keyword search and vector search", "long": false, "answerable": true}
+{"question": "Why does reciprocal rank fusion use ranks instead of scores?", "long": true, "answerable": true}
+{"question": "Design a search system for a library of documents", "long": true, "answerable": true}
+{"question": "Why read an agent trace from the first step?", "long": false, "answerable": true}
+{"question": "How does a header with the title and section path help retrieval?", "long": false, "answerable": true}
+{"question": "How do I prune an apple tree in winter?", "long": false, "answerable": false}
+{"question": "Which stairway did the Harbour Street claimant fall on?", "long": false, "answerable": false}

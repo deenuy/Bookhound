@@ -86,7 +86,8 @@ The path is fixed and the model fills in the content. Limits are two extra resea
 | `blocks` | While the answer is written, as far as it goes and with `draft`, and once when it is whole |
 | `token` | The text of the answer, for a page that does not know blocks |
 | `done` | The answer is checked and stored. It holds `answer`, `answer_blocks`, `sources` and `checks` |
-| `step` named `suggest` | After `done`: `follow_ups` with a label and a question each |
+| `step` named `suggest` | After `done`: `follow_ups` with a label and a question each, or from the coach `exercise` and `interview` |
+| `step` named `hear` | A reply to the interviewer was read as a question or as an explanation, in `read`. `reply_to` has the question that it is for |
 
 A list of books is made in `write` from the catalogue and from the books that the search found. The model only chooses among them. `ANSWER_MODE=prose` gives running text, which is also used when a form can not be filled in twice.
 
@@ -202,6 +203,39 @@ With `BOOKS_ONLY` on, `agent/guard.py` is the first step. It turns away what no 
 With `PERSONALISE_ASK` on, `agent/personal.py` turns a reader's wishes into a few sentences that follow the rules in the prompts of the planner and the writer. The check never gets them. Decision 57 has the order in which wishes win.
 
 With `FEATURE_WARMTH` on as well, `agent/warmth.py` puts a friendly line before an answer and one after it. They are fixed lines that code picks, sent with the first and the last event of the stream. The graph never gets them, and they are not saved.
+
+### The interview coach
+
+With `FEATURE_PERSONA_AGENTS` on, the question box offers the agents of `GET /personas`, with **+** or by typing **@**. Decision 60 has the reasons.
+
+```mermaid
+flowchart LR
+  subgraph coach
+    search[guard to reflect, as in Ask Bookhound] --> brief --> write --> shorten --> verify --> exercise
+    verify -->|unsupported claims| write
+  end
+  subgraph interviewer
+    hear -->|an explanation| act --> mark --> check[verify]
+  end
+  exercise -->|the reader replies| hear
+  hear -->|a question| search
+```
+
+| Step | What it does | Model calls |
+| --- | --- | --- |
+| `brief`, `shorten` | Choose the form, and make sentences that are too long for one breath shorter | none, and one at most |
+| `exercise` | After the answer is shown: one question with a small table of made-up data, and two plain ones. Code checks the form, and works out the number when there is one | one or two, in place of the suggestions |
+| `hear` | Decides whether a text explains or asks. Fixed rules first, and in doubt it is a question | none or one |
+| `mark` | Compares the reply with passages that were searched for the interviewer's question, never for the reply. Code makes the marks from the points (`rubric.py`) | one, and one for the check |
+
+A question on the reader's own life is answered without a search and without a model. The page then shows the stories of the reader that share words with it, matched in the browser.
+
+| Table | What it keeps | Who writes it |
+| --- | --- | --- |
+| `reader_stories` | A reader's own stories, as they were typed | `api/src/coach.ts`, on a press. Nothing in `ai/` opens it |
+| `practice_questions` | Questions that come back, with their made-up data, points, last marks and next date | `api/src/coach.ts`, on a press. The interviewer reads one row, and points from documents that are closed or opted out of AI are left out |
+
+Both are read by `user_id` only. A marked reply is kept like an answer, but no measure, memory, test set or connector takes it for one. The words of a reply stay out of traces, also with `TRACE_CONTENT` on.
 
 ## Interface
 

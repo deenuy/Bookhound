@@ -57,6 +57,7 @@ That is the pattern to repeat: read, repair, and measure only what may return.
 |---|---|
 | `uv run bookhound eval retrieval` | Is the right page found? |
 | `uv run bookhound eval answers` | Is it cited, and does the agent decline when it should? Which part broke first? |
+| `uv run bookhound eval coach` | Can an answer of the interview coach be said in the time, is it backed, and does a question to practise follow? Your own questions go to `DATA_DIR/evals/coach.jsonl` |
 | `uv run bookhound eval lookups` | Are the names and titles of the catalogue found, also with a slip? No language model and no labels needed |
 | `uv run bookhound eval checker` | Can the checker be trusted? |
 | `uv run bookhound eval identification` | Which catalogue entries have a fault that code can see? |

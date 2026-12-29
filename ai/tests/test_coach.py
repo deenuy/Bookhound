@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from test_blocks import EVIDENCE, filled, say  # noqa: F401
 from test_models import REPLIES, SEEN, live, plan  # noqa: F401
 
-from bookhound import db, prompts
+from bookhound import db, evals, prompts
 from bookhound.agent import ask, blocks, coach, graph, kinds, personal
 from bookhound.config import settings
 from bookhound.retrieval.search import Scope
@@ -161,6 +161,17 @@ def test_every_kind_has_instructions_that_exist():
     assert {k.prompt for k in kinds.KINDS.values()} <= set(prompts.CURRENT)
 
 
+def test_the_eval_of_the_coach_says_what_is_wrong_with_an_answer(coached, monkeypatch):
+    monkeypatch.setattr(evals, "_items", lambda _: [{"question": "How does rank fusion work?", "long": False, "answerable": True}])
+    before = db.one("SELECT count(*) AS n FROM agent_runs")["n"]
+    REPLIES.update({"Plan": [plan("reciprocal rank fusion", simple=True)], "Answer": [spoken()], "Exercise": ["{}"] * 4,
+                    "Verdicts": [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})]})
+    r = evals.coached()
+    assert r["suite"] == "coach" and r["metrics"]["passed"] == 0 and "no question to practise" in r["failures"][0]["cause"] and "coach_write" in r["config"]["made_with"]["prompts"]
+    assert db.one("SELECT count(*) AS n FROM agent_runs")["n"] == before  # nothing is kept
+    assert evals._spoken_faults({"answer_blocks": [], "checks": {"unsupported": []}}, [], False) == ["nothing to say aloud"]
+
+
 # --- diagrams
 
 def arrow(source, label, target, *cites):
@@ -210,7 +221,7 @@ def test_an_arrow_that_no_passage_backs_goes_without_a_second_draft(coached):
     c, d = r["checks"], next(b for b in r["answer_blocks"] if b["type"] == "diagram")
     assert len(d["arrows"]) == 2 and "Reranker" not in r["answer"] and "Vector search gives ranks" in r["answer"]
     assert len(asked("Answer")) == 1 and c["unsupported"] == [] and c["claims"] == c["supported"] == 9
-    assert [(w["text"], w["of"]) for w in c["withdrawn"]] == [("Fusion sends its list to Reranker.", "diagram")] and c["measured"]["cells_withdrawn"] == 0
+    assert [(w["text"], w["of"]) for w in c["withdrawn"]] == [("Fusion sends its list to Reranker.", "diagram")] and "cells_withdrawn" not in c["measured"]  # that one is about tables
 
 
 def test_two_things_side_by_side_get_a_table_and_no_diagram(coached):
