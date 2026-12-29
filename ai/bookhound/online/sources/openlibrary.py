@@ -11,12 +11,13 @@ from ..isbn import isbn13
 from ..limits import pace
 from ..model import Book
 from ..query import Query
+from ..text import person
 
 ID = "openlibrary"
 NAME = "Open Library"
-INTERVAL = 0.5  # seconds between calls. The identified limit is three a second
+INTERVAL = 0.35  # seconds between calls. The identified limit is three a second
 HOSTS = {"openlibrary.org"}
-FIELDS = "key,title,subtitle,author_name,first_publish_year,isbn,publisher,number_of_pages_median,cover_i,language"
+FIELDS = "key,title,subtitle,author_name,first_publish_year,isbn,publisher,number_of_pages_median,cover_i,language,readinglog_count"
 WORK = re.compile(r"/works/OL\d+W")
 TIMEOUT = 8.0
 
@@ -29,10 +30,10 @@ def search(query: Query, limit: int) -> list[Book]:
     params: dict = {"limit": limit, "fields": FIELDS}
     if query.isbn:
         params["isbn"] = query.isbn
-    elif query.title:
-        params["title"] = query.title
-        if query.author:
-            params["author"] = query.author
+    elif query.title or query.author:
+        params |= {k: v for k, v in (("title", query.title), ("author", query.author)) if v}
+        if not query.title:
+            params["sort"] = "readinglog"  # the books of an author that most people read
     else:
         params["q"] = query.text
     pace(ID, INTERVAL)
@@ -51,11 +52,12 @@ def _book(d: dict) -> Book:
     cover = d.get("cover_i")
     return Book(
         title=title,
-        authors=[str(a) for a in _list(d.get("author_name"))],
+        authors=list(dict.fromkeys(person(str(a)) for a in _list(d.get("author_name")))),
         year=_int(d.get("first_publish_year")),
         publisher=str((_list(d.get("publisher")) or [""])[0]),
         isbns=sorted({i for raw in _list(d.get("isbn"))[:40] for i in [isbn13(str(raw))] if i}),
         pages=_int(d.get("number_of_pages_median")),
+        readers=_int(d.get("readinglog_count")) or 0,
         language=str((_list(d.get("language")) or [""])[0])[:8],
         link=f"https://openlibrary.org{key}" if WORK.fullmatch(key) else "",
         # ?default=false makes a missing cover a 404, not a blank picture

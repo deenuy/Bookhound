@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     online_search: bool = False
     online_sources: str = "openlibrary,internet_archive"  # firecrawl is listed here only when it is set up
     web_search_mcp_url: str = ""               # searxNcrawl, for example http://127.0.0.1:9555/mcp. Used when `web` is in ONLINE_SOURCES
+    searxng_url: str = ""                      # asked directly when the MCP server does not answer, for example http://127.0.0.1:8080
     web_search_key: str = ""
     web_search_engines: str = "duckduckgo"     # what SearXNG may ask. Empty leaves it to SearXNG
     online_contact: str = ""     # added to the User-Agent when a source asks for one. Empty by default

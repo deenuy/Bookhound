@@ -27,7 +27,7 @@ from ..llm import models
 from . import covers, errors, history, limits, merge, owned, rank, sources, store
 from .model import Book
 from .query import Query, parse
-from .text import clean, main_title, norm, same_title, surnames
+from .text import clean, main_title, norm, person, same_title, surnames
 
 _log = log.get()
 
@@ -56,6 +56,7 @@ Emit = Callable[[dict], None]
 class Named(BaseModel):
     title: str
     author: str = ""
+    year: int | None = None
 
 
 class Names(BaseModel):
@@ -120,9 +121,11 @@ def web_searches(q: Query) -> list[str]:
     """The first round, by rule. An ISBN is looked up in the catalogues alone."""
     if q.kind == "isbn":
         return []
+    if q.kind == "author":
+        return [f"books written by {q.author}", f"{q.author} author books"]
     if q.kind == "title" or re.search(r"\bbooks?\b", q.text, re.I):
         return [q.text, f"{q.text} book" if q.kind == "title" else f"{q.text} list"]
-    return [f"best books about {q.text}", f"{q.text} book"]
+    return [f"best books about {q.text}", f"{q.text} books"]  # the second also finds the books of a person
 
 
 def understand(s: Online) -> dict:
@@ -169,6 +172,12 @@ def _written(title: str, page: Book) -> bool:
     return f" {norm(main_title(title))} " in f" {norm(page.title + ' ' + page.description)} "
 
 
+def _whole(title: str) -> str:
+    """Search engines cut long titles. Then the part before the colon is the title, or what there is without the dots."""
+    cut = re.sub(r"\s*(\.{2,}|…)$", "", title)
+    return main_title(cut) if cut != title and ":" in cut else cut
+
+
 def read_names(s: Online) -> dict:
     """The local model names the books. A name that does not stand in the text it was given is dropped, whoever made it up."""
     pages = list({p.link: p for p in s["pages"]}.values())
@@ -183,16 +192,25 @@ def read_names(s: Online) -> dict:
         return {"names": [], "search_next": [], "notes": [*s["notes"], NOT_READ]}
     names, have = [], [b.title for b in s["picked"]]
     for n in found.books[:MAX_NAMES]:
-        title = clean(n.title, 200)
+        title = _whole(clean(n.title, 200))
         if len(norm(main_title(title))) > 2 and any(_written(title, p) for p in pages) and not any(same_title(title, t) for t in have):
-            names.append(Named(title=title, author=clean(n.author, 160)))
+            year = n.year if n.year and any(_written(title, p) and re.search(rf"\b{n.year}\b", f"{p.title} {p.description}") for p in pages) else None
+            names.append(Named(title=title, author=person(clean(n.author, 160)), year=year))
             have.append(title)
     _log.info("online.read", outcome="ok", count=len(names))
     return {"names": names, "search_next": [clean(x, 100) for x in found.search_next[:2] if clean(x, 100)]}
 
 
 def _look_up(mod, n: Named, use_cache: bool) -> Book | None:
-    """The same book in Open Library: the title has to be the same, and the author too when the web gave one."""
+    """The same book in Open Library: the title has to be the same, and the author too when the web gave one. A list often names its
+    own author next to a book, so a long title that is not found with the author is looked for without."""
+    book = _same(mod, n, use_cache)
+    if book is None and n.author and len(norm(main_title(n.title)).split()) >= 3:
+        book = _same(mod, Named(title=n.title), use_cache)
+    return book
+
+
+def _same(mod, n: Named, use_cache: bool) -> Book | None:
     first = re.split(r",| and |&|;", n.author)[0].strip()
     q = Query(text=f"{main_title(n.title)} by {first}" if first else main_title(n.title), kind="title", title=main_title(n.title), author=first)
     hit = store.get_answer(mod.ID, q.text, 3) if use_cache else None
@@ -222,7 +240,7 @@ def confirm(s: Online) -> dict:
         page = next((p for p in s["pages"] if _written(n.title, p)), None)
         book = futures[i].result() if i in futures and futures[i].done() and not futures[i].exception() else None
         if book is None:
-            book = Book(title=n.title, authors=[n.author] if n.author else [], link=page.link if page else "", source=web.ID if web else "web", source_name=web.NAME if web else "Web search")
+            book = Book(title=n.title, authors=[n.author] if n.author else [], year=n.year, link=page.link if page else "", source=web.ID if web else "web", source_name=web.NAME if web else "Web search")
         elif web:
             book.found_by = list(dict.fromkeys([*book.found_by, web.NAME]))
         book.pick = len(picked) + 1
@@ -231,17 +249,29 @@ def confirm(s: Online) -> dict:
 
 
 def again(s: Online) -> str:
-    """One more round, when a subject was asked for and the web named too few."""
-    return "search_again" if s["round"] < ROUNDS and s["query"].kind == "words" and s.get("search_next") and len(s["picked"]) < SHOWN else "combine"
+    """One more round, when the web named too few. Not when the one book that was asked for is found, or when the catalogues
+    know enough books of the author."""
+    q, picked = s["query"], s["picked"]
+    if s["round"] >= ROUNDS or not s.get("search_next") or q.kind not in ("words", "author") or any(same_title(b.title, q.text) for b in picked):
+        return "combine"
+    return "search_again" if (len(combine(s)["items"]) if q.kind == "author" else len(picked)) < SHOWN else "combine"
 
 
 def search_again(s: Online) -> dict:
+    ranking(s | combine(s))  # the reader sees what was found so far
     return {"round": s["round"] + 1, "asks": s["search_next"]}
+
+
+def _wrote(q: Query, b: Book) -> bool:
+    """Every word of the name stands in one author's name. `Doug` also finds Douglas."""
+    return any(all(any(have.startswith(w) for have in norm(a).split()) for w in q.words) for a in b.authors)
 
 
 def combine(s: Online) -> dict:
     raw = s["picked"] + [b for mod in sources.enabled() for b in s["answers"].get(mod.ID, [])]
-    return {"items": [(b, {}) for b in merge.merge(raw)]}
+    if s["query"].kind == "author":
+        raw = [b for b in raw if _wrote(s["query"], b)]
+    return {"items": [(b, {}) for b in rank.relevant(merge.merge(raw), s["query"])]}
 
 
 def own(s: Online) -> dict:
@@ -298,10 +328,10 @@ GRAPH = build()
 
 
 def check(text: str) -> None:
-    """Raises Disabled when the owner has not turned it on, and BadQuery for an empty search. Before anything is sent."""
+    """Raises Disabled when the owner has not turned it on, and BadQuery for a search that is too short. Before anything is sent."""
     if not settings().online_search:
         raise errors.Disabled()
-    if not parse(text).text:
+    if not parse(text).long_enough:
         raise errors.BadQuery()
 
 

@@ -40,6 +40,7 @@ class Book:
     source_name: str = ""
     found_by: list[str] = field(default_factory=list)  # names of every source that returned it, after merging
     editions: list[dict] = field(default_factory=list)  # other editions merged in: year, publisher, isbn
+    readers: int = 0          # people who have it on their reading list at Open Library
     pick: int = 0             # 1 for the book that the web search names first. 0 when it was only found in a catalogue
 
     def __post_init__(self):

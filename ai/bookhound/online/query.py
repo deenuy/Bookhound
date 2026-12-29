@@ -9,6 +9,10 @@ from .isbn import isbn13
 from .text import norm
 
 MAX_CHARS = 200
+MIN_CHARS = 4  # letters and digits. Shorter searches match everything. The page has the same number
+SMALL = set("a an and the of on in to for from with by about book books best good list".split())
+# "books by Ann Lee", "by Ann Lee", "author Ann Lee", "a book with author Ann Lee"
+AUTHOR = r"(?:(?:an?|the|all|any|best|find)\s+)*(?:books?\s+)?(?:(?:written\s+|from\s+)?by|(?:(?:with|from|of)\s+)?(?:the\s+|an?\s+)?author:?)\s+(?!of\b)([^\d\s].+)"
 
 
 @dataclass(frozen=True)
@@ -21,7 +25,16 @@ class Query:
 
     @property
     def words(self) -> list[str]:
-        return [w for w in norm(self.text).split() if len(w) > 1]
+        return [w for w in norm(self.author if self.kind == "author" else self.text).split() if len(w) > 1]
+
+    @property
+    def telling(self) -> set[str]:
+        """The words that say what is looked for. All words, when there are only small ones."""
+        return set(self.words) - SMALL or set(self.words)
+
+    @property
+    def long_enough(self) -> bool:
+        return sum(ch.isalnum() for ch in self.text) >= MIN_CHARS
 
 
 def parse(typed: str) -> Query:
@@ -32,6 +45,8 @@ def parse(typed: str) -> Query:
         return Query(text=text, kind="isbn", isbn=isbn)
     if m := re.fullmatch(r'["“](.+?)["”]\s*(?:by\s+(.+))?', text, re.I):
         return Query(text=text, kind="title", title=m.group(1).strip(), author=(m.group(2) or "").strip())
+    if m := re.fullmatch(AUTHOR, text, re.I):
+        return Query(text=text, kind="author", author=m.group(1).strip())
     if m := re.fullmatch(r"(.{3,}?)\s+by\s+([^\d].{2,})", text, re.I):
         return Query(text=text, kind="title", title=m.group(1).strip(), author=m.group(2).strip())
     return Query(text=text, kind="words")

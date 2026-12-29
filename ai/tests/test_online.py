@@ -94,6 +94,9 @@ def test_typed_words_become_a_query_by_rule():
     assert query.parse('"Clean Code" by Robert Martin') == query.Query(text='"Clean Code" by Robert Martin', kind="title", title="Clean Code", author="Robert Martin")
     assert query.parse("Clean Code by Robert Martin").kind == "title"
     assert query.parse("vector databases").kind == "words"
+    for typed in ("books by Ann Lee", "by Ann Lee", "author Ann Lee", "Author: Ann Lee", "a book with author Ann Lee", "a book written by Ann Lee"):
+        assert query.parse(typed) == query.Query(text=typed, kind="author", author="Ann Lee"), typed
+    assert query.parse("the author of the tale").kind == "words" and query.parse("books by Ann Lee").words == ["ann", "lee"]
     assert query.lucene_terms('x) OR (y"') == "x y"  # OR is a Lucene operator, so it is dropped
 
 
@@ -601,6 +604,39 @@ def test_an_isbn_is_never_sent_to_the_web_search(monkeypatch, online_on, library
     assert graph.search("9780132350884", "ben", cache=False)["results"][0]["title"] == "Clean Code" and finder.asked == []
 
 
+def test_an_author_search_shows_only_what_that_person_wrote(monkeypatch, online_on, library):
+    shelf = [Book(title="The Quiet Delta", authors=["Ann Lee"], source="openlibrary"), Book(title="Silt and Time", authors=["Annabel Lee"], source="openlibrary"),
+             Book(title="A Life of Ann Lee", authors=["Bo Marsh"], source="openlibrary"), Book(title="Two Hands", authors=["Ann Marsh", "Bo Lee"], source="openlibrary")]
+    finder = Asked("web", "Web search", lambda q: [], web=True)
+    use(monkeypatch, Fake("openlibrary", "Open Library", shelf), finder)
+    assert [b["title"] for b in graph.search("books by Ann Lee", "ben", cache=False)["results"]] == ["The Quiet Delta", "Silt and Time"]
+    assert set(finder.asked) == {"books written by Ann Lee", "Ann Lee author books"}
+
+
+def test_a_search_needs_four_letters_or_digits(online_on):
+    for short in ("abc", " a b c ", "a-b-c!"):
+        with pytest.raises(errors.BadQuery):
+            graph.check(short)
+    graph.check("doug")
+
+
+def test_books_that_share_one_word_do_not_fill_the_list(monkeypatch, online_on, library):
+    shelf = [Book(title="Quiet River Systems", source="openlibrary"), Book(title="Electronic systems", source="openlibrary"), Book(title="Something else", source="openlibrary")]
+    use(monkeypatch, Fake("openlibrary", "Open Library", shelf))
+    assert [b["title"] for b in graph.search("quiet river systems", "ben", cache=False)["results"]] == ["Quiet River Systems"]
+    assert len(graph.search("quitt rivver", "ben", cache=False)["results"]) == 3  # misspelt: what the catalogue found is all there is
+
+
+def test_names_from_the_web_are_tidied_and_a_wrong_author_is_put_right(monkeypatch, online_on, library):
+    right = Book(title="The Quiet River Delta", authors=["Ann Lee"], year=2019, source="openlibrary", source_name="Open Library")
+    use(monkeypatch, Asked("openlibrary", "Open Library", lambda q: [right] if q.title == "The Quiet River Delta" and not q.author else []),
+        Asked("web", "Web search", lambda q: [page("The Quiet River Delta and Silt: A Long Story of ... by Marsh, Bo 2021. List by Cy Dow")], web=True))
+    reads(monkeypatch, graph.Names(books=[graph.Named(title="The Quiet River Delta", author="Cy Dow"), graph.Named(title="Silt: A Long Story of ...", author="Marsh, Bo", year=2021),
+                                          graph.Named(title="A Long Story", year=1999)]))
+    got = [(b["title"], b["authors"], b["year"]) for b in graph.search("rivers", "ben", cache=False)["results"]]
+    assert sorted(got) == [("A Long Story", [], None), ("Silt", ["Bo Marsh"], 2021), ("The Quiet River Delta", ["Ann Lee"], 2019)]
+
+
 def test_no_more_than_ten_books(monkeypatch, online_on, library):
     use(monkeypatch, Fake("openlibrary", "Open Library", [Book(title=f"River number {chr(65 + i)}", source="openlibrary") for i in range(20)]))
     assert len(graph.search("river", "ben", cache=False)["results"]) == 10
@@ -621,6 +657,36 @@ def test_the_web_search_calls_one_tool_and_never_opens_pages(monkeypatch, online
     assert [p.title for p in web.search(query.Query(text="rivers"), 10)] == ["The Quiet Delta"]
     used = [c["params"] for c in calls if c["method"] == "tools/call"]
     assert [u["name"] for u in used] == ["search"] and "include_content" not in used[0]["arguments"] and used[0]["arguments"]["engines"] == ["duckduckgo"]
+
+
+def test_the_search_engine_is_asked_directly_when_the_mcp_server_is_down(monkeypatch, online_on):
+    monkeypatch.setattr(config.settings(), "web_search_mcp_url", "http://127.0.0.1:9555/mcp")
+    asked = []
+
+    def handler(req):
+        asked.append(req.url)
+        if req.method == "POST":
+            raise httpx.ConnectError("down")
+        return httpx.Response(200, headers={"content-type": "application/json"}, json={"results": [{"title": "The Quiet Delta", "url": "https://a.example/b", "content": ""}]})
+    replay(monkeypatch, handler)
+    with pytest.raises(errors.Unavailable):
+        web.search(query.Query(text="rivers"), 10)
+    monkeypatch.setattr(config.settings(), "searxng_url", "http://127.0.0.1:8080/")
+    assert [p.title for p in web.search(query.Query(text="rivers"), 10)] == ["The Quiet Delta"]
+    assert asked[-1].path == "/search" and asked[-1].params["engines"] == "duckduckgo" and asked[-1].params["q"] == "rivers"
+
+
+def test_the_one_book_that_was_asked_for_ends_the_search(monkeypatch, online_on, library):
+    finder = Asked("web", "Web search", lambda q: [page("The Quiet Delta by Ann Lee")], web=True)
+    use(monkeypatch, finder)
+    reads(monkeypatch, names(("The Quiet Delta", "Ann Lee"), next=["more river books"]))
+    assert len(graph.search("the quiet delta", "ben", cache=False)["results"]) == 1 and "more river books" not in finder.asked
+
+
+def test_a_book_with_many_readers_comes_before_one_with_none():
+    q, known = query.parse("books by Ann Lee"), {"authors": ["Ann Lee"], "year": 2020, "source": "openlibrary"}
+    assert rank.score(Book(title="Read", readers=400, **known), q) > rank.score(Book(title="Not read", **known), q)
+    assert text.person("Lee, Ann.") == "Ann Lee" and text.person("Ann Lee et al.") == "Ann Lee" and text.person("Lee, Ann, 1950-") == "Lee, Ann, 1950-"
 
 
 def test_a_place_high_on_the_web_beats_a_word_in_the_title():

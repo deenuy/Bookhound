@@ -16,6 +16,8 @@ type Kept = Known & { id: number; saved: boolean; at: string };
 type Mine = { searches: { id: string; query: string; at: string; books: number }[]; saved: Kept[]; opened: Kept[] };
 type Status = { enabled: boolean; sources: { id: string; name: string; on: boolean }[] };
 
+const SHORTEST = 4; // letters and digits. The server has the same rule
+const enough = (x: string) => (x.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= SHORTEST;
 const PLACES = Array.from({ length: 10 }, (_, i) => i);
 const by = (b: Known) => (b.authors.length > 2 ? `${b.authors[0]} and ${b.authors.length - 1} others` : b.authors.join(", "));
 
@@ -86,12 +88,12 @@ export function OnlineSearch() {
         <Logo size={52} />
         <h1>Which book are you looking for?</h1>
         {on ? <>
-          <form className="composer" role="search" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void search(text.trim()); }}>
+          <form className="composer" role="search" onSubmit={(e) => { e.preventDefault(); if (enough(text)) void search(text.trim()); }}>
             <input ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder="A subject, a title, an author or an ISBN" aria-label="Find books online" maxLength={200} autoComplete="off" spellCheck={false} autoFocus />
             {asked && <button type="button" className="plain round" onClick={() => { clear(); setText(""); box.current?.focus(); }} aria-label="Close these results" title="Close these results"><Icon name="close" /></button>}
-            <button className="main round" data-click="online.go" disabled={!text.trim() || busy} aria-label="Search online" title="Search online"><Icon name="search" /></button>
+            <button className="main round" data-click="online.go" disabled={!enough(text) || busy} aria-label="Search online" title="Search online"><Icon name="search" /></button>
           </form>
-          <p className={s.leaves}><Icon name="globe" />Your words, and nothing else, go to {names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}.</p>
+          <p className={s.leaves} aria-live="polite"><Icon name="globe" />{text.trim() && !enough(text) ? `Type at least ${SHORTEST} letters. ` : ""}Your words go to {names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}. Nothing from your library does.</p>
         </> : <p className="quiet">Online search is turned off on this library. Nothing is sent anywhere. The owner can turn it on in the settings file.</p>}
       </section>
       <Problem text={error} />

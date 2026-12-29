@@ -42,6 +42,7 @@ def _priority(b: Book) -> int:
 
 def _combine(group: list[Book]) -> Book:
     out = Book.from_dict(group[0].as_dict())
+    out.readers = max(b.readers for b in group)
     out.pick = min((b.pick for b in group if b.pick), default=0)
     for other in group[1:]:
         out.authors = out.authors or other.authors

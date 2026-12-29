@@ -11,6 +11,7 @@ from ..isbn import isbn13
 from ..limits import pace
 from ..model import Book
 from ..query import Query, lucene_terms
+from ..text import person
 
 ID = "internet_archive"
 NAME = "Internet Archive"
@@ -26,10 +27,8 @@ def configured() -> tuple[bool, str]:
 
 
 def _lucene(query: Query) -> str:
-    if query.title:
-        parts = [f"title:({lucene_terms(query.title)})"]
-        if query.author:
-            parts.append(f"creator:({lucene_terms(query.author)})")
+    if query.title or query.author:
+        parts = [f"{field}:({lucene_terms(words)})" for field, words in (("title", query.title), ("creator", query.author)) if words]
         return " AND ".join(parts) + " AND mediatype:texts"
     return f"({lucene_terms(query.text)}) AND mediatype:texts"
 
@@ -56,7 +55,7 @@ def _book(d: dict) -> Book | None:
         return None
     return Book(
         title=title,
-        authors=[str(a) for a in _many(d.get("creator"))],
+        authors=[person(str(a)) for a in _many(d.get("creator"))],
         year=_year(_one(d.get("year"))),
         publisher=_one(d.get("publisher")),
         isbns=sorted({i for raw in _many(d.get("isbn"))[:40] for i in [isbn13(str(raw))] if i}),
