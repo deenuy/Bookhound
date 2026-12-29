@@ -289,11 +289,18 @@ MAY_REFUSE = re.compile(r"(?:NOT|based on|the|these|your|none)\b", re.I)
 SHOW_EVERY = 0.12  # seconds between two looks at a form that is being written
 
 
+def _size(s: State, part: bool = False) -> blocks.Size:
+    """Room for the answer, or for one part of it when each part is answered alone. A number of sentences is then shared out."""
+    size = personal.size_for(s.get("asked") or s["question"], _reader(s))
+    return max(1, size // max(len(s["parts"][:4]), 1)) if part and isinstance(size, int) else size
+
+
 def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True):
     """(blocks, parts not covered, citations dropped), REFUSED when the passages hold no answer, or None when two tries gave no usable form."""
     from .graph import MAX_SECONDS
-    form, maker, emit, wrong = blocks.form(kind, things), blocks.Maker(s["evidence"]), get_stream_writer(), ""
-    system = prompts.get("write_blocks", fields=blocks.told(kind, things)) + _reader(s).write
+    size = _size(s, part=not show)
+    form, maker, emit, wrong = blocks.form(kind, things, size), blocks.Maker(s["evidence"]), get_stream_writer(), ""
+    system = prompts.get("write_blocks", fields=blocks.told(kind, things, size)) + _reader(s).write
     for attempt in (1, 2):
         if attempt == 2 and time.monotonic() - s["started"] > MAX_SECONDS:
             return None

@@ -64,7 +64,7 @@ function Library() {
       <section>
         <h1>{tag ?? (params.get("type") === "paper" ? "Papers" : params.get("type") === "book" ? "Books" : params.get("format") === "pdf" ? "PDFs" : "Library")}</h1>
         <div className="layout">
-          <label>Sort <select value={params.get("sort") ?? "newest"} onChange={(e) => { const p = new URLSearchParams(params); if (e.target.value === "newest") p.delete("sort"); else p.set("sort", e.target.value); router.replace("/library?" + p, { scroll: false }); }}><option value="newest">Newest first</option><option value="title">Title</option><option value="year">Year</option></select></label>
+          <label>Sort <select value={params.get("sort") ?? "newest"} onChange={(e) => { const p = new URLSearchParams(params); if (e.target.value === "newest") p.delete("sort"); else p.set("sort", e.target.value); router.replace("/library?" + p, { scroll: false }); }}><option value="newest">Newest first</option><option value="ready">Ready to search last</option><option value="title">Title</option><option value="year">Year</option></select></label>
           <div className="segmented" role="group" aria-label="Layout"><button aria-pressed={view === "cards"} onClick={() => show("cards")} aria-label="Covers" title="Covers"><Icon name="cards" /></button><button aria-pressed={view === "rows"} onClick={() => show("rows")} aria-label="List" title="List"><Icon name="rows" /></button></div>
         </div>
         <p className="quiet count">{data ? `${data.total.toLocaleString()} ${data.total === 1 ? "document" : "documents"}` : ""}</p>

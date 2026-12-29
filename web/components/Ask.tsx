@@ -25,6 +25,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const stop = useRef<AbortController | null>(null);
+  const whole = useRef<HTMLDivElement>(null), follow = useRef(false);
 
   const patchAt = (at: number, f: (t: Turn) => Partial<Turn>) => setTurns((all) => all.map((t, i) => (i === at ? { ...t, ...f(t) } : t)));
 
@@ -60,6 +61,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     const thread = turns.find((t) => t.id)?.id, history = turns.filter((t) => t.done).slice(-2).map((t) => ({ question: t.question, answer: t.answer }));
     setTurns((all) => [...all, { question, answer: "", draft: true, steps: [], sources: [], since: Date.now() }]);
     setText("");
+    follow.current = true;
     void receive(turns.length, thread, (on, signal) => askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history }, on, signal));
   }
 
@@ -91,6 +93,14 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run]);
 
+  // A new question rises to the top while its answer grows, and then stays there. The first move of the reader ends it, so nobody is pulled away from what they read.
+  useEffect(() => { if (follow.current && busy) [...(whole.current?.querySelectorAll(".turn") ?? [])].at(-1)?.scrollIntoView({ block: "start" }); }, [turns, busy]);
+  useEffect(() => {
+    const kinds = ["wheel", "touchmove", "pointerdown", "keydown"] as const, end = () => { follow.current = false; };
+    for (const k of kinds) addEventListener(k, end, { capture: true, passive: true });
+    return () => { for (const k of kinds) removeEventListener(k, end, { capture: true }); };
+  }, []);
+
   // On paper the sources are shown, and nothing links to this server, whose address is nobody else's business.
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
@@ -103,7 +113,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   const next = busy ? [] : followUps(turns.at(-1)?.steps.find((s) => s.name === "suggest"));
   const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
   return (
-    <div className={`ask ${look.ask} ${scope ? look.panel : look.page}`} data-surface={scope ? "read.ask" : "ask"}>
+    <div ref={whole} className={`ask ${look.ask} ${scope ? look.panel : look.page}`} data-surface={scope ? "read.ask" : "ask"}>
       {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
       {choices.length > 0 && <ul className={look.people} aria-label="Which author do you mean?">{choices.map((c) => <li key={c.name}>
         <button type="button" data-click="author" onClick={() => ask(c.question)}><b>{c.name}</b>{c.count > 0 && <span>{c.count} {c.count === 1 ? "book" : "books"}</span>}</button>

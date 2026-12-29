@@ -64,6 +64,23 @@ def test_own_words_win_over_a_choice():
     assert personal.LENGTH["thorough"] in personal.compile(Profile(how_to_answer="Use short sentences", length="thorough")).write
 
 
+@pytest.mark.parametrize("profile, size", [
+    (Profile(), ""), (Profile(depth="expert"), ""), (Profile(length="balanced"), ""), (Profile(length="short"), "short"), (Profile(length="thorough"), "thorough"),
+    (Profile(how_to_answer="Keep it brief", length="thorough"), "short"), (Profile(how_to_answer="I like detailed answers"), "thorough"), (Profile(how_to_answer="Answer in two short sentences"), 2),
+    (Profile(how_to_answer="Not too long, please"), ""), (Profile(how_to_answer="Short, but with details"), ""), (Profile(how_to_answer="At least three sentences"), ""),
+    (Profile(how_to_answer="Use short sentences", length="thorough"), "thorough"), (Profile(how_to_answer="Two sentences for each point"), "")])
+def test_the_wish_for_a_length_gives_the_form_its_room(profile, size):
+    """A wish that can be read in two ways leaves the form as it is. The model still reads the words."""
+    assert personal.compile(profile).size == size
+
+
+@pytest.mark.parametrize("question, size", [
+    ("What is fusion?", "short"), ("Explain fusion in detail", "thorough"), ("Explain fusion in three sentences", 3), ("How are long documents split?", "short"), ("What do the first two sentences of the paper say?", "short")])
+def test_the_question_wins_over_the_wish_for_a_length(question, size):
+    assert personal.size_for(question, personal.compile(Profile(length="short"))) == size
+    assert personal.size_for(question, Notes()) == ""  # without a wish the form is always the usual one
+
+
 def test_a_new_version_of_the_prompt_is_another_mark(monkeypatch):
     before = personal.compile(FULL).mark
     monkeypatch.setattr(prompts, "label", lambda name: "v2 00000000")
