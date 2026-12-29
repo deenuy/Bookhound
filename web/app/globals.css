@@ -101,6 +101,7 @@ button.version.fresh { width: auto; height: auto; min-height: 24px; margin-botto
 .foot { border-top: 1px solid var(--bh-border-subtle); padding: 8px 12px; }
 /* Only shown when the library is kept on another computer. Quiet while connected, plain red text when not. */
 .link-state { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 50; margin: 0; padding: 4px 12px; border-radius: 999px; font-size: 13px; background: var(--bh-bg-card); border: 1px solid var(--bh-border-subtle); color: var(--bh-ink-secondary); white-space: nowrap; }
+body:has(.ask) .link-state { bottom: 88px; } /* above the question box, which stays at the bottom */
 .link-state.down { color: var(--bh-problem); border-color: var(--bh-problem); }
 .account { position: relative; display: flex; align-items: center; gap: 4px; } .item.me { flex: 1; min-width: 0; padding: 6px 8px; } .me b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; } .me small { display: block; font-size: 13px; color: var(--bh-ink-muted); }
 .avatar { flex: none; display: grid; place-items: center; border-radius: 50%; overflow: hidden; background: light-dark(var(--bh-navy), #3a4a6d); color: #fff; font-weight: 600; line-height: 1; } .avatar img { width: 100%; height: 100%; object-fit: cover; }
