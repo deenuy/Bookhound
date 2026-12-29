@@ -223,6 +223,7 @@ The api writes notices and reminders to Postgres and sends them to the browser o
 
 ## What is not done yet
 
+- Answers are checked inside Ask only. A second pipeline that judges finished answers, with people as the measure, is designed in [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md), and the way from a thumb to a test question in [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md). Neither is built.
 - No BM25. Decision 2 explains why it is next.
 - The services run on one Mac mini, and the tests run on Linux. The full desktop app has had little testing.
 - No learned ranker. There is not enough click data to train one.
