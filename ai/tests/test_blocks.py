@@ -21,6 +21,10 @@ def say(text, *cites):
     return {"text": text, "cites": list(cites)}
 
 
+def of(thing, text, *cites):
+    return {"of": thing, **say(text, *cites)}
+
+
 def form(**fields):
     return json.dumps({**fields, "missing": fields.get("missing", [])})
 
@@ -69,6 +73,8 @@ def test_an_open_document_and_a_conversation_change_the_kind():
     ("BM25 vs vector search for product codes", ["BM25", "Vector search"]),
     ("How does a delta differ from an estuary?", ["Delta", "Estuary"]),
     ("Compare the chapters", []),
+    ("Compare the main ways to cross a delta", []),
+    ("Compare a delta to an estuary", ["Delta", "Estuary"]),
 ])
 def test_the_things_a_question_compares(question, things):
     assert kinds.compared(question, resolve(question, BOOKS)) == things
@@ -112,7 +118,7 @@ def test_a_quotation_has_the_words_of_the_passage_or_is_dropped():
 
 
 def test_a_table_has_a_cell_for_everything_that_is_compared():
-    f = {"summary": [say("They differ.", 1)], "table": {"rows": [{"aspect": "Origin", "cells": [say("Built by a river", 1), say("not mentioned")]}, {"aspect": "Colour", "cells": [say(""), say("n/a")]}]}}
+    f = {"summary": [say("They differ.", 1)], "table": {"rows": [{"aspect": "Origin", "cells": [of("Delta", "Built by a river", 1), of("Estuary", "not mentioned")]}, {"aspect": "Colour", "cells": [of("Delta", ""), of("Estuary", "n/a")]}]}}
     made = blocks.Maker(EVIDENCE).make("comparison", f, ["Delta", "Estuary"])
     t = made[1]
     assert t.columns == ["", "Delta", "Estuary"] and [[c.text for c in r] for r in t.rows] == [["Origin", "Built by a river", "Not covered"]]  # a row that says nothing is left out
@@ -123,8 +129,53 @@ def test_a_table_has_a_cell_for_everything_that_is_compared():
     assert kinds.problems("definition", blocks.dump(made)) == ["definition is missing", "compare_table does not belong here"]
 
 
+def test_the_words_of_the_reader_name_the_things_before_those_of_the_planner():
+    longer = "How does the write speed of B-trees compare to LSM-trees?"
+    assert kinds.compared(longer, None, "B-trees vs LSM-trees for write speed") == ["B-trees", "LSM-trees"]
+    assert kinds.compared("What is the difference between a delta and an estuary?", None, "And versus an estuary?") == ["Delta", "Estuary"]  # a follow-up does not name both
+    assert kinds.compared("What is the difference between a delta and an estuary?", None, "How do they differ?") == ["Delta", "Estuary"]
+
+
+@pytest.mark.parametrize("things, cells, uneven", [
+    (["Delta", "Estuary"], [of("Delta", "River", 1), of("Estuary", "Sea", 1)], False),
+    (["Delta", "Estuary"], [of("Estuary", "Sea", 1), of("Delta", "River", 1)], False),               # in the other order
+    (["Delta", "Estuary"], [of("deltas", "River", 1), of("ESTUARY", "Sea", 1)], False),
+    ([], [of("Delta", "River", 1), of("Estuary", "Sea", 1)], False),                                 # the model names them
+    (["Delta", "Estuary"], [of("Delta", "River", 1), of("Lake", "Sea", 1)], True),
+    (["Delta", "Estuary"], [of("Delta", "River", 1), of("Delta", "Sea", 1)], True),
+    ([], [of("Delta", "River", 1)], True),                                                           # nothing to compare it with
+])
+def test_an_entry_stands_under_the_thing_it_names(things, cells, uneven):
+    m = blocks.Maker(EVIDENCE)
+    t = m.make("comparison", {"summary": [say("They differ.", 1)], "table": {"rows": [{"aspect": "Origin", "cells": cells}]}}, things)[1]
+    assert m.uneven == uneven
+    if not uneven:
+        assert t.columns == ["", "Delta", "Estuary"] and [c.text for c in t.rows[0]] == ["Origin", "River", "Sea"]
+
+
+def test_a_thing_that_a_row_leaves_out_is_not_covered():
+    m = blocks.Maker(EVIDENCE)
+    t = m.make("comparison", {"summary": [say("They differ.", 1)], "table": {"rows": [{"aspect": "Origin", "cells": [of("Estuary", "Sea", 1)]}]}}, ["Delta", "Estuary"])[1]
+    assert [c.text for c in t.rows[0]] == ["Origin", "Not covered", "Sea"] and not m.uneven
+
+
+def test_an_entry_that_begins_with_another_thing_is_in_the_wrong_column():
+    t = blocks.CompareTable(columns=["", "BM25", "TF-IDF"], rows=[[blocks.Said(text=x) for x in r] for r in (
+        ["Counts", "TF-IDF adds up the counts.", "It levels off."], ["Length", "BM25 has a setting for it.", "Less than BM25 does."])])
+    assert blocks.misplaced(t) == {"BM25, Counts: TF-IDF adds up the counts.": "TF-IDF"}
+
+
+def test_an_entry_that_is_not_backed_goes_and_the_rest_stays():
+    row = lambda a, *cells: {"aspect": a, "cells": list(cells)}  # noqa: E731
+    made = blocks.Maker(EVIDENCE).make("comparison", {"summary": [say("They differ.", 1)], "table": {"rows": [row("Origin", of("Delta", "River", 1), of("Estuary", "Sea", 1)), row("Age", of("Delta", "Old", 1), of("Estuary", "Older", 2))]}}, ["Delta", "Estuary"])
+    left = blocks.withdraw(made, {"Estuary, Origin: Sea", "Delta, Age: Old", "Estuary, Age: Older"})
+    assert [[c.text for c in r] for r in left[1].rows] == [["Origin", "River", "Not covered"]] and left[0] == made[0]
+    assert [b.type for b in blocks.withdraw(made, {s.text for s in blocks.statements(made[1])})] == ["summary"]
+    assert blocks.withdraw(made, {"They differ."}) == made  # a sentence is told and not taken
+
+
 def test_the_text_of_an_answer_says_the_same_as_its_blocks():
-    made = blocks.Maker(EVIDENCE).make("comparison", {"summary": [say("They differ.", 1)], "table": {"rows": [{"aspect": "Use | care", "cells": [say("Wet.", 1), say("Dry", 2)]}]}}, ["Delta", "Desert"])
+    made = blocks.Maker(EVIDENCE).make("comparison", {"summary": [say("They differ.", 1)], "table": {"rows": [{"aspect": "Use | care", "cells": [of("Delta", "Wet.", 1), of("Desert", "Dry", 2)]}]}}, ["Delta", "Desert"])
     assert blocks.as_text(made) == "They differ [1].\n\n|  | Delta | Desert |\n| --- | --- | --- |\n| Use \\| care | Wet [1]. | Dry [2] |"
     assert blocks.refs(made) == {1, 2}
 
@@ -171,11 +222,39 @@ def test_a_definition(filled):
 
 
 def test_a_comparison_gives_the_model_the_columns(filled):
-    row = {"aspect": "Speed", "cells": [say("Fast", 1), say("Slow", 1)]}
+    row = {"aspect": "Speed", "cells": [of("Bi-encoder", "Fast", 1), of("Cross-encoder", "Slow", 1)]}
     r, _ = filled("What is the difference between a bi-encoder and a cross-encoder?", form(summary=[say("One is faster.", 1)], table={"rows": [row]}))
     assert r["answer_blocks"][1]["columns"] == ["", "Bi-encoder", "Cross-encoder"] and r["checks"]["claims"] == 3
     sent = next(b for b in SEEN if b.get("response_format", {}).get("json_schema", {}).get("name") == "Answer")
     assert "Bi-encoder | Cross-encoder" in sent["messages"][0]["content"]
+
+
+def _verdicts(*bad):
+    return json.dumps({"verdicts": [{"claim": i, "supported": i not in bad, "reason": "it says something else" if i in bad else ""} for i in range(20)]})
+
+
+def test_a_table_entry_without_a_passage_is_not_shown(filled):
+    f = form(summary=[say("One is faster.", 1)], table={"rows": [{"aspect": "Speed", "cells": [of("Bi-encoder", "Fast", 1), of("Cross-encoder", "Slow", 1)]}]})
+    r, events = filled("What is the difference between a bi-encoder and a cross-encoder?", f, f, verdicts=[_verdicts(2), _verdicts(2)])
+    c = r["checks"]
+    assert [x["text"] for x in r["answer_blocks"][1]["rows"][0]] == ["Speed", "Fast", "Not covered"]
+    assert r["answer"].endswith("| Speed | Fast [1] | Not covered |") and "Slow" not in r["answer"]
+    assert (c["claims"], c["supported"], c["unsupported"]) == (2, 2, []) and [w["text"] for w in c["withdrawn"]] == ["Cross-encoder, Speed: Slow"]
+    assert c["measured"]["cells_withdrawn"] == 1 and c["measured"]["format_compliance"] and events[-1]["answer_blocks"] == r["answer_blocks"]
+    assert db.one("SELECT answer FROM agent_runs WHERE id=%s", (r["id"],))["answer"] == r["answer"]
+
+
+def test_a_second_try_that_backs_everything_loses_no_entry(filled):
+    f = form(summary=[say("One is faster.", 1)], table={"rows": [{"aspect": "Speed", "cells": [of("Bi-encoder", "Fast", 1), of("Cross-encoder", "Slow", 1)]}]})
+    r, _ = filled("What is the difference between a bi-encoder and a cross-encoder?", f, f, verdicts=[_verdicts(2), _verdicts()])
+    assert r["checks"]["claims"] == 3 and "withdrawn" not in r["checks"] and r["checks"]["measured"]["cells_withdrawn"] == 0
+
+
+def test_a_table_with_two_entries_for_one_thing_is_asked_for_again(filled):
+    table = lambda second: {"rows": [{"aspect": "Speed", "cells": [of("Bi-encoder", "Fast", 1), of(second, "Slow", 1)]}]}  # noqa: E731
+    r, _ = filled("Compare the encoders", *(form(summary=[say("One is faster.", 1)], table=table(x)) for x in ("Bi-encoder", "Cross-encoder")))
+    assert r["answer_blocks"][1]["columns"] == ["", "Bi-encoder", "Cross-encoder"]
+    assert any("has to be the name of that thing" in b["messages"][-1]["content"] for b in SEEN if "messages" in b)
 
 
 def test_a_list_of_books_comes_from_the_catalogue(filled):

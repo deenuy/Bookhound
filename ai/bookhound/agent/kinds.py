@@ -78,6 +78,7 @@ def of(asked: str, question: str, n: Named | None, document: bool = False, earli
     return kind
 
 
+TO_DO = re.compile(r"\b(?:ways?|methods?|approach(?:es)?|options?|techniques?|strateg(?:y|ies)|steps?|tools?|reasons?|algorithms?|how|used|needed)\s+to\b", re.I)  # "ways to copy a file" compares nothing with a file
 PAIR = [re.compile(p, re.I) for p in (
     r"\bbetween\s+(?P<a>.+?)\s+and\s+(?P<b>.+?)(?=\s+(?:in|when|for|with|on|as|according|under|from)\b|[?.,;]|$)",
     r"(?P<a>(?:[\w-]+\s+){0,2}[\w-]+)\s+(?:versus|vs\.?)\s+(?P<b>[\w-]+(?:\s+[\w-]+){0,2}?)(?=\s+(?:in|when|for|with|on|as|according|under|from)\b|[?.,;:]|$)",
@@ -85,12 +86,15 @@ PAIR = [re.compile(p, re.I) for p in (
     r"\bhow\s+(?:do|does|is|are)\s+(?P<a>.+?)\s+(?:and|differ(?:ent)?\s+from|compare(?:d)?\s+(?:to|with))\s+(?P<b>.+?)(?=\s+(?:differ|compare|in|when|for|on|as)\b|[?.,;]|$)")]
 
 
-def compared(question: str, n: Named | None = None) -> list[str]:
-    """The things a question compares, which become the columns of the table. Empty when they can not be told for certain: then the model names them."""
+def compared(question: str, n: Named | None = None, asked: str = "") -> list[str]:
+    """The things a question compares, which become the columns of the table. Empty when they can not be told for certain: then the model names them.
+    `asked` is what the reader typed. "B-trees vs LSM-trees" names both, and the planner may have made something longer of it."""
+    if asked and not GOES_ON.match(asked.strip()) and (things := compared(asked, n)):
+        return things
     if n and n.status == "known" and len(n.people) > 1:
         return n.people[:4]
     for p in PAIR:
-        if m := p.search(question):
+        if (m := p.search(question)) and not TO_DO.search(m[0]):
             both = [re.sub(r"^(?:an?|the|how|using)\s+", "", m[k].strip(" \"“”'"), flags=re.I) for k in "ab"]
             if all(0 < len(x.split()) <= 5 and words(x) for x in both) and both[0].lower() != both[1].lower():
                 return [x[:1].upper() + x[1:] for x in both]

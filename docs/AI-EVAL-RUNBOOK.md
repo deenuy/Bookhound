@@ -83,7 +83,7 @@ Any use makes one: a question makes `ask_bookhound`, a search `search page`, the
 | `book: complete`, and `book: words kept`, `book: layout kept` and others | Code, at the end of every book | Whether the book arrived whole. Not whether search finds the right page |
 | `eval: passed` | A test | This test question went right |
 | `reader: good`, `reader: failed first` | You | Your verdict, sent from **Review answers** |
-| `arguments_valid`, `constraint_preserved`, `evidence_gain`, `recovery_success`, `format_compliance`, `citation_support` | Code, after each answer | Which step did its work. The table under the picture on **Ingestion** explains each |
+| `arguments_valid`, `constraint_preserved`, `evidence_gain`, `recovery_success`, `format_compliance`, `citation_support`, `cells_withdrawn` | Code, after each answer | Which step did its work. The table under the picture on **Ingestion** explains each |
 | `task_success`, `false_refusal`, `recall_at_20`, `ndcg_at_10`, `mrr`, `hit_at_5`, `entity_resolution_correct` | A test | The same steps, where the right result is known |
 | `correctness`, `completeness`, `faithfulness`, `intent_correct`, `tool_correct`, `analyst: failed first` | Two evaluators, later | An opinion of a model. Only with `JUDGE_MODEL` |
 

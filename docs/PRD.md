@@ -122,7 +122,7 @@ Every answer came out as paragraphs. A reader who compares two methods wants a t
 | F2 | The direct answer comes first, in at most three sentences |
 | F3 | The kind of question decides which parts are allowed and which one has to be there. The table below is kept in one place in the code, `agent/kinds.py` |
 | F4 | The kind of question changes only the form. What is searched, and in which books, stays the same |
-| F5 | Every statement, and every cell of a table, has its own source. The source names the book and page, opens it there, and shows the passage when the pointer or the keyboard is on it |
+| F5 | Every statement, and every cell of a table, has its own source. The source names the book and page, opens it there, and shows the passage when the pointer or the keyboard is on it. A cell that its source does not back says "Not covered", and the reader is told how many there were |
 | F6 | A source that is not among the passages found is dropped and counted, before any model checks the answer. A quotation is shown only when its words stand in the passage |
 | F7 | A list of books comes from the catalogue. A model may choose among the books found, and never writes a title |
 | F8 | What the passages do not cover is said once, by name, and the rest is answered. A summary of a named book or paper uses only that one |
