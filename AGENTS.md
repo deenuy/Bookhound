@@ -64,7 +64,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | `tracing.py` | The ledger of model calls in Postgres, the budget check, and optional Langfuse. A new feature gets its name in `FEATURES`. Wrap every graph node in `step` and every run in `trace` |
 | `checkup.py` | What `make verify` runs: database, vectors, ingestion, search and an answer, each proved by doing it on the sample library |
 | `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
-| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps. The interview coach is `coach.py` (what is said aloud), `practice.py`, `questions.py` and `numbers.py` (the question with made-up data), `interviewer.py` and `rubric.py` (reading and marking a reply). `personal.py` has the list of agents that the question box offers |
+| **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps. The interview coach is `coach.py` (what is said aloud), `practice.py`, `questions.py` and `numbers.py` (the question with made-up data), `interviewer.py` and `rubric.py` (reading and marking a reply). The executive advisor is `executive.py`, and shares the last three. `personal.py` has the list of agents that the question box offers |
 | **`prompts/`** | What the model is told, one folder for each step and one file for each version. `__init__.py` says which version is in use |
 | **`tools/`** | What the agent may use, one file for each tool. `base.py` says what a tool is, `__init__.py` lists and runs them. All five only read |
 | **`retrieval/`** | |
