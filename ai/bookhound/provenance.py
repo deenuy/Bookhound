@@ -7,10 +7,10 @@ from .config import settings
 from .llm import models
 from .retrieval import search
 
-CHECKS = "3"  # a new number when a rule in measures.of_run, measures.labels or nodes.verify changes
+CHECKS = "4"  # a new number when a rule in measures.of_run, measures.labels or nodes.verify changes
 
 
-PERSONAS = {"coach": ("coach_write", "coach_shorten")}  # the prompts that a persona has beside the usual ones
+PERSONAS = {"coach": ("coach_write", "coach_shorten", "exercise"), "interviewer": ("intent", "mark")}  # the prompts that a persona has beside the usual ones
 
 
 def made_with(persona: str = "") -> dict:

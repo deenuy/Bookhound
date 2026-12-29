@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { type ComponentType, type ReactNode, useState } from "react";
-import { type Block, type Ref, type Said, spoken } from "@/answer";
+import { type Block, inMarks, type Ref, type Said, spoken } from "@/answer";
 import { Icon } from "./Icon";
 import { Copy, Line, Prose } from "./Prose";
 import css from "./Blocks.module.css";
@@ -38,6 +38,25 @@ function Script({ b, cite }: Of<"script">) {
   );
 }
 
+const RUBRIC: Record<string, string> = { correct: "Correct", complete: "Complete", why: "Explains why", limits: "Names limits", clear: "Clear to listen to", data: "Reads the data" };
+const PARTS = ["What was right", "What is missing", "What to correct", "Say this next time", "The worked answer"];
+
+/** What the interviewer says to a reply. Code made the marks from the points, and the page says that a model compared them. */
+function Marks({ b, cite }: Of<"marks">) {
+  return (
+    <section className={css.marks} aria-label="Your reply, marked">
+      <header><p>{b.question}</p>{!!b.most && <b>{b.total} of {b.most}</b>}</header>
+      <dl>{b.marks.map((m) => <div key={m.name}><dt>{RUBRIC[m.name] ?? m.name}</dt><dd><b>{m.score == null ? "not judged" : `${m.score} of 4`}</b> {m.reason}</dd></div>)}</dl>
+      {inMarks(b).map((lines, i) => (lines.length > 0 || (i === 4 && b.result)) && <div key={i}>
+        <h4>{PARTS[i]}</h4>
+        <ul>{lines.map((s, k) => { const { said, here } = s as Said & { said?: string; here?: string }; return <li key={k}><Statement s={s} cite={cite} />{said === "partly" ? <em> You said a part of it.</em> : i === 2 && said && said !== "opposite" ? <em> You wrote “{said}”.</em> : here ? <em> {here}</em> : null}</li>; })}
+          {i === 4 && b.result && <li>{b.result}</li>}</ul>
+      </div>)}
+      <p className={css.own}>A model compared your reply with the pages, and it can be wrong. Open the notes to check.</p>
+    </section>
+  );
+}
+
 function BookCard({ d, cite }: { d: Extract<Block, { type: "book_list" }>["items"][number]; cite: Draw }) {
   const [none, setNone] = useState(false);
   return (
@@ -57,6 +76,7 @@ const DRAWN: { [T in Block["type"]]: ComponentType<Of<T>> } = {
   book_list: ({ b, cite }) => <ul className={css.books}>{b.items.map((d) => <BookCard key={d.document_id} d={d} cite={cite} />)}</ul>,
   steps: ({ b, cite }) => <ol className={css.steps}>{b.items.map((s, i) => <li key={i}><Statement s={s} cite={cite} /></li>)}</ol>,
   script: Script,
+  marks: Marks,
   abstain: ({ b }) => <div className={css.abstain}><Icon name="search" /><div><b>{b.reason}</b><p>{b.library_boundary}</p></div></div>,
   markdown: ({ b, cite, small, alone }) => (b.own ? <p className={alone ? undefined : css.own}>{b.text.split("\n\n").map((t, i) => <span key={i}>{t} </span>)}</p> : <Prose text={b.text} cite={cite} small={small} />),
 };

@@ -353,7 +353,7 @@ def checker() -> dict:
         metrics |= {f"accepts good claims, {name}": accepts and round(accepts, 3), f"rejects bad claims, {name}": rejects and round(rejects, 3)}
     # Only what the model judged. A missing citation is found by code, which does not need correcting.
     seen = passed = 0
-    for r in db.rows("SELECT checks FROM agent_runs WHERE user_id <> %s AND created_at > now() - interval '30 days' AND (checks->>'claims')::int > 0", (USER,)):
+    for r in db.rows("SELECT checks FROM agent_runs WHERE user_id <> %s AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '30 days' AND (checks->>'claims')::int > 0", (USER,)):
         c = r["checks"]
         if c.get("complete", True):
             by_code = sum(u["reason"] in ("has no citation", "cites a passage that does not exist") for u in c["unsupported"])
@@ -370,7 +370,7 @@ def checker() -> dict:
 def draft_claims(n: int = 40) -> int:
     """Claims from real answers with the passage they cite, for a person to label. The checker's own view is left out, so it can not sway anyone."""
     have, bad, good = {i["claim"] for i in _items("decisions.jsonl")}, [], []
-    for r in db.rows("SELECT answer, sources, checks FROM agent_runs WHERE user_id <> %s AND (checks->>'claims')::int > 0 ORDER BY random() LIMIT 400", (USER,)):
+    for r in db.rows("SELECT answer, sources, checks FROM agent_runs WHERE user_id <> %s AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND (checks->>'claims')::int > 0 ORDER BY random() LIMIT 400", (USER,)):
         doubted = {u["text"] for u in r["checks"]["unsupported"]}
         for c in nodes.split_claims(r["answer"]):
             passage = next((s["text"] for s in r["sources"] if [s["n"]] == c["refs"]), "")

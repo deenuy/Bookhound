@@ -74,16 +74,41 @@ class _Quiet:
         pass
 
 
+_hidden: ContextVar[bool] = ContextVar("hidden", default=False)
+
+
+@contextmanager
+def withheld(on: bool = True):
+    """No text of what runs inside reaches a trace, also when TRACE_CONTENT is on. For what a reader says about themselves, such as a reply in an interview."""
+    before = _hidden.get()
+    _hidden.set(on or before)
+    try:
+        yield
+    finally:
+        _hidden.set(before)
+
+
+class _Masked:
+    """A span that keeps the numbers and the codes and drops the text."""
+    def __init__(self, s):
+        self.s = s
+
+    def update(self, **kw):
+        self.s.update(**{k: _withhold(data=v) if k in ("input", "output", "metadata") else v for k, v in kw.items()})
+
+
 @contextmanager
 def span(name: str, as_type: str = "span", **kw):
     lf = _langfuse()
     if lf is None:
         yield _Quiet()
         return
+    if hidden := _hidden.get():
+        kw = {k: _withhold(data=v) if k in ("input", "output", "metadata") else v for k, v in kw.items()}
     stopped = None
     with lf.start_as_current_observation(name=name, as_type=as_type, **kw) as s:
         try:
-            yield s
+            yield _Masked(s) if hidden else s
         except Expected as e:
             s.update(status_message=f"stopped early: {type(e).__name__}")
             stopped = e  # raised again once the span is closed, so it does not count as an error

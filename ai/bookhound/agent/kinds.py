@@ -31,6 +31,7 @@ KINDS = {
     "spoken": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "script", "points"), "coach_write"),
     "spoken_long": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "beats", "points"), "coach_write"),
     "spoken_design": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "design", "points"), "coach_write"),
+    "marks": Kind(("marks",), ("marks",)),  # what the interviewer says to a reply (interviewer.py)
 }  # A follow-up has no entry: it takes the kind of the question it stands for.
 
 THING = r"(?:books?|papers?|titles?|documents?|articles?|reports?|slides)"

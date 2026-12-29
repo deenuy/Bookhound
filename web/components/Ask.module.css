@@ -42,10 +42,13 @@
 .modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; } :is(.page, .panel) > .modes { margin-top: auto; margin-bottom: 0; padding-top: 24px; } :is(.page, .panel) > .modes + .box { margin-top: 10px; }
 .modes > button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 11px; border: 1px solid var(--bh-border-card); border-radius: 999px; font-size: 14px; } .modes > button[aria-pressed="true"] { border-color: transparent; background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); } .modes > button :global(.icon) { width: 16px; height: 16px; }
 
+.setting { margin: 20px 0 0; color: var(--bh-ink-muted); font-size: 15px; } .read { margin: 0 0 12px; color: var(--bh-ink-muted); font-size: 15px; } .next button b { font-weight: 600; } .next button[aria-pressed="true"] { border-color: var(--bh-accent-focus); }
+.open { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 6px 8px 18px; border-radius: 16px; background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); } .open p { flex: 1; min-width: 0; font: 600 16px/1.4 var(--bh-font-read); } .open span { display: block; font: 500 13px/1.4 var(--bh-font-sans); } :is(.page, .panel) > .open { margin-bottom: 0; } :is(.page, .panel) > .open + .box { margin-top: 8px; }
+
 /* The box stays in reach while a long answer is read */
 .box { position: sticky; bottom: 16px; z-index: 2; display: flex; align-items: flex-end; gap: 8px; margin-top: 28px; padding: 7px 8px 7px 20px; border: 1px solid var(--bh-border-card); border-radius: 28px; background: var(--bh-bg-card); box-shadow: 0 6px 24px light-dark(#00000014, #00000066); }
 .box:focus-within { border-color: var(--bh-accent-focus); box-shadow: 0 0 0 1px var(--bh-accent-focus), 0 6px 24px light-dark(#00000014, #00000066); }
 .box textarea { flex: 1; min-width: 0; max-height: 200px; padding: 8px 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; font-size: 16px; line-height: 1.5; box-shadow: none; }
 
 /* On paper: the conversation and nothing else */
-@media print { .page, .panel { display: block; min-height: 0; margin: 0; } .warm, .wait, .lead, .work, .actions, .next, .people, .modes, .box { display: none !important; } .ask { padding: 0; } .sources li { break-inside: avoid; } }
+@media print { .page, .panel { display: block; min-height: 0; margin: 0; } .warm, .wait, .lead, .work, .actions, .setting, .read, .next, .people, .modes, .open, .box { display: none !important; } .ask { padding: 0; } .sources li { break-inside: avoid; } }

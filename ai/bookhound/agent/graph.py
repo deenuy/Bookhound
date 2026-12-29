@@ -19,6 +19,8 @@ every node be evaluated alone.
 
 The interview coach (coach.py) is the same graph with two more steps: `brief` before `write`, and `shorten` after it.
 
+After its answer comes a question to practise (practice.py), and a reply to that runs through `interview` (interviewer.py).
+
 Inside reflect and verify, a small decision model answers the yes/no questions it is sure about. The LLM handles the rest.
 """
 import time
@@ -32,7 +34,7 @@ from .. import db, log, measures, provenance, tracing
 from ..config import settings
 from ..llm import models
 from ..retrieval.search import Scope
-from . import blocks, coach, nodes, personal, warmth
+from . import blocks, coach, interviewer, nodes, personal, practice, warmth
 from .nodes import sources_of
 from .state import State
 
@@ -94,27 +96,67 @@ def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), l
 
 
 GRAPH = build()
-COACH = build(before=(coach.brief,), after=(coach.shorten,))
+COACH = build(before=(coach.brief,), after=(coach.shorten,), last=practice.exercise)
+
+
+def after_hear(s: State) -> str:
+    return "act" if s["read_as"] == "explanation" else END
+
+
+def interview():
+    """A reply to the interviewer: one way through, with the search and the check of Ask Bookhound. A question leaves at once, and the coach answers it."""
+    g = StateGraph(State)
+    for node in (interviewer.hear, nodes.act, interviewer.mark, nodes.verify):
+        g.add_node(node.__name__, tracing.step(node))
+    g.add_edge(START, "hear")
+    g.add_conditional_edges("hear", after_hear, ["act", END])
+    g.add_edge("act", "mark")
+    g.add_edge("mark", "verify")
+    g.add_edge("verify", END)
+    return g.compile()
+
+
+INTERVIEW = interview()
+
+
+def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
+    """The events of the graph that fits. A reply that turns out to be a question goes on to the coach, as the same answer."""
+    how = {"stream_mode": ["custom", "values"], "config": {"recursion_limit": 20}}
+    if reply:
+        state = {}
+        for kind, data in INTERVIEW.stream(given | reply, **how):
+            state = data if kind == "values" else state
+            yield kind, data
+        if state.get("read_as") == "explanation":
+            return
+        if keep:  # from here on it is an answer like any other
+            db.rows("UPDATE agent_runs SET made_with=%s WHERE id=%s", (Jsonb(_made_with(persona, given["personal"].mark)), rid))
+    yield from (COACH if persona else GRAPH).stream(given, **how)
 
 
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
         thread_id: uuid.UUID | None = None, follow_ups: bool = False, notes: personal.Notes = personal.Notes(), keep: bool = True,
-        warm: warmth.Warmth = warmth.OFF, persona: str = "", long: bool = False) -> dict:
+        warm: warmth.Warmth = warmth.OFF, persona: str = "", long: bool = False,
+        reply_to: str = "", read_as: str = "") -> dict:
     """Runs the graph, streams progress through `emit`, stores the run and returns it. Without `keep` it is a trial: only its cost is counted.
-    `persona` is "" or "coach", and `long` asks the coach for two minutes."""
+    `persona` is "" or "coach", and `long` asks the coach for two minutes.
+    `reply_to` is the question of the interviewer that is open. `read_as` is what the reader says the text is, a question or an explanation, when it was read the wrong way."""
     rid = str(uuid.uuid4())
     tracing.run_id.set(rid)
     scope.for_ai = True  # the agent never sees a collection that opted out
     start, steps, state, result = time.monotonic(), [], {}, None
+    asked = interviewer.past(scope.user, thread_id) if persona or reply_to else []
+    reply = {"open": o, "reply": question, "read_as": read_as} if reply_to and (o := interviewer.find(reply_to, asked)) else None
+    persona = persona or ("coach" if reply else "")
     if keep:
-        _begin(rid, question, scope, thread_id, notes.mark, persona)
+        _begin(rid, question, scope, thread_id, notes.mark, "interviewer" if reply else persona)
     # The friendly lines go out with the events and are no part of what is saved, checked or returned.
-    lines = warmth.wrap(question, scope, warm, rid, keep)
+    lines = None if reply else warmth.wrap(question, scope, warm, rid, keep)
     opening = lines and lines.opening()
     emit({"type": "started", "id": rid} | ({"opening": opening} if opening else {}))
-    with tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
-        for kind, data in (COACH if persona else GRAPH).stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long},
-                                       stream_mode=["custom", "values"], config={"recursion_limit": 20}):
+    given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in asked]}
+    with tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
+        for kind, data in _run(rid, given, persona, reply, keep):
             if kind == "values":
                 state = data
                 if result is None and state.get("checks") and after_verify(state) != "write":
@@ -131,9 +173,9 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
                     steps.append(data)
             emit(data)
         if keep:
-            if not state["checks"].get("asked_back") and not state["checks"].get("outside"):  # neither an answer nor a gap in the library
+            if not any(state["checks"].get(k) for k in ("asked_back", "outside", "marked")):  # neither an answer nor a gap in the library
                 tracing.score("answered", bool(state["checks"]["answered"]))
-            if state["checks"].get("claims"):
+            if state["checks"].get("claims") and not state["checks"].get("marked"):
                 tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
             for name, value in (state["checks"]["measured"] | state["checks"]["labels"]).items():
                 tracing.score(name, value)
@@ -141,16 +183,20 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
 
 
 def _earlier(rid: str, scope: Scope, thread_id: uuid.UUID | None) -> list[str]:
-    """The questions of this conversation, newest first, so that a choice of author made once holds until another one is named."""
-    return [r["question"] for r in db.rows("SELECT question FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND id<>%s ORDER BY created_at DESC LIMIT 20",
+    """The questions of this conversation, newest first, so that a choice of author made once holds until another one is named. A reply to the interviewer is none."""
+    return [r["question"] for r in db.rows("SELECT question FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND id<>%s AND made_with->>'persona' IS DISTINCT FROM 'interviewer' ORDER BY created_at DESC LIMIT 20",
                                            (scope.user, thread_id, thread_id, rid))] if thread_id else []
+
+
+def _made_with(persona: str, reader: str) -> dict:
+    return provenance.made_with(persona) | ({"reader": reader} if reader else {})
 
 
 def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None, reader: str = "", persona: str = ""):
     """The question is kept from the start, without an answer, so that leaving the page or a restart never loses it."""
     db.rows("""INSERT INTO agent_runs (id,user_id,question,scope_document_id,made_with,thread_id,notebook_id)
                VALUES (%s,%s,%s,%s,%s,(SELECT coalesce(thread_id,id) FROM agent_runs WHERE id=%s AND user_id=%s),(SELECT id FROM notebooks WHERE id=%s AND user_id=%s))""",
-            (rid, scope.user, question, scope.document_id, Jsonb(provenance.made_with(persona) | ({"reader": reader} if reader else {})), thread_id, scope.user, scope.notebook_id, scope.user))
+            (rid, scope.user, question, scope.document_id, Jsonb(_made_with(persona, reader)), thread_id, scope.user, scope.notebook_id, scope.user))
 
 
 def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float, keep: bool = True) -> dict:

@@ -238,13 +238,13 @@ def regenerate_embeddings():
 
 
 @app.command()
-def draw_graphs(name: str = typer.Argument(None, help="answers, coach, ingestion, identification, search, recommendations or online")):
+def draw_graphs(name: str = typer.Argument(None, help="answers, coach, interview, ingestion, identification, search, recommendations or online")):
     """Print the LangGraph graphs as Mermaid diagrams, drawn from the code."""
     from .agent import graph
     from .ingestion import identify
     from .online import graph as online
     from .retrieval import recommend, search
-    graphs = {"answers": graph.GRAPH, "coach": graph.COACH, "ingestion": ingest.GRAPH, "identification": identify.GRAPH, "search": search.GRAPH, "recommendations": recommend.GRAPH, "online": online.GRAPH}
+    graphs = {"answers": graph.GRAPH, "coach": graph.COACH, "interview": graph.INTERVIEW, "ingestion": ingest.GRAPH, "identification": identify.GRAPH, "search": search.GRAPH, "recommendations": recommend.GRAPH, "online": online.GRAPH}
     if name and name not in graphs:
         raise typer.BadParameter("Choose one of " + ", ".join(graphs))
     for n in [name] if name else graphs:

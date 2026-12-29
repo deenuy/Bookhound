@@ -86,6 +86,44 @@ class Script(BaseModel):
     parts: list[Part] = []  # the beats of a long answer
 
 
+class Point(Said):
+    """One thing that the passages say on the question, and whether the reply has it."""
+    about: Literal["what", "why", "limits"]
+    said: Literal["yes", "partly", "no", "opposite"]
+
+
+class Mistake(Said):
+    """`text` is what the passages say, and `said` what the reader wrote instead, in the reader's words."""
+    said: str
+
+
+class Method(Said):
+    """One step of the worked answer. The passages back `text`. `here` reads the made-up table and has no source."""
+    here: str = ""
+
+
+class Mark(BaseModel):
+    name: Literal["correct", "complete", "why", "limits", "clear", "data"]
+    score: int | None = None  # 0 to 4, worked out by code. None: not judged, and left out of the total
+    reason: str
+
+
+class Marks(BaseModel):
+    """What an interviewer says to a reply. The model filled in which points the reply has, and code made the numbers from that (rubric.py)."""
+    type: Literal["marks"] = "marks"
+    question: str              # what was asked
+    about: str = ""            # the question to the coach that this began with, so that the next search knows the subject
+    points: list[Point] = []
+    mistakes: list[Mistake] = []
+    better: Said | None = None  # one sentence to say next time
+    worked: list[Method] = []   # for a question with data
+    result: str = ""            # what code worked out from the table
+    marks: list[Mark] = []
+    total: int | None = None
+    most: int | None = None     # what the total is out of
+    next: str | None = None     # the one question that follows
+
+
 class Abstain(BaseModel):
     type: Literal["abstain"] = "abstain"
     reason: str
@@ -99,7 +137,7 @@ class Markdown(BaseModel):
     own: bool = False
 
 
-Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Abstain | Markdown, Field(discriminator="type")]
+Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Marks | Abstain | Markdown, Field(discriminator="type")]
 
 
 class AnswerBlocks(BaseModel):
@@ -439,9 +477,27 @@ def statements(b: Block) -> list[Said]:
         return [Said(text=f"{b.term}: {b.definition}", citations=b.citations)]
     if isinstance(b, Steps):
         return b.items
+    if isinstance(b, Marks):
+        return [Said(text=x.text, citations=x.citations) for x in [*b.points, *b.mistakes, *([b.better] if b.better else []), *b.worked]]
     if isinstance(b, CompareTable):
         return [Said(text=_entry(b, row, i), citations=c.citations) for row in b.rows for i, c in enumerate(row) if i and c.text != "Not covered"]
     return []
+
+
+MARK_NAMES = {"correct": "Correct", "complete": "Complete", "why": "Explains why", "limits": "Names limits", "clear": "Clear to listen to", "data": "Reads the data"}
+MARKED = "A model compared your reply with the passages, and it can be wrong."
+
+
+def _marked(b: Marks) -> str:
+    line = lambda s: f"- {_cited(s.text, s.citations)}"  # noqa: E731
+    parts = [f"**{b.question}**" + (f"\n\n{b.total} of {b.most}" if b.most else ""), "\n".join(f"- {MARK_NAMES[m.name]}: {'not judged' if m.score is None else f'{m.score} of 4'}. {m.reason}" for m in b.marks)]
+    for title, lines in (("What was right", [line(p) for p in b.points if p.said == "yes"]), ("What is missing", [line(p) + (" You said a part of it." if p.said == "partly" else "") for p in b.points if p.said in ("no", "partly")]),
+                         ("What to correct", [line(p) for p in b.points if p.said == "opposite"] + [f"{line(m)} You wrote “{m.said}”." for m in b.mistakes]),
+                         ("Say this next time", [line(b.better)] if b.better else []), ("The worked answer", [f"{line(w)} {w.here}".rstrip() for w in b.worked] + ([f"- {b.result}"] if b.result else [])),
+                         ("Next question", [b.next] if b.next else [])):
+        if lines:
+            parts.append(f"**{title}**\n\n" + "\n".join(lines))
+    return "\n\n".join([p for p in parts if p] + [MARKED])
 
 
 def as_text(blocks: list[Block]) -> str:
@@ -464,6 +520,8 @@ def as_text(blocks: list[Block]) -> str:
             out.append(f"“{b.text}” [{b.citations[0].n}]")
         elif isinstance(b, BookList):
             out.append("\n".join("- " + ", ".join(filter(None, [b2.title, "by " + " and ".join(b2.authors[:3]) if b2.authors else "", str(b2.year or "")])) + "".join(f" [{c.n}]" for c in b2.citations) for b2 in b.items))
+        elif isinstance(b, Marks):
+            out.append(_marked(b))
         elif isinstance(b, Abstain):
             out.append(f"{b.reason} {b.library_boundary}".strip())
         else:
@@ -473,7 +531,7 @@ def as_text(blocks: list[Block]) -> str:
 
 def refs(blocks: list[Block]) -> set[int]:
     """The numbers of all passages that the answer cites."""
-    return {c.n for b in blocks for x in [b, *getattr(b, "sentences", []), *getattr(b, "items", []), *(c for r in getattr(b, "rows", []) for c in r)] for c in getattr(x, "citations", [])}
+    return {c.n for b in blocks for x in [b, *getattr(b, "sentences", []), *getattr(b, "items", []), *(statements(b) if isinstance(b, Marks) else []), *(c for r in getattr(b, "rows", []) for c in r)] for c in getattr(x, "citations", [])}
 
 
 def read(raw: list[dict] | None) -> list[Block]:

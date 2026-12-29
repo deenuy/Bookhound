@@ -29,9 +29,9 @@ export async function reviews(app: FastifyInstance) {
       // What the evaluators said is not sent with it, because the person's own verdict comes first.
       rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.created_at, ${CHOSEN} AS chosen, f.reasons, f.comment, f.correction
             FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id LEFT JOIN answer_feedback f ON f.run_id = r.id AND f.user_id = r.user_id
-            WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND v.run_id IS NULL ORDER BY ${CHOSEN} IS NULL, md5(r.id::text) LIMIT 1`, [req.user]),
+            WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND r.made_with->>'persona' IS DISTINCT FROM 'interviewer' AND v.run_id IS NULL ORDER BY ${CHOSEN} IS NULL, md5(r.id::text) LIMIT 1`, [req.user]),
       rows(`SELECT count(*) FILTER (WHERE v.run_id IS NULL)::int AS waiting, count(v.good)::int AS done, count(*) FILTER (WHERE v.good)::int AS good
-            FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL`, [req.user]),
+            FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND r.made_with->>'persona' IS DISTINCT FROM 'interviewer'`, [req.user]),
       rows(`SELECT r.id, r.question, r.steps, v.step, v.note, v.mode FROM reviews v JOIN agent_runs r ON r.id = v.run_id WHERE r.user_id = $1 AND NOT v.good ORDER BY v.reviewed_at DESC`, [req.user]),
     ]);
     const paths: Record<string, number> = {}, modes: Record<string, number> = {};

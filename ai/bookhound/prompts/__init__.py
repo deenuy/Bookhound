@@ -20,6 +20,9 @@ CURRENT = {
     "write_blocks": "v1",  # the answer as a form, which code turns into blocks. `write` is asked when that fails twice
     "coach_write": "v1",   # the same form for an answer that is said aloud. Only with FEATURE_PERSONA_AGENTS
     "coach_shorten": "v1", # long sentences of such an answer again, easier to say
+    "exercise": "v1",      # a practical question with made-up data, and three plain ones, after an answer of the coach
+    "intent": "v1",        # does the reader explain something to the interviewer, or ask a question
+    "mark": "v1",          # which points of the passages does an explanation have
     "pick_books": "v1",    # which of the books found are about what was asked
     "verify": "v2",        # does each passage support its claim
     "suggest": "v2",       # what to ask next

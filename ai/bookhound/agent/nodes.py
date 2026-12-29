@@ -580,6 +580,9 @@ def verify(s: State) -> State:
     checks = {"answered": True, "claims": len(claims), "supported": len(claims) - len(bad), "unsupported": bad, "complete": checked}
     _step("verify", (f"{len(claims) - len(bad)} of {len(claims)} supported" if checked else "The support check did not finish"))
     out = {"checks": checks, "checked": time.monotonic(), "revisions": s["revisions"] + 1}
+    if s.get("open"):  # a reply to the interviewer. Its marks follow from the points that are backed
+        from . import interviewer
+        return out | interviewer.finish(s, checks)
     from .graph import after_verify
     return out if not bad or after_verify(s | out) == "write" else out | _withdrawn(s, checks)
 

@@ -149,7 +149,7 @@ def leave_out_stoppers() -> int:
 def make_room() -> bool:
     """Whether background work should wait: the reader paused it, or a question is using the models."""
     return bool(db.one("""SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM app_state WHERE key='paused' AND value='true'::jsonb)
-        OR EXISTS (SELECT 1 FROM model_calls WHERE purpose IN ('plan','reflect','write','write_blocks','pick_books','verify','coach_write','coach_shorten') AND created_at > now() - %s::interval)""", (QUIET,)))
+        OR EXISTS (SELECT 1 FROM model_calls WHERE purpose IN ('plan','reflect','write','write_blocks','pick_books','verify','coach_write','coach_shorten','exercise','intent','mark') AND created_at > now() - %s::interval)""", (QUIET,)))
 
 
 def _between(doc: dict) -> None:

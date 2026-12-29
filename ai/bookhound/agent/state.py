@@ -1,5 +1,5 @@
 """What moves between the steps of the graph, and the shapes the model must answer in."""
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -71,4 +71,10 @@ class State(TypedDict, total=False):
     follow_ups: bool
     personal: Notes  # how this reader likes to be answered
     long: bool  # two minutes of speech and not half a minute, for the interview coach
+    before: list[str]  # what the interviewer asked in this conversation, newest first
+    open: Any  # the question that a reply is for, an interviewer.Open
+    reply: str  # what the reader wrote to it
+    read_as: str  # question or explanation
+    reading: str  # how the reply used the data of the question: right, wrong or not_used
+    options: list[dict]  # questions that could come next
     shortened: bool  # the one try to make sentences easier to say is used
