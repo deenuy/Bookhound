@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brief, drawable, followUps, pages } from "../answer.ts";
+import { type Block, drawable, followUps, notes, numbered } from "../answer.ts";
 
 const c = [{ n: 1, document_id: 7, page: 3 }], s = { text: "A delta is land.", citations: c };
 const ALL = [
@@ -21,14 +21,37 @@ test("an unknown or broken block sends the whole answer back to text", () => {
   assert.equal(drawable([]), null); assert.equal(drawable(undefined), null); assert.equal(drawable({}), null);
 });
 
-test("a citation names the book in a few letters", () => {
-  assert.equal(brief("Rivers of Data: A Field Guide"), "Rivers of Data");
-  assert.equal(brief("A Very Long Handbook of Quiet Machines and Rivers"), "A Very Long Handbook of…");
-  assert.equal(brief("Bi-encoders in Practice"), "Bi-encoders in Practice");
-  assert.equal(brief("Donaudampfschifffahrtsgesellschaft"), "Donaudampfschifffahrtsge…");
+const src = (n: number, document_id: number, page: number) => ({ n, document_id, page, title: `Book ${document_id}` });
+const FOUND = [src(1, 7, 3), src(2, 8, 10), src(7, 8, 12), src(9, 8, 12)];
+const says = (...ns: number[]) => ({ text: "It is so.", citations: ns.map((n) => ({ n, document_id: 0, page: 0 })) });
+
+test("notes are numbered in the order in which they are read, and a page has one", () => {
+  const shown: Block[] = [{ type: "summary", sentences: [says(7), says(1, 9)] }, { type: "compare_table", columns: ["", "A"], rows: [[says(), says(2)]] }];
+  const { of, list } = notes("", shown, FOUND);
+  assert.deepEqual(list.map((s) => s.n), [7, 1, 2]);
+  assert.deepEqual([7, 9, 1, 2].map((n) => of.get(n)), [1, 1, 2, 3], "7 and 9 are two passages of one page");
 });
 
-test("a page is listed once", () => assert.deepEqual(pages([{ document_id: 1, page: 2, n: 1 }, { document_id: 1, page: 2, n: 4 }, { document_id: 2, page: 2, n: 5 }]).map((x) => x.n), [1, 5]));
+test("a number keeps its place while the answer goes on, and one without a source gets no note", () => {
+  const first = notes("Deltas grow [7].", null, FOUND), more = notes("Deltas grow [7]. Seas move [2, 5].", null, FOUND);
+  assert.equal(first.of.get(7), 1);
+  assert.deepEqual([...more.of], [[7, 1], [2, 2]]);
+});
+
+test("numbers in code are no notes", () => {
+  assert.deepEqual([...notes("Use `a[1]` here [2].\n```py\nx = y[7]\n```", null, FOUND).of], [[2, 1]]);
+});
+
+test("a copy has the numbers of the page and lists only what is cited", () => {
+  const t = numbered({ answer: "Deltas grow [7][9]. Seas move [1, 7]. Use `a[7]`.", sources: FOUND });
+  assert.equal(t.answer, "Deltas grow [1]. Seas move [2, 1]. Use `a[7]`.");
+  assert.deepEqual(t.sources.map((s) => [s.n, s.title, s.page]), [[1, "Book 8", 12], [2, "Book 7", 3]]);
+});
+
+test("the text of a block in Markdown is read for its notes, and the words of the program are not", () => {
+  const shown: Block[] = [{ type: "markdown", text: "- One [2]\n- Two [1]" }, { type: "markdown", text: "See [7]", own: true }];
+  assert.deepEqual(notes("", shown, FOUND).list.map((s) => s.n), [2, 1]);
+});
 
 test("older answers have questions without labels", () => {
   assert.deepEqual(followUps({ questions: ["Why?"] }), [{ label: "Why?", query: "Why?" }]);

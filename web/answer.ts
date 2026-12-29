@@ -30,18 +30,36 @@ export function drawable(blocks: unknown): Block[] | null {
   return Array.isArray(blocks) && blocks.length > 0 && blocks.every((b) => Object.hasOwn(CHECKS, b?.type) && CHECKS[b.type as Block["type"]](b)) ? blocks : null;
 }
 
-/** The title on a citation: without its subtitle, and cut at a word. */
-export function brief(title: string, most = 24) {
-  const t = title.split(/:|\s[\u2013-]\s/)[0].trim() || title;
-  if (t.length <= most) return t;
-  const cut = t.slice(0, most), at = cut.lastIndexOf(" ");
-  return `${at > most / 2 ? cut.slice(0, at) : cut.trimEnd()}…`;
+type Page = { n: number; page: number; document_id?: number; title?: string };
+const CODE = /(```[\s\S]*?(?:```|$)|`[^`]*`)/, MARK = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
+const inText = (t: string) => t.split(CODE).flatMap((x, i) => (i % 2 ? [] : [...x.matchAll(MARK)].flatMap((m) => m[1].split(",").map(Number))));
+
+/** The passages that are cited, in the order in which they are read. */
+function read(answer: string, shown: Block[] | null): number[] {
+  const of = (xs?: { citations?: Ref[] }[]) => (xs ?? []).flatMap((x) => (x.citations ?? []).map((c) => c.n));
+  return shown?.flatMap((b) => (b.type === "summary" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items)
+    : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
 }
 
-/** Each page once, also when several passages of it are cited. */
-export function pages<S extends { document_id: number; page: number }>(sources: S[]): S[] {
-  const seen = new Set<string>();
-  return sources.filter((s) => { const k = `${s.document_id}:${s.page}`; return !seen.has(k) && !!seen.add(k); });
+/** The notes of an answer: 1 is the page that is cited first. A page has one note, also when several of its passages are cited.
+ *  `of` gives the note of a passage. The numbers of the passages themselves say in what order search found them, which means nothing to a reader. */
+export function notes<S extends Page>(answer: string, shown: Block[] | null, sources: S[]) {
+  const of = new Map<number, number>(), list: S[] = [], known = new Map<string, number>();
+  for (const n of read(answer, shown)) {
+    const s = of.has(n) ? undefined : sources.find((x) => x.n === n);
+    if (!s) continue;
+    const key = `${s.document_id ?? s.title}:${s.page}`;
+    if (!known.has(key)) known.set(key, list.push(s));
+    of.set(n, known.get(key)!);
+  }
+  return { of, list };
+}
+
+/** The same answer with the numbers of its notes, for a copy or a file, so that they say what the page says. */
+export function numbered<T extends { answer: string; blocks?: unknown; sources: Page[] }>(t: T): T {
+  const { of, list } = notes(t.answer, drawable(t.blocks), t.sources);
+  const answer = t.answer.split(CODE).map((x, i) => (i % 2 ? x : x.replace(MARK, (_, ns: string) => `[${[...new Set(ns.split(",").map((n) => of.get(Number(n)) ?? Number(n)))].join(", ")}]`).replace(/(\[\d+\])(?:\s*\1)+/g, "$1"))).join("");
+  return { ...t, answer, sources: list.map((s, i) => ({ ...s, n: i + 1, cited: true })) };
 }
 
 /** The questions to ask next. An answer from before there were labels has the questions alone. */
