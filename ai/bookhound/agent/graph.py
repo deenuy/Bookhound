@@ -5,6 +5,7 @@
   (asks back)     (at most 2 extra rounds)  (at most 1 revision)
 
 `author` compares names with the catalogue, without a model. When several people fit, the run ends with a question to the reader.
+A greeting ends there too. `write` fills in a form that fits the kind of question (kinds.py), and code makes typed blocks from it (blocks.py).
 
 The answer is saved as soon as it is checked. Follow-up questions come after that, so a reader who leaves, or a model that fails, costs
 only the suggestions.
@@ -24,10 +25,11 @@ from langgraph.graph import END, START, StateGraph
 from psycopg.types.json import Jsonb
 
 from .. import db, log, measures, provenance, tracing
+from ..config import settings
 from ..llm import models
 from ..retrieval.search import Scope
-from . import nodes
-from .nodes import sources_of, split_claims
+from . import blocks, nodes
+from .nodes import sources_of
 from .state import State
 
 MAX_ROUNDS = 2      # extra research rounds after the first
@@ -41,7 +43,7 @@ def _late(s: State) -> bool:
 
 
 def after_author(s: State) -> str:
-    return END if s["named"] and s["named"].status == "ask" else "plan"
+    return END if s.get("checks") else "plan"  # a question back to the reader, or a greeting, is finished
 
 
 def after_act(s: State) -> str:
@@ -132,7 +134,8 @@ def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict]
     """Stores the checked answer with everything that led to it."""
     ms = int((time.monotonic() - start) * 1000)
     state["checks"]["measured"] = measures.of_run(state, measures.plans(rid))
-    cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}
+    cited = blocks.refs(blocks.read(state.get("answer_blocks")))
+    made = state.get("answer_blocks") if settings().answer_mode == "blocks" else None
     sources = [x | {"cited": x["n"] in cited} for x in sources_of(state["evidence"])]
     books = {d["id"]: d for d in db.rows("SELECT id, sha256, topics FROM documents WHERE id = ANY(%s)", (list({x["document_id"] for x in sources}),))}
     state["checks"]["labels"] = measures.labels(state, [books[i]["topics"] for i in {x["document_id"] for x in sources if x["cited"]} & books.keys()], ms)
@@ -143,8 +146,8 @@ def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict]
     # Kept beside the text: the file and a hash of the passage, which survive a new reading when the ids do not, and where each search had it.
     kept = [x | {"file": books.get(x["document_id"], {}).get("sha256"), "hash": provenance.passage(e["text"]), "ranks": {k: e["why"][k] for k in ("keyword_rank", "meaning_rank") if k in (e.get("why") or {})}}
             for x, e in zip(sources, state["evidence"])]
-    db.rows("UPDATE agent_runs SET answer=%s, sources=%s, steps=%s, checks=%s, latency_ms=%s WHERE id=%s",
-            (state["answer"], Jsonb(kept), Jsonb(steps), Jsonb(state["checks"]), ms, rid))
+    db.rows("UPDATE agent_runs SET answer=%s, answer_blocks=%s, sources=%s, steps=%s, checks=%s, latency_ms=%s WHERE id=%s",
+            (state["answer"], made and Jsonb(made), Jsonb(kept), Jsonb(steps), Jsonb(state["checks"]), ms, rid))
     for doc in {x["document_id"] for x in sources if x["cited"]}:
         db.rows("INSERT INTO events (user_id, document_id, kind, source) VALUES (%s,%s,'cited','answer')", (scope.user, doc))
-    return {"id": rid, "question": question, "answer": state["answer"], "sources": sources, "steps": steps, "checks": state["checks"], "latency_ms": ms}
+    return {"id": rid, "question": question, "answer": state["answer"], "answer_blocks": made, "sources": sources, "steps": steps, "checks": state["checks"], "latency_ms": ms}

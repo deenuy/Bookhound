@@ -203,14 +203,32 @@ def read_page(image: bytes) -> str:
     return re.sub(r"^```\w*$", "", r.choices[0].message.content or "", flags=re.M).strip()
 
 
-def stream_text(purpose: str, system: str, user: str) -> Iterator[str]:
+MAX_FORM = 2500  # tokens. A small model held to a schema can go on for ever inside a string
+
+
+def stream_json(purpose: str, schema: type[BaseModel], system: str, user: str) -> Iterator[str]:
+    """Structured output as it is written, so that half of it can be shown. The caller checks the whole, because only the caller can say what to do then.
+    The schema goes to the server, and into the text only when the server can not hold the model to it. That saves reading it with every question."""
+    model, form = settings().chat_model, schema.model_json_schema()
+    if model not in _unconstrained:
+        try:
+            yield from stream_text(purpose, system, user, response_format={"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": form}}, max_tokens=MAX_FORM)
+            return
+        except APIStatusError as e:
+            if e.status_code != 501:
+                raise
+            _unconstrained.add(model)
+    yield from stream_text(purpose, system + SCHEMA + json.dumps(form), user, max_tokens=MAX_FORM)
+
+
+def stream_text(purpose: str, system: str, user: str, **more) -> Iterator[str]:
     s = settings()
     with model_call(purpose, s.chat_model, input=user) as usage:
         parts = []
         try:
             for ev in _client(s.model_base_url).chat.completions.create(
                     model=s.chat_model, stream=True, stream_options={"include_usage": True},
-                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **_options()):
+                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **_options(), **more):
                 _count(usage, ev.usage)
                 if ev.choices and (t := ev.choices[0].delta.content):
                     parts.append(t)

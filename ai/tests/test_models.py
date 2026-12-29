@@ -62,7 +62,8 @@ def live(library, monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/v1"
-    for k, v in {"model_provider": "openai_compatible", "model_base_url": url, "embed_base_url": url}.items():
+    # Running text here: it is what is left when a form can not be filled in. The forms have a file of their own, test_blocks.py.
+    for k, v in {"model_provider": "openai_compatible", "model_base_url": url, "embed_base_url": url, "answer_mode": "prose"}.items():
         monkeypatch.setattr(settings(), k, v)
     REPLIES.clear()
     SEEN.clear()
@@ -94,7 +95,7 @@ def test_the_answer_is_saved_before_questions_are_suggested(live):
     from bookhound import db
     good = json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}]})
     ask_next = ["How large should chunks be?", "What about chunk size?", "Who won the football cup?", "Chunks are nice", "How large should the chunks be?"]
-    REPLIES.update(Plan=[plan("chunk size", simple=True).replace('"q"', '"What about chunk size?"')] * 2, write=["Large chunks blur the vector [1]."] * 2, Verdicts=[good] * 2, FollowUps=[json.dumps({"questions": ask_next}), "nope", "nope"])
+    REPLIES.update(Plan=[plan("chunk size", simple=True).replace('"q"', '"What about chunk size?"')] * 2, write=["Large chunks blur the vector [1]."] * 2, Verdicts=[good] * 2, FollowUps=[json.dumps({"follow_ups": [{"label": "Next", "query": q} for q in ask_next]}), "nope", "nope"])
     events = []
 
     def emit(e):
@@ -113,7 +114,7 @@ def test_a_late_answer_is_not_written_again_but_still_gets_questions(live, monke
     monkeypatch.setattr("bookhound.agent.graph.MAX_SECONDS", -1)
     REPLIES.update(Plan=[plan("chunk size", simple=True)], write=["Large chunks blur the vector [1]. The moon is made of cheese [1]."],
                    Verdicts=[json.dumps({"verdicts": [{"claim": 0, "supported": True, "reason": ""}, {"claim": 1, "supported": False, "reason": "not in passage"}]})],
-                   FollowUps=[json.dumps({"questions": ["How large should chunks be?"]})])
+                   FollowUps=[json.dumps({"follow_ups": [{"label": "Chunk size", "query": "How large should chunks be?"}]})])
     events = []
     r = ask("What about chunk size?", Scope("me"), emit=events.append, follow_ups=True)
     assert len(r["checks"]["unsupported"]) == 1 and [e["type"] for e in events].count("done") == 1

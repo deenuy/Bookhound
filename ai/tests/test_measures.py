@@ -139,7 +139,7 @@ def test_an_answer_keeps_what_made_it_and_where_each_passage_came_from(library):
     row = db.one("SELECT made_with, sources, checks FROM agent_runs WHERE id=%s", (r["id"],))
     m, s = row["made_with"], row["sources"][0]
     assert f'version = "{m["app"]}"' in (Path(__file__).parents[1] / "pyproject.toml").read_text()  # of the code, not of what is installed
-    assert m["library"] == provenance.library() and set(m["prompts"]) == {"plan", "reflect", "write", "verify"} and m["search"]["rrf"] == 60 and m["chat"] == "offline"
+    assert m["library"] == provenance.library() and set(m["prompts"]) == {"plan", "reflect", "write", "write_blocks", "verify"} and m["search"]["rrf"] == 60 and m["chat"] == "offline"
     assert s["file"] == db.one("SELECT sha256 FROM documents WHERE id=%s", (s["document_id"],))["sha256"] and len(s["hash"]) == 16 and s["ranks"]
     assert row["checks"]["labels"] == r["checks"]["labels"] and "file" not in r["sources"][0]  # the reader's page does not need it
     k = measures.kinds("made")

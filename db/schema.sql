@@ -607,6 +607,8 @@ CREATE TABLE IF NOT EXISTS score_outbox (
 
 -- What made this answer: version of the app, prompts, models, settings of the search and a stamp of the library. ai/bookhound/provenance.py. Empty for older answers.
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS made_with jsonb NOT NULL DEFAULT '{}';
+-- The answer in typed blocks, for the page. `answer` holds the same as text. Empty for answers from before there were blocks.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS answer_blocks jsonb;
 -- What the answer should have said, in the reader's words. The answer itself is never changed, and nothing takes this for the truth.
 ALTER TABLE answer_feedback ADD COLUMN IF NOT EXISTS correction text NOT NULL DEFAULT '' CHECK (char_length(correction) <= 4000 AND (NOT good OR correction = ''));
 -- The result of each question, [{question, passed: [..]}], so that two runs of the same questions can be compared one by one.

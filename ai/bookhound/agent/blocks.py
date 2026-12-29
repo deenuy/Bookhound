@@ -1,0 +1,344 @@
+"""An answer as typed blocks. The model fills in a small form, code makes the blocks from it, and the page decides how each block looks.
+
+The form is not the block. A block names the document, the page and the passage behind each statement, and a model that had to write those would
+get some wrong. It writes the number of a passage, and code looks up the rest. A number that no passage has is dropped here, before any model checks anything.
+"""
+import re
+from collections.abc import Callable, Iterator
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, TypeAdapter, create_model
+from pydantic_core import from_json
+
+from .. import provenance
+from .kinds import KINDS
+
+
+class CitationRef(BaseModel):
+    n: int                # the number of the passage in this answer, as in `sources`
+    document_id: int
+    page: int
+    passage: str          # a hash of its text. The id of a passage changes when its book is read again, and this does not
+    quote: str | None = None
+
+
+class Said(BaseModel):
+    """One statement with the passages behind it."""
+    text: str
+    citations: list[CitationRef] = []
+
+
+class Summary(BaseModel):
+    type: Literal["summary"] = "summary"
+    sentences: list[Said]
+    own: bool = False     # written by code, about the search and not about the subject, so there is nothing to cite
+
+
+class CompareTable(BaseModel):
+    type: Literal["compare_table"] = "compare_table"
+    columns: list[str]
+    rows: list[list[Said]]  # the first cell of a row says what is compared
+
+
+class Definition(BaseModel):
+    type: Literal["definition"] = "definition"
+    term: str
+    definition: str
+    citations: list[CitationRef] = []
+
+
+class PassageQuote(BaseModel):
+    type: Literal["passage_quote"] = "passage_quote"
+    text: str             # as it stands in the passage, never as a model wrote it
+    document_id: int
+    page: int
+    title: str
+    citations: list[CitationRef]
+
+
+class Book(BaseModel):
+    document_id: int
+    title: str
+    authors: list[str] = []
+    year: int | None = None
+    citations: list[CitationRef] = []
+
+
+class BookList(BaseModel):
+    type: Literal["book_list"] = "book_list"
+    items: list[Book]
+
+
+class Steps(BaseModel):
+    type: Literal["steps"] = "steps"
+    items: list[Said]
+
+
+class Abstain(BaseModel):
+    type: Literal["abstain"] = "abstain"
+    reason: str
+    library_boundary: str  # what was searched, so that a gap in the library can be told from a search that went wrong
+
+
+class Markdown(BaseModel):
+    type: Literal["markdown"] = "markdown"
+    text: str             # cites with [n], like every answer did before there were blocks
+    citations: list[CitationRef] = []
+    own: bool = False
+
+
+Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Abstain | Markdown, Field(discriminator="type")]
+
+
+class AnswerBlocks(BaseModel):
+    blocks: list[Block]
+
+
+ANY = TypeAdapter(list[Block])
+
+
+# --- what the model fills in
+
+class Sentence(BaseModel):
+    text: str
+    cites: list[int] = Field(min_length=1, max_length=4)
+
+
+class Cell(BaseModel):
+    text: str
+    cites: list[int] = Field(max_length=3)
+
+
+class Row(BaseModel):
+    aspect: str
+    cells: list[Cell] = Field(min_length=2, max_length=4)
+
+
+class Table(BaseModel):
+    columns: list[str] = Field(min_length=2, max_length=4)
+    rows: list[Row] = Field(min_length=1, max_length=5)
+
+
+class Term(BaseModel):
+    term: str
+    text: str
+    cites: list[int] = Field(min_length=1, max_length=4)
+
+
+class Quote(BaseModel):
+    passage: int
+    text: str
+
+
+# name: (type, what the writer is told). The order of a kind's fields is the order in which the reader sees them appear.
+FIELDS = {
+    "summary": (Annotated[list[Sentence], Field(min_length=1, max_length=3)], "the direct answer in one to three sentences, most important first"),
+    "definition": (Term, "the `term` as the passages write it, and in `text` what it is, in one or two sentences"),
+    "table": (Table, "two to five rows. `aspect` is what is compared in that row, in a few words, and `cells` has one short entry for each column, under fifteen words. When no passage says it, write Not covered and cite nothing"),
+    "steps": (Annotated[list[Sentence], Field(max_length=10)], "only when the question asks how to do something in order, or for the chapters or parts of a work: one short sentence each, in order. Otherwise empty"),
+    "details": (Annotated[list[Sentence], Field(max_length=5)], "further points that a full answer needs and that are not said yet, one sentence each. Leave it empty when the answer is complete without them"),
+    "quotes": (Annotated[list[Quote], Field(max_length=1)], "one sentence copied exactly from a passage, with the number of that `passage`, when its own words are worth reading. Otherwise empty"),
+    "books": (list[int], "the numbers of the books that are really about what is asked, best first. Leave out a book that only mentions it"),
+}
+
+
+def form(kind: str, things: list[str] = ()) -> type[BaseModel]:
+    """What the model has to fill in for this kind. A form with only the right fields can not come back with the wrong blocks.
+    When the things compared are known, the columns are not asked for, and every row has one cell for each of them."""
+    fields = {name: (FIELDS[name][0], ...) for name in KINDS[kind].fields}
+    if things and "table" in fields:
+        row = create_model("Row", aspect=(str, ...), cells=(Annotated[list[Cell], Field(min_length=len(things), max_length=len(things))], ...))
+        fields["table"] = (create_model("Table", rows=(Annotated[list[row], Field(min_length=1, max_length=5)], ...)), ...)
+    if kind == "navigational":
+        return create_model("Books", **fields)
+    return create_model("Answer", **fields, missing=(Annotated[list[str], Field(max_length=3)], ...))
+
+
+def told(kind: str, things: list[str] = ()) -> str:
+    """The same fields in words, for the instructions."""
+    lines = [f"`{name}`: {FIELDS[name][1]}." for name in KINDS[kind].fields]
+    if things and "table" in KINDS[kind].fields:
+        lines.append(f"The columns of the table are, in this order: {' | '.join(things)}.")
+    return "\n".join(lines)
+
+
+NUMBERS = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
+NOTHING = re.compile(r"^(?:not covered|not (?:stated|mentioned|specified|discussed)|none|n/?a|-|)\.?$", re.I)
+
+
+class Maker:
+    """Makes blocks from a form, also from half a form while it is written. `invalid` counts the citations and quotes that were dropped."""
+
+    def __init__(self, evidence: list[dict]):
+        self.evidence, self.invalid = evidence, 0
+
+    def cite(self, n: int, quote: str | None = None) -> CitationRef:
+        e = self.evidence[n - 1]
+        return CitationRef(n=n, document_id=e["document_id"], page=e["page"], passage=provenance.passage(e["text"]), quote=quote)
+
+    def said(self, x) -> Said | None:
+        """The text without numbers in brackets, which a model writes out of habit. They count as citations."""
+        if not isinstance(x, dict) or not isinstance(x.get("text"), str) or not (text := " ".join(NUMBERS.sub("", x["text"]).split())):
+            return None
+        asked = [n for n in x.get("cites") or [] if isinstance(n, int)] + [int(n) for g in NUMBERS.findall(x["text"]) for n in g.split(",")]
+        there = [n for n in dict.fromkeys(asked) if 1 <= n <= len(self.evidence)]
+        self.invalid += len(set(asked)) - len(there)
+        return Said(text=text, citations=[self.cite(n) for n in there])
+
+    def all_said(self, xs) -> list[Said]:
+        out: list[Said] = []
+        for s in filter(None, map(self.said, xs if isinstance(xs, list) else [])):
+            if s.text.lower() not in {o.text.lower() for o in out}:
+                out.append(s)
+        return out
+
+    def quote(self, x) -> PassageQuote | None:
+        """Only words that stand in the passage, taken from the passage itself. Line breaks and hyphens of the page do not count as a difference."""
+        if not isinstance(x, dict) or not isinstance(x.get("text"), str) or not isinstance(n := x.get("passage"), int):
+            return None
+        want = [w.lower() for w in re.findall(r"\w+", NUMBERS.sub("", x["text"]))]
+        if len(want) < 5:
+            return None
+        for k in ([n] if 1 <= n <= len(self.evidence) else []) + [i for i in range(1, len(self.evidence) + 1) if i != n]:
+            text = self.evidence[k - 1]["text"]
+            have = list(re.finditer(r"\w+", text))
+            at = next((i for i in range(len(have) - len(want) + 1) if all(have[i + j][0].lower() == w for j, w in enumerate(want))), None)
+            if at is not None:
+                end = have[at + len(want) - 1].end()
+                words = " ".join((text[have[at].start():end] + (text[end] if text[end:end + 1] in tuple(".!?") else "")).split())
+                e = self.evidence[k - 1]
+                return PassageQuote(text=words, document_id=e["document_id"], page=e["page"], title=e["title"], citations=[self.cite(k, words)])
+        self.invalid += 1
+        return None
+
+    def table(self, t, things: list[str]) -> CompareTable | None:
+        if not isinstance(t, dict):
+            return None
+        columns, rows = list(things) or [" ".join(c.split()) for c in t.get("columns") or [] if isinstance(c, str)], []
+        for r in t.get("rows") or []:
+            if not isinstance(r, dict) or not isinstance(r.get("aspect"), str):
+                continue
+            cells = [self.said(c) or Said(text="Not covered") for c in r.get("cells") or []]
+            cells = [Said(text="Not covered") if NOTHING.match(c.text) else c for c in cells]
+            if any(c.citations for c in cells):  # a row in which nothing is covered says nothing
+                rows.append([Said(text=NUMBERS.sub("", r["aspect"]).strip()), *(cells + [Said(text="Not covered")] * len(columns))[:len(columns)]])
+        return CompareTable(columns=["", *columns], rows=rows) if rows and columns else None
+
+    def make(self, kind: str, f: dict, things: list[str] = ()) -> list[Block]:
+        self.invalid, out = 0, []
+        if said := self.all_said(f.get("summary")):
+            out.append(Summary(sentences=said))
+        if (d := f.get("definition")) and (s := self.said(d)) and isinstance(d.get("term"), str) and d["term"].strip():
+            out.append(Definition(term=NUMBERS.sub("", d["term"]).strip(), definition=s.text, citations=s.citations))
+        if t := self.table(f.get("table"), list(things)):
+            out.append(t)
+        if steps := self.all_said(f.get("steps")):
+            out.append(Steps(items=steps))
+        before = {s.text.lower() for b in out for s in statements(b)}
+        if more := [s for s in self.all_said(f.get("details")) if s.text.lower() not in before]:
+            out.append(Markdown(text="\n".join(f"- {_cited(s.text, s.citations)}" for s in more), citations=[c for s in more for c in s.citations]))
+        out += [q for x in (f.get("quotes") or []) if (q := self.quote(x))]
+        order = KINDS[kind].allowed
+        return sorted(out, key=lambda b: order.index(b.type) if b.type in order else len(order))
+
+
+def half(text: str) -> dict:
+    """A form that is still being written, as far as it goes. Nothing yet is an empty form."""
+    try:
+        f = from_json(text, allow_partial="trailing-strings")
+    except ValueError:
+        return {}
+    return f if isinstance(f, dict) else {}
+
+
+def without(x, says_nothing: Callable[[str], bool]):
+    """The form without the sentences that say nothing about the subject. A cell keeps its place, because the columns count on it."""
+    if isinstance(x, dict):
+        return {k: [c if not says_nothing(c["text"]) else {"text": "", "cites": []} for c in v] if k == "cells" else without(v, says_nothing) for k, v in x.items()}
+    return [without(v, says_nothing) for v in x if not (isinstance(v, dict) and says_nothing(str(v.get("text", ""))))] if isinstance(x, list) else x
+
+
+def texts(x) -> Iterator[str]:
+    """Every text of a form, in the order in which it is read."""
+    if isinstance(x, dict):
+        if isinstance(x.get("text"), str):
+            yield x["text"]
+        for v in x.values():
+            yield from texts(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from texts(v)
+
+
+def joined(made: list[Block]) -> list[Block]:
+    """The answers to the parts of a question as one answer: one summary first, and then the rest in the usual order."""
+    first = Summary(sentences=[s for b in made if isinstance(b, Summary) for s in b.sentences])
+    order = KINDS["topical"].allowed
+    return [first] + sorted((b for b in made if not isinstance(b, Summary)), key=lambda b: order.index(b.type))
+
+
+def markdown(text: str, evidence: list[dict], own: bool = False) -> Markdown:
+    m = Maker(evidence)
+    return Markdown(text=text, own=own, citations=[m.cite(n) for n in dict.fromkeys(int(n) for g in NUMBERS.findall(text) for n in g.split(",")) if 1 <= n <= len(evidence)])
+
+
+# --- what the rest of the program asks of blocks
+
+def _cited(text: str, citations: list[CitationRef]) -> str:
+    """The numbers stand before the full stop, where every answer has them."""
+    if not (marks := "".join(f"[{c.n}]" for c in citations)):
+        return text
+    end = text[-1] if text[-1] in ".!?" else ""
+    return f"{text.removesuffix(end)} {marks}{end}"
+
+
+def statements(b: Block) -> list[Said]:
+    """The statements of a block that need a passage behind them. A quotation was compared with its passage by code, and a book list with the catalogue."""
+    if getattr(b, "own", False):
+        return []
+    if isinstance(b, Summary):
+        return b.sentences
+    if isinstance(b, Definition):
+        return [Said(text=f"{b.term}: {b.definition}", citations=b.citations)]
+    if isinstance(b, Steps):
+        return b.items
+    if isinstance(b, CompareTable):
+        return [Said(text=f"{b.columns[i]}, {row[0].text}: {c.text}", citations=c.citations) for row in b.rows for i, c in enumerate(row) if i and c.text != "Not covered"]
+    return []
+
+
+def as_text(blocks: list[Block]) -> str:
+    """The answer as Markdown, for everything that reads text: copying, exports, the search in old answers, the evaluators and older clients."""
+    out = []
+    for b in blocks:
+        if isinstance(b, Summary):
+            out.append(" ".join(_cited(s.text, s.citations) for s in b.sentences))
+        elif isinstance(b, Definition):
+            out.append(f"**{b.term}**: {_cited(b.definition, b.citations)}")
+        elif isinstance(b, Steps):
+            out.append("\n".join(f"{i}. {_cited(s.text, s.citations)}" for i, s in enumerate(b.items, 1)))
+        elif isinstance(b, CompareTable):
+            line = lambda cells: "| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |"  # noqa: E731
+            out.append("\n".join([line(b.columns), line(["---"] * len(b.columns)), *(line([_cited(c.text, c.citations) for c in r]) for r in b.rows)]))
+        elif isinstance(b, PassageQuote):
+            out.append(f"“{b.text}” [{b.citations[0].n}]")
+        elif isinstance(b, BookList):
+            out.append("\n".join("- " + ", ".join(filter(None, [b2.title, "by " + " and ".join(b2.authors[:3]) if b2.authors else "", str(b2.year or "")])) + "".join(f" [{c.n}]" for c in b2.citations) for b2 in b.items))
+        elif isinstance(b, Abstain):
+            out.append(f"{b.reason} {b.library_boundary}".strip())
+        else:
+            out.append(b.text)
+    return "\n\n".join(filter(None, out))
+
+
+def refs(blocks: list[Block]) -> set[int]:
+    """The numbers of all passages that the answer cites."""
+    return {c.n for b in blocks for x in [b, *getattr(b, "sentences", []), *getattr(b, "items", []), *(c for r in getattr(b, "rows", []) for c in r)] for c in getattr(x, "citations", [])}
+
+
+def read(raw: list[dict] | None) -> list[Block]:
+    return ANY.validate_python(raw or [])
+
+
+def dump(blocks: list[Block]) -> list[dict]:
+    return ANY.dump_python(blocks, exclude_none=True)

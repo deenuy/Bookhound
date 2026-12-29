@@ -148,7 +148,7 @@ def answers(include_unreviewed: bool = False, times: int = 1) -> dict:
     for g in golden * times:
         r = ask(g["question"], Scope(USER, document_id=g.get("book")))
         answered, c = r["checks"]["answered"], r["checks"]
-        row = {"answerable": g["answerable"], "answered": answered, "latency": r["latency_ms"], "claims": c["claims"], "supported": c.get("supported", 0)}
+        row = {"answerable": g["answerable"], "answered": answered, "latency": r["latency_ms"], "claims": c["claims"], "supported": c.get("supported", 0), "form": c.get("measured", {}).get("format_compliance")}
         cause = None
         if not g["answerable"]:
             cause = "should have declined" if answered else None
@@ -172,6 +172,7 @@ def answers(include_unreviewed: bool = False, times: int = 1) -> dict:
     yes, no = [r for r in rows if r["answerable"]], [r for r in rows if not r["answerable"]]
     claims = sum(r["claims"] for r in rows)
     metrics = {"cites the right page": _rate(yes, "cited_right_page"), "statements supported": round(sum(r["supported"] for r in rows) / claims, 3) if claims else None,
+               "format compliance": _rate([r for r in rows if r["form"] is not None], "form"),
                "declines when it should": round(sum(not r["answered"] for r in no) / len(no), 3) if no else None,
                "refuses when it should not": round(sum(not r["answered"] for r in yes) / len(yes), 3) if yes else None,
                "p50_ms": statistics.median([r["latency"] for r in rows] or [0]), "failure causes": dict(causes)}

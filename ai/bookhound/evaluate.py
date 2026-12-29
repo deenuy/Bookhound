@@ -23,7 +23,7 @@ from .config import settings
 from .ingestion.ingest import make_room
 from .llm import models
 
-RULES = "1"          # a new number when check_by_code or compare changes, so that older answers are read again
+RULES = "2"          # a new number when check_by_code or compare changes, so that older answers are read again
 TRIES = 3
 DAYS = 30            # older answers are left alone
 SHARED = ("acceptable", "right_author")  # what both are asked, in the same words. Without it they could not disagree
@@ -120,8 +120,8 @@ def _store(run: str, name: str, model: str, status: str, verdicts: dict | None =
 
 def load(s: Evaluation) -> Evaluation:
     """From Postgres and not from Langfuse, where the text is withheld. Left out when a passage comes from a book that no model, or not this reader, may see now."""
-    r = db.one("SELECT user_id, question, answer, sources, steps, checks, feedback, in_random_share(id) AS share FROM agent_runs WHERE id=%s", (s["run"],))
-    ids = list({p["document_id"] for p in r["sources"]})
+    r = db.one("SELECT user_id, question, answer, answer_blocks, sources, steps, checks, feedback, in_random_share(id) AS share FROM agent_runs WHERE id=%s", (s["run"],))
+    ids = list({p["document_id"] for p in r["sources"]} | {b["document_id"] for x in r["answer_blocks"] or [] if x["type"] == "book_list" for b in x["items"]})  # a listed book may have no passage
     open_ = {d["id"]: d["authors"] for d in db.rows("""SELECT d.id, d.authors FROM documents d JOIN collections c ON c.name=d.collection
                                                         WHERE d.id = ANY(%s) AND c.ai_enabled AND (c.members='{}' OR %s = ANY(c.members))""", (ids, r["user_id"]))}
     if set(ids) - set(open_):
@@ -137,7 +137,8 @@ def check_by_code(s: Evaluation) -> Evaluation:
     """What needs no opinion: does every statement cite a passage that exists, and is every person who is named in a cited book?"""
     reasons = [c.get("reason", "") for c in s["facts"].get("unsupported", [])]
     return {"facts": {"cited": "fail" if any(r in ("has no citation", "cites a passage that does not exist") for r in reasons) else "pass",
-                      "right_author": "fail" if any(r.startswith("the cited passage is not by") for r in reasons) else "pass"}}
+                      "right_author": "fail" if any(r.startswith("the cited passage is not by") for r in reasons) else "pass",
+                      **({"format": "pass" if form else "fail"} if (form := s["facts"].get("measured", {}).get("format_compliance")) is not None else {})}}
 
 
 def _text(c: Case) -> str:

@@ -31,12 +31,18 @@ class Verdicts(BaseModel):
     verdicts: list[Verdict]
 
 
+class FollowUp(BaseModel):
+    label: str = Field(description="The same question in two to six words, for a small button")
+    query: str = Field(description="The whole question, which stands alone and ends with a question mark")
+
+
 class FollowUps(BaseModel):
-    questions: list[str] = Field(description="Questions to ask next, at most three. Empty when nothing is left to ask")
+    follow_ups: list[FollowUp] = Field(description="Questions to ask next, at most three. Empty when nothing is left to ask")
 
 
 class State(TypedDict, total=False):
     question: str
+    asked: str  # the words of the reader, before a name was corrected and the question was made to stand alone
     history: list[dict]
     scope: Scope
     page: int | None
@@ -53,7 +59,10 @@ class State(TypedDict, total=False):
     rounds: int
     first_found: int  # passages after the first round, so that the gain of the later ones can be told
     revisions: int
-    answer: str
+    kind: str  # which kind of question it is, a name from kinds.KINDS
+    answer: str  # the same as the blocks, as Markdown. Everything that reads text uses this
+    answer_blocks: list[dict]
+    format: dict  # fallback: the form could not be filled in. invalid: citations and quotes that were dropped. ok: the blocks fit the kind
     draft: str  # the answer as the model wrote it, without the lines that code adds
     gaps: list[str]  # parts that were asked by themselves and are not covered
     checks: dict

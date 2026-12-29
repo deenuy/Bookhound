@@ -6,6 +6,7 @@ A value that nobody has measured is None and says what it needs. It is never a z
 from collections import Counter
 
 from . import db, evaluate, outbox
+from .config import settings
 
 # When a score exists. The last kind needs a judgement that code can not make: evaluate.py, which is off until JUDGE_MODEL is set.
 WHEN = {"answer": "After each answer", "test": "In a test, where the right result is known", "trace": "On the trace itself", "evaluator": "By an evaluator, later"}
@@ -25,12 +26,14 @@ SCORES = {
     "evidence_gain": ("reflect", "answer", "New passages that the rounds after the first one brought."),
     "correctness": ("write", "evaluator", "A careful reader would accept the answer, as the judge sees it."),
     "completeness": ("write", "evaluator", "Every part is answered, or the answer says which one is not, as the judge sees it."),
+    "format_compliance": ("write", "answer", "The answer has the form that its question asks for, such as a table for a comparison. Running text in its place counts against it."),
     "citation_support": ("verify", "answer", "Share of statements that their cited passage supports, as the checking model sees it."),
     "faithfulness": ("verify", "evaluator", "Every statement is supported, as a second model sees it that did not write the answer."),
     "task_success": ("", "test", "The answer passed: right page cited, nothing unsupported, or declined when it should."),
     "false_refusal": ("", "test", "The library holds the answer, and the reader was told that it does not."),
     "topic": ("", "answer", "What most of the cited books are about, or unclear. Never a guess."),
     "intent": ("", "answer", "Asked for an author's words, about one document that was open or named, or about the whole library."),
+    "answer_kind": ("", "answer", "Which form of answer the question asks for, such as a comparison, a definition or a list of books."),
     "outcome": ("", "answer", "Answered, partly, refused, or a question back to the reader. To refuse can be right."),
     "failure": ("", "answer", "The first fault that code can prove: a wrong credit, an unsupported statement, or a check that did not finish."),
     "outlier": ("", "answer", "Unusual, which is not the same as wrong: slow, or every round was used."),
@@ -61,7 +64,7 @@ GOALS = [
     ("Retrieval", "Known-book hit rate@5", .98, True, "share"), ("Retrieval", "Passage recall@20", .90, True, "share"),
     ("Ranking", "nDCG@10", .85, True, "score"), ("Ranking", "Author search MRR@5", .95, True, "score"),
     ("Agent", "Valid tool calls", 1.0, True, "share"), ("Agent", "Recoverable failure recovery", .80, True, "share"),
-    ("Generation", "Citation precision", .98, True, "share"), ("Generation", "Evidence coverage", .90, True, "share"),
+    ("Generation", "Citation precision", .98, True, "share"), ("Generation", "Format compliance", .95, True, "share"), ("Generation", "Evidence coverage", .90, True, "share"),
     ("Reliability", "False refusal rate", .05, False, "share"), ("Reliability", "Unsupported answer rate", .02, False, "share"),
     ("Performance", "P95 search latency", 3000, False, "ms"), ("Performance", "P95 agent answer latency", None, False, "ms"),
 ]
@@ -86,6 +89,8 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
     if state.get("rounds", 0) > 1:
         gain = len(state["evidence"]) - state.get("first_found", 0)
         out |= {"evidence_gain": float(gain), "recovery_success": gain > 0 and checks["answered"]}
+    if (form := state.get("format")) and settings().answer_mode == "blocks":
+        out["format_compliance"] = form["ok"]
     if checks["claims"] and checks.get("complete"):  # an unfinished check would count what it did not read as supported
         out["citation_support"] = checks["supported"] / checks["claims"]
     return out
@@ -102,6 +107,7 @@ def labels(state: dict, topics: list[list[str]], ms: int) -> dict[str, str]:
     reasons = [c.get("reason", "") for c in checks.get("unsupported", [])]
     return {"topic": counted[0][0] if clear else "unclear",
             "intent": "author" if named and not named.titles else "document" if named or scope.document_id else "library",
+            **({"answer_kind": state["kind"]} if state.get("kind") else {}),
             "outcome": "asked_back" if checks.get("asked_back") else "refused" if not checks["answered"] else "partly" if state.get("gaps") else "answered",
             "failure": "wrong_author" if any(r.startswith("the cited passage is not by") for r in reasons) else "unsupported" if reasons else "not_finished" if checks.get("complete") is False else "none",
             "outlier": "slow" if ms > SLOW else "all_rounds" if state.get("rounds", 0) > 2 else "none"}
@@ -127,6 +133,7 @@ def scorecard(user: str) -> dict:
     """Every goal with its value now: from this reader's own answers and searches, or from the last test."""
     tests = {r["suite"]: r for r in db.rows("SELECT DISTINCT ON (suite) suite, config, metrics, created_at FROM eval_runs WHERE suite IN ('retrieval', 'answers', 'lookups') ORDER BY suite, id DESC")}
     runs = db.one(f"""SELECT count(*) FILTER (WHERE m ? 'recovery_success')::int AS second, count(*) FILTER (WHERE (m->>'recovery_success')::boolean)::int AS recovered,
+                             count(*) FILTER (WHERE m ? 'format_compliance')::int AS formed, count(*) FILTER (WHERE (m->>'format_compliance')::boolean)::int AS fitting,
                              coalesce(sum(claims) FILTER (WHERE whole), 0)::int AS claims, coalesce(sum(supported) FILTER (WHERE whole), 0)::int AS supported,
                              count(*) FILTER (WHERE whole)::int AS checked, count(*) FILTER (WHERE whole AND supported < claims)::int AS unsupported,
                              count(latency_ms)::int AS timed, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
@@ -158,6 +165,7 @@ def scorecard(user: str) -> dict:
         "Passage recall@20": tested("retrieval", "recall@20", "questions", "Test questions", "hybrid"), "nDCG@10": tested("retrieval", "ndcg@10", "questions", "Test questions", "hybrid"),
         **({"Intent accuracy": counted(plan["good"], plan["n"], "Your answers, as the error analyst sees them")} if plan["n"] else {}),
         "Valid tool calls": counted(calls["good"], calls["n"], "Plans in your answers"), "Recoverable failure recovery": counted(runs["recovered"], runs["second"], "Your answers that needed another round"),
+        "Format compliance": counted(runs["fitting"], runs["formed"], "Your answers, checked by code"),
         "Citation precision": counted(runs["supported"], runs["claims"], checker), "Unsupported answer rate": counted(runs["unsupported"], runs["checked"], checker),
         "False refusal rate": tested("answers", "refuses when it should not", "answerable", "Test questions"),
         "P95 search latency": {"value": search["p95"], "n": search["n"], "source": "Your searches"} if search["n"] else {"needs": "None yet in your last 30 days."},
