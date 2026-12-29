@@ -17,6 +17,9 @@
 .pills label:hover span { background: var(--bh-bg-response); }
 .pills input:checked + span { background: var(--bh-bg-active); border-color: transparent; color: var(--bh-ink-on-tonal); font-weight: 600; }
 .pills input:focus-visible + span { outline: 2px solid var(--bh-focus-ring); outline-offset: 2px; }
+.card .small { display: block; margin-top: 14px; font-size: 15px; font-weight: 500; }
+.tick { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 15px; } .tick input { width: 18px; height: 18px; accent-color: var(--bh-accent-focus); }
+.card .line { width: min(100%, 280px); margin: 6px 0 8px; padding: 10px 14px; font: inherit; color: var(--bh-ink-primary); background: var(--bh-bg-canvas); border: 1px solid var(--bh-border-subtle); border-radius: 14px; } .card .line[aria-invalid="true"] { border-color: var(--bh-partial-ink); }
 .save { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 0; background: var(--bh-bg-canvas); }
 .save p { flex: 1; min-width: 200px; margin: 0; color: var(--bh-ink-muted); }
 .trial { margin-top: 36px; text-align: center; }

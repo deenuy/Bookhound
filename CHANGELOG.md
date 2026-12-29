@@ -4,6 +4,13 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.11.0 - 2026-12-29
+
+### New Features
+
+- **Added a friendly line before and after each answer.** Ask tells you at once that it is looking, now and then with your name, and closes with a word that fits the result. If an answer takes long, it says so once, and if it fails, it says sorry. The answer itself, its sources and its checks stay the same. It is off until the owner sets `FEATURE_WARMTH=on`, and it needs `PERSONALISE_ASK=on`.
+- **Added Warmth and Your name to the page Personalise Ask Bookhound.** Choose Off, Light or Warm, and what to call you.
+
 ## What's New in Bookhound 0.10.0 - 2026-12-29
 
 ### New Features

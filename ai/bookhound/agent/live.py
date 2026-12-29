@@ -35,8 +35,8 @@ class Live:
             self.events.append(e)
             self.news.notify_all()
 
-    def fail(self, text: str):
-        self._add({"type": "error", "text": text})
+    def fail(self, text: str, code: str = ""):
+        self._add({"type": "error", "text": text} | ({"code": code} if code else {}))
 
     def finish(self):
         with self.news:

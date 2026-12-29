@@ -30,7 +30,7 @@ from .. import db, log, measures, provenance, tracing
 from ..config import settings
 from ..llm import models
 from ..retrieval.search import Scope
-from . import blocks, nodes, personal
+from . import blocks, nodes, personal, warmth
 from .nodes import sources_of
 from .state import State
 
@@ -90,7 +90,8 @@ GRAPH = build()
 
 
 def ask(question: str, scope: Scope, page: int | None = None, history: list[dict] = (), emit: Callable[[dict], None] = lambda _: None,
-        thread_id: uuid.UUID | None = None, follow_ups: bool = False, notes: personal.Notes = personal.Notes(), keep: bool = True) -> dict:
+        thread_id: uuid.UUID | None = None, follow_ups: bool = False, notes: personal.Notes = personal.Notes(), keep: bool = True,
+        warm: warmth.Warmth = warmth.OFF) -> dict:
     """Runs the graph, streams progress through `emit`, stores the run and returns it. Without `keep` it is a trial: only its cost is counted."""
     rid = str(uuid.uuid4())
     tracing.run_id.set(rid)
@@ -98,7 +99,10 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     start, steps, state, result = time.monotonic(), [], {}, None
     if keep:
         _begin(rid, question, scope, thread_id, notes.mark)
-    emit({"type": "started", "id": rid})
+    # The friendly lines go out with the events and are no part of what is saved, checked or returned.
+    lines = warmth.wrap(question, scope, warm, rid, keep)
+    opening = lines and lines.opening()
+    emit({"type": "started", "id": rid} | ({"opening": opening} if opening else {}))
     with tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id)},
                                        stream_mode=["custom", "values"], config={"recursion_limit": 20}):
@@ -106,8 +110,9 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
                 state = data
                 if result is None and state.get("checks") and after_verify(state) != "write":
                     result = _save(rid, question, scope, state, steps, start, keep)
-                    root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}))  # to compare answers by it
-                    emit({"type": "done", **result})
+                    closing = lines and lines.closing(state["checks"], state.get("gaps") or [])
+                    root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}) | warmth.codes(warm, opening, closing))  # to compare answers by it
+                    emit({"type": "done", **result} | ({"closing": closing} if closing else {}))
                 continue
             if data["type"] == "step":
                 data["ms"] = int((time.monotonic() - start) * 1000)
