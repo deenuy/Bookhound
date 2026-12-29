@@ -14,18 +14,18 @@ const paired = (c: Change): Paired => {
   const one = { "ndcg@10": c, "recall@10": c, "mrr@10": c };
   return { held_out: { keyword: one, meaning: one, hybrid: one }, development: { keyword: one, meaning: one, hybrid: one } };
 };
-function run(id: number, at: string, over: Partial<{ app: string; set: string; comparable: boolean; missing: number; passages: string; search: object; mean: number; paired: { first?: Paired; previous?: Paired }; first: number | null }> = {}): ProgressRun {
+function run(id: number, at: string, over: Partial<{ app: string; set: string; comparable: boolean; missing: number; passages: string; search: Record<string, unknown>; mean: number; paired: { first?: Paired; previous?: Paired }; first: number | null }> = {}): ProgressRun {
   return {
     id, at,
     config: {
       app: over.app ?? "0.12.0", commit: "", embedding: "model", library: "lib",
       set: { hash: over.set ?? "set-a", books: 12, questions: 40 },
-      run: { books_present: 12 - (over.missing ?? 0), missing: over.missing ?? 0, missing_books: [], questions_run: 40, comparable: over.comparable ?? true, comparable_with: { first: over.first ?? null, previous: null } },
+      run: { books_present: 12 - (over.missing ?? 0), missing: over.missing ?? 0, questions_run: 40, comparable: over.comparable ?? true, comparable_with: { first: over.first ?? null, previous: null } },
       passages: { books: 12, chunks: 900, hash: over.passages ?? "p1" },
       halves: { held_out: 20, development: 20 }, search: over.search ?? { k: 10 }, method: {},
     },
-    metrics: { ...methods(over.mean ?? 0.5), ...(over.paired ? { paired: over.paired } : {}) },
-  } as ProgressRun;
+    metrics: { held_out: methods(over.mean ?? 0.5), development: methods(over.mean ?? 0.5), ...(over.paired ? { paired: over.paired } : {}) },
+  };
 }
 
 test("a date is written day, month and year, from the date of the run", () => {
