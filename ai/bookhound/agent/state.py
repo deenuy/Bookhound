@@ -11,7 +11,8 @@ from .authors import Named
 class Plan(BaseModel):
     question: str = Field(description="The question rewritten to stand alone, using the conversation if needed")
     simple: bool = Field(description="True when one search is clearly enough")
-    parts: list[str] = Field(description="What a complete answer must cover, one short phrase each", max_length=5)
+    # A part may be asked alone. "Techniques recommended" without its subject was answered from passages about anything.
+    parts: list[str] = Field(description="What a complete answer must cover, one short phrase each. Each one names its subject, so that it can be understood without the question", max_length=5)
     calls: list[ToolCall] = Field(min_length=1, max_length=4)
 
 
