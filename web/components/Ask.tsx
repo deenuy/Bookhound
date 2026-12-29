@@ -95,9 +95,14 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
 
   const done = turns.filter((t) => t.done);
   const next = busy ? [] : turns.at(-1)?.steps.find((s) => s.name === "suggest")?.questions ?? [];
+  const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
   return (
     <div className={`ask ${look.ask}`} data-surface={scope ? "read.ask" : "ask"}>
       {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
+      {choices.length > 0 && <ul className={look.people} aria-label="Which author do you mean?">{choices.map((c) => <li key={c.name}>
+        <button type="button" data-click="author" onClick={() => ask(c.question)}><b>{c.name}</b>{c.count > 0 && <span>{c.count} {c.count === 1 ? "book" : "books"}</span>}</button>
+        {c.books.length > 0 && <details><summary>Show books</summary><ul>{c.books.map((b) => <li key={b.id}><Link href={`/doc/${b.id}`}>{b.title}</Link></li>)}{c.count > c.books.length && <li>{c.count - c.books.length} more</li>}</ul></details>}
+      </li>)}</ul>}
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q}><button type="button" data-click="follow-up" onClick={() => ask(q)}><Icon name="follow" />{q}</button></li>)}</ul>}
       <Problem text={error} />
       <form className={look.box} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
@@ -131,7 +136,7 @@ function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn; onCit
       {!t.draft && !t.done && <p className={look.cut}>This answer was not finished. {again && <button type="button" className="link" data-click="again" onClick={again}>Ask again</button>}</p>}
       {c?.answered && !fine && <p className={look.part}>{!c.complete ? "The support check did not finish, so verify the citations yourself." : `${c.supported} of ${c.claims} statements are backed by the passages they cite. ${c.unsupported.length === 1 ? "This one is not" : "These are not"}:`}</p>}
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
-      {t.done && t.id && <div className={look.actions}>
+      {t.done && t.id && !c?.asked_back && <div className={look.actions}>
         <Copy text={whole} label="Copy answer" />
         <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
         {cited.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />{cited.length} {cited.length === 1 ? "source" : "sources"}</button>}
@@ -145,8 +150,8 @@ function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn; onCit
   );
 }
 
-const ICONS: Record<string, IconName> = { plan: "list", act: "search", reflect: "again", write: "notes", verify: "check" };
-const NOW: Record<string, string> = { plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing" };
+const ICONS: Record<string, IconName> = { author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check" };
+const NOW: Record<string, string> = { author: "Planning the search", plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing" };
 const SHOWN = 4;
 const time = (ms: number) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 

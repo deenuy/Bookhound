@@ -227,7 +227,7 @@ These need a chat model, so use your own library.
 
 | Try this | Where | See the effect |
 | --- | --- | --- |
-| Follow plan, act, reflect, write and verify | `agent/graph.py`, `agent/nodes.py` | `uv run bookhound draw-graphs` draws every graph |
+| Follow author, plan, act, reflect, write and verify | `agent/graph.py`, `agent/nodes.py` | `uv run bookhound draw-graphs` draws every graph |
 | Write a second version of a prompt | Copy `prompts/write/v1.md` to `v2.md` | `uv run bookhound eval answers --prompt write=v2` |
 | Give the agent another read-only tool | `tools/` | Ask a question that needs it |
 | Compare two chat models | `CHAT_MODEL` in `.env` | `uv run bookhound eval answers` |

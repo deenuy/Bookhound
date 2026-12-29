@@ -1,8 +1,10 @@
 """The research agent, as a LangGraph state machine.
 
-    plan -> act -> reflect -> write -> verify -> (saved and shown) -> suggest
-             ^________|         ^________|
-          (at most 2 extra rounds)  (at most 1 revision)
+    author -> plan -> act -> reflect -> write -> verify -> (saved and shown) -> suggest
+      |                ^________|         ^________|
+  (asks back)     (at most 2 extra rounds)  (at most 1 revision)
+
+`author` compares names with the catalogue, without a model. When several people fit, the run ends with a question to the reader.
 
 The answer is saved as soon as it is checked. Follow-up questions come after that, so a reader who leaves, or a model that fails, costs
 only the suggestions.
@@ -38,6 +40,10 @@ def _late(s: State) -> bool:
     return time.monotonic() - s["started"] > MAX_SECONDS
 
 
+def after_author(s: State) -> str:
+    return END if s["named"] and s["named"].status == "ask" else "plan"
+
+
 def after_act(s: State) -> str:
     enough = s["simple"] and s["evidence"]
     return "write" if enough or s["rounds"] > MAX_ROUNDS or _late(s) else "reflect"
@@ -58,9 +64,10 @@ def after_verify(s: State) -> str:
 
 def build():
     g = StateGraph(State)
-    for node in (nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify, nodes.suggest):
+    for node in (nodes.author, nodes.plan, nodes.act, nodes.reflect, nodes.write, nodes.verify, nodes.suggest):
         g.add_node(node.__name__, tracing.step(node))
-    g.add_edge(START, "plan")
+    g.add_edge(START, "author")
+    g.add_conditional_edges("author", after_author, ["plan", END])
     g.add_edge("plan", "act")
     g.add_conditional_edges("act", after_act, ["reflect", "write"])
     g.add_conditional_edges("reflect", after_reflect, ["act", "write"])
@@ -83,7 +90,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     _begin(rid, question, scope, thread_id)
     emit({"type": "started", "id": rid})
     with tracing.trace("ask_bookhound", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
-        for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups},
+        for kind, data in GRAPH.stream({"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "earlier": _earlier(rid, scope, thread_id)},
                                        stream_mode=["custom", "values"], config={"recursion_limit": 20}):
             if kind == "values":
                 state = data
@@ -99,10 +106,17 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
                 else:
                     steps.append(data)
             emit(data)
-        tracing.score("answered", bool(state["checks"]["answered"]))
+        if not state["checks"].get("asked_back"):  # a question to the reader is neither an answer nor a refusal
+            tracing.score("answered", bool(state["checks"]["answered"]))
         if state["checks"].get("claims"):
             tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
     return result
+
+
+def _earlier(rid: str, scope: Scope, thread_id: uuid.UUID | None) -> list[str]:
+    """The questions of this conversation, newest first, so that a choice of author made once holds until another one is named."""
+    return [r["question"] for r in db.rows("SELECT question FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND id<>%s ORDER BY created_at DESC LIMIT 20",
+                                           (scope.user, thread_id, thread_id, rid))] if thread_id else []
 
 
 def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None):

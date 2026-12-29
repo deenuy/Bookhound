@@ -83,3 +83,16 @@ test("a verdict stays when the activity is deleted, and goes with the conversati
   await call(ann, "/recent/remove", "POST", { kind: "ask", id: run });
   assert.equal(await row(run), undefined);
 });
+
+test("a question back to the reader is not up for review, and hides books that were withdrawn", async () => {
+  const [book] = await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title) VALUES ($1, $1, (SELECT name FROM collections WHERE members = '{}' LIMIT 1), 'pdf', 1, 0, 'Quiet Machines') RETURNING id`, [`choice-${tag}`]);
+  const run = await answer(), choices = [{ name: "Rohan Velde", question: "q", books: [{ id: Number(book.id), title: "Quiet Machines" }], count: 1 }];
+  const waiting = async () => (await call(ann, "/reviews")).data.waiting;
+  const all = await waiting();
+  await q(`UPDATE agent_runs SET steps = $2, checks = '{"answered": false, "asked_back": true}' WHERE id = $1`, [run, JSON.stringify([{ name: "author", text: "", choices }])]);
+  assert.equal(await waiting(), all - 1);
+  const shown = async () => (await call(ann, `/threads/${run}`)).data[0].steps;
+  assert.equal((await shown())[0].choices[0].books[0].title, "Quiet Machines");
+  await q(`DELETE FROM documents WHERE id = $1`, [book.id]);
+  assert.deepEqual(await shown(), []);
+});

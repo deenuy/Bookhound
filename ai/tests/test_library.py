@@ -63,7 +63,7 @@ def test_half_a_title_finds_the_document(library):
 def test_agent_cites_and_abstains(library):
     r = ask("Why does reciprocal rank fusion use ranks instead of scores?", Scope("me"))
     assert any(s["cited"] and s["page"] == 7 for s in r["sources"]) and not r["checks"]["unsupported"]
-    assert ask("How do I prune an apple tree in winter?", Scope("me"))["answer"] == NOT_FOUND
+    assert ask("How do I prune an apple tree in winter?", Scope("me"))["answer"].startswith(NOT_FOUND)
 
 
 def test_changed_model_is_refused(library, monkeypatch):
