@@ -78,7 +78,7 @@ export async function notebooks(app: FastifyInstance) {
   // A saved conversation. An answer that used a document this reader can no longer open is left out, because its sources quote that document.
   app.get<{ Params: { id: string } }>("/threads/:id", async (req) => {
     if (!/^[\da-f-]{36}$/i.test(req.params.id)) throw missing("conversation");
-    const runs = await rows(`SELECT r.id, r.question, r.answer, r.answer_blocks, r.sources, r.steps, r.checks, r.latency_ms, r.notebook_id, r.feedback,
+    const runs = await rows(`SELECT r.id, r.question, r.answer, r.answer_blocks, r.sources, r.steps, r.checks, r.latency_ms, r.notebook_id, r.feedback, r.made_with->>'persona' AS persona,
         EXISTS (SELECT 1 FROM jsonb_array_elements(r.sources) s WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = (s->>'document_id')::bigint AND ${VISIBLE}))
         OR EXISTS (SELECT 1 FROM jsonb_path_query(r.answer_blocks, '$[*].items[*].document_id') b WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = (b #>> '{}')::bigint AND ${VISIBLE}))
         OR EXISTS (SELECT 1 FROM jsonb_path_query(r.steps, '$[*].choices[*].books[*].id') b WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = (b #>> '{}')::bigint AND ${VISIBLE})) AS hidden

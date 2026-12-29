@@ -1,4 +1,4 @@
-"""The seven steps of the graph. Each takes the state and returns what changed."""
+"""The steps of the graph. Each takes the state and returns what changed."""
 import re
 import textwrap
 import time
@@ -300,13 +300,14 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
     from .graph import MAX_SECONDS
     size = _size(s, part=not show)
     form, maker, emit, wrong = blocks.form(kind, things, size), blocks.Maker(s["evidence"]), get_stream_writer(), ""
-    system = prompts.get("write_blocks", fields=blocks.told(kind, things, size)) + _reader(s).write
+    name = kinds.KINDS[kind].prompt
+    system = prompts.get(name, fields=blocks.told(kind, things, size)) + _reader(s).write
     for attempt in (1, 2):
         if attempt == 2 and time.monotonic() - s["started"] > MAX_SECONDS:
             return None
         text, shown, looked = "", None, time.monotonic()
         try:
-            stream = models.stream_json("write_blocks", form, system, asked + (f"\n\nYour last form could not be used: {wrong}. Fill it in again." if wrong else ""))
+            stream = models.stream_json(name, form, system, asked + (f"\n\nYour last form could not be used: {wrong}. Fill it in again." if wrong else ""))
             for t in stream:
                 text += t
                 if NO_ANSWER.match(text):

@@ -16,7 +16,7 @@ type Usage = {
 };
 
 const FEATURES: Record<string, string> = { reading: "Reading new books", ask: "Ask", search: "Search", recommend: "Suggestions of books", online: "Find books online", eval: "Quality tests", other: "Everything else" };
-const STEPS: Record<string, string> = { embed: "Vectors of passages", embed_query: "Vector of a search", ocr: "Reading a scanned page", identify: "Recognising a document", plan: "Planning a question", reflect: "Deciding what is missing",
+const STEPS: Record<string, string> = { embed: "Vectors of passages", embed_query: "Vector of a search", ocr: "Reading a scanned page", identify: "Recognising a document", plan: "Planning a question", reflect: "Deciding what is missing", coach_write: "Writing what to say aloud", coach_shorten: "Shortening long sentences",
   write: "Writing an answer", verify: "Checking statements", suggest: "Suggesting questions", rerank: "Reordering results", decide: "Quick checks", progress: "Explaining progress" };
 const PERIODS = [[7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "A year"]] as const;
 

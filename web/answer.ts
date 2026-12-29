@@ -8,6 +8,7 @@ export type Block =
   | { type: "passage_quote"; text: string; document_id: number; page: number; title: string; citations: Ref[] }
   | { type: "book_list"; items: { document_id: number; title: string; authors: string[]; year?: number | null; citations: Ref[] }[] }
   | { type: "steps"; items: Said[] }
+  | { type: "script"; sentences: Said[]; /** The parts of a long one. `start` is the place of its first sentence */ parts?: { title: string; start: number }[] }
   | { type: "abstain"; reason: string; library_boundary: string }
   | { type: "markdown"; text: string; citations?: Ref[]; own?: boolean };
 export type FollowUp = { label: string; query: string };
@@ -21,6 +22,7 @@ const CHECKS: Record<Block["type"], (b: any) => boolean> = {
   passage_quote: (b) => text(b.text) && text(b.title) && refs(b.citations),
   book_list: (b) => all(b.items, (i) => Number.isInteger(i?.document_id) && text(i.title) && Array.isArray(i.authors) && refs(i.citations)),
   steps: (b) => all(b.items, said),
+  script: (b) => all(b.sentences, said) && (b.parts === undefined || (Array.isArray(b.parts) && b.parts.every((p: any) => text(p?.title) && Number.isInteger(p.start)))),
   abstain: (b) => text(b.reason) && text(b.library_boundary),
   markdown: (b) => text(b.text),
 };
@@ -37,7 +39,7 @@ const inText = (t: string) => t.split(CODE).flatMap((x, i) => (i % 2 ? [] : [...
 /** The passages that are cited, in the order in which they are read. */
 function read(answer: string, shown: Block[] | null): number[] {
   const of = (xs?: { citations?: Ref[] }[]) => (xs ?? []).flatMap((x) => (x.citations ?? []).map((c) => c.n));
-  return shown?.flatMap((b) => (b.type === "summary" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items)
+  return shown?.flatMap((b) => (b.type === "summary" || b.type === "script" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items)
     : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
 }
 
@@ -64,3 +66,11 @@ export function numbered<T extends { answer: string; blocks?: unknown; sources: 
 
 /** The questions to ask next. An answer from before there were labels has the questions alone. */
 export const followUps = (step?: { follow_ups?: FollowUp[]; questions?: string[] }): FollowUp[] => step?.follow_ups ?? step?.questions?.map((q) => ({ label: q, query: q })) ?? [];
+
+const PACE = 135; // words a minute, a calm speaking voice. The same as in ai/bookhound/agent/coach.py
+
+/** How long a script takes to say, as "68 words, about 30 seconds". */
+export function spoken(sentences: { text: string }[]) {
+  const words = sentences.reduce((n, s) => n + (s.text.match(/[\p{L}\p{N}]+(?:[-'’.][\p{L}\p{N}]+)*/gu)?.length ?? 0), 0), seconds = Math.max(5, Math.round((words * 60) / PACE / 5) * 5);
+  return `${words} ${words === 1 ? "word" : "words"}, about ${seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 30) / 2} minutes`}`;
+}

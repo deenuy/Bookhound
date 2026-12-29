@@ -75,7 +75,8 @@ class Persona:
     sets: frozenset[str] = frozenset()  # what it decides itself. The same part of the saved profile stays out
 
 
-PERSONAS: dict[str, Persona] = {}  # none yet. Each one needs an eval of its own
+# The voice of the coach stands in its own prompt (prompts/coach_write), so there is no line for it here. It decides length and depth by the form.
+PERSONAS: dict[str, Persona] = {"coach": Persona(note="", sets=frozenset({"length", "depth", "how_to_answer"}))}
 
 
 def _quoted(label: str, text: str) -> str:

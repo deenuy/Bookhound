@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Block, drawable, followUps, notes, numbered } from "../answer.ts";
+import { type Block, drawable, followUps, notes, numbered, spoken } from "../answer.ts";
 
 const c = [{ n: 1, document_id: 7, page: 3 }], s = { text: "A delta is land.", citations: c };
 const ALL = [
   { type: "summary", sentences: [s] }, { type: "compare_table", columns: ["", "Delta", "Estuary"], rows: [[s, s, { text: "Not covered", citations: [] }]] },
   { type: "definition", term: "Delta", definition: "Land.", citations: c }, { type: "passage_quote", text: "A delta", document_id: 7, page: 3, title: "Rivers", citations: c },
-  { type: "book_list", items: [{ document_id: 7, title: "Rivers", authors: [], citations: [] }] }, { type: "steps", items: [s] },
+  { type: "book_list", items: [{ document_id: 7, title: "Rivers", authors: [], citations: [] }] }, { type: "steps", items: [s] }, { type: "script", sentences: [s, s], parts: [{ title: "Why", start: 1 }] },
   { type: "abstain", reason: "Not here.", library_boundary: "I read 3 passages." }, { type: "markdown", text: "**x**" }];
 
 test("every type of block can be drawn", () => {
@@ -57,4 +57,10 @@ test("older answers have questions without labels", () => {
   assert.deepEqual(followUps({ questions: ["Why?"] }), [{ label: "Why?", query: "Why?" }]);
   assert.deepEqual(followUps({ questions: ["Why is it so?"], follow_ups: [{ label: "Why", query: "Why is it so?" }] }), [{ label: "Why", query: "Why is it so?" }]);
   assert.deepEqual(followUps(undefined), []);
+});
+
+test("a script says how long it takes, and its notes are read like those of a summary", () => {
+  assert.equal(spoken([{ text: "word ".repeat(66) }, { text: "Two words." }]), "68 words, about 30 seconds");
+  assert.equal(spoken([{ text: "word ".repeat(270) }]), "270 words, about 2 minutes");
+  assert.deepEqual(notes("", [{ type: "script", sentences: [says(2), says(1)] }], FOUND).list.map((x) => x.n), [2, 1]);
 });

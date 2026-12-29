@@ -18,6 +18,8 @@ CURRENT = {
     "reflect": "v1",       # is anything missing
     "write": "v1",         # the answer, with citations. v2 asks for lists, tables and code, and was less reliable (decision 42)
     "write_blocks": "v1",  # the answer as a form, which code turns into blocks. `write` is asked when that fails twice
+    "coach_write": "v1",   # the same form for an answer that is said aloud. Only with FEATURE_PERSONA_AGENTS
+    "coach_shorten": "v1", # long sentences of such an answer again, easier to say
     "pick_books": "v1",    # which of the books found are about what was asked
     "verify": "v2",        # does each passage support its claim
     "suggest": "v2",       # what to ask next

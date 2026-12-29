@@ -74,6 +74,18 @@ class Steps(BaseModel):
     items: list[Said]
 
 
+class Part(BaseModel):
+    title: str
+    start: int            # the place of its first sentence in the script
+
+
+class Script(BaseModel):
+    """What to say aloud. The sentences stand in one list, so that they are checked, cited and counted like those of a summary."""
+    type: Literal["script"] = "script"
+    sentences: list[Said]
+    parts: list[Part] = []  # the beats of a long answer
+
+
 class Abstain(BaseModel):
     type: Literal["abstain"] = "abstain"
     reason: str
@@ -87,7 +99,7 @@ class Markdown(BaseModel):
     own: bool = False
 
 
-Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Abstain | Markdown, Field(discriminator="type")]
+Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Abstain | Markdown, Field(discriminator="type")]
 
 
 class AnswerBlocks(BaseModel):
@@ -130,6 +142,19 @@ class Quote(BaseModel):
     text: str
 
 
+class Beat(BaseModel):
+    title: str
+    sentences: list[Sentence] = Field(min_length=2, max_length=5)
+
+
+DESIGN = ("Requirements", "Estimates", "High-level design", "Deep dive", "Trade-offs", "Bottlenecks")  # the order in which an interviewer expects them
+
+
+class DesignBeat(BaseModel):
+    title: Literal[DESIGN]
+    sentences: list[Sentence] = Field(min_length=1, max_length=4)
+
+
 # name: (type, what the writer is told). The order of a kind's fields is the order in which the reader sees them appear.
 FIELDS = {
     "summary": (Annotated[list[Sentence], Field(min_length=1, max_length=3)], "the direct answer in one to three sentences, most important first"),
@@ -139,6 +164,11 @@ FIELDS = {
     "details": (Annotated[list[Sentence], Field(max_length=5)], "further points that a full answer needs and that are not said yet, one sentence each. Leave it empty when the answer is complete without them"),
     "quotes": (Annotated[list[Quote], Field(max_length=1)], "one sentence copied exactly from a passage, with the number of that `passage`, when its own words are worth reading. Otherwise empty"),
     "books": (list[int], "the numbers of the books that are really about what is asked, best first. Leave out a book that only mentions it"),
+    "headline": (Sentence, "the direct answer in one sentence of at most 15 words"),
+    "script": (Annotated[list[Sentence], Field(min_length=4, max_length=6)], "what to say aloud in half a minute, in four to six sentences: what it is, why it matters, how it works, and what it costs or where it fails"),
+    "beats": (Annotated[list[Beat], Field(min_length=3, max_length=4)], "what to say aloud in two minutes, in three or four parts with twelve to eighteen sentences in all. `title` names the part in one to three words"),
+    "design": (Annotated[list[DesignBeat], Field(min_length=2, max_length=len(DESIGN))], f"what to say aloud in two minutes about a design, in this order: {', '.join(DESIGN)}. Leave a part out when no passage backs it"),
+    "points": (Annotated[list[Sentence], Field(min_length=2, max_length=5)], "three to five short facts to remember under pressure, one short sentence each"),
 }
 
 
@@ -282,9 +312,22 @@ class Maker:
                 rows.append([Said(text=NUMBERS.sub("", r["aspect"]).strip()), *(c or Said(text="Not covered") for c in cells)])
         return CompareTable(columns=["", *columns], rows=rows) if rows and columns else None
 
+    def script(self, f: dict) -> Script | None:
+        """One run of sentences, from a short script or from the beats of a long one. The parts of a design get the usual order, whatever the model did."""
+        beats = [b for b in f.get("beats") or f.get("design") or [] if isinstance(b, dict) and isinstance(b.get("title"), str)]
+        if f.get("design"):
+            beats = sorted((b for b in beats if b["title"] in DESIGN), key=lambda b: DESIGN.index(b["title"]))
+        out, parts = self.all_said(f.get("script")), []
+        for b in beats:
+            known = {s.text.lower() for s in out}
+            if said := [s for s in self.all_said(b.get("sentences")) if s.text.lower() not in known]:
+                parts.append(Part(title=" ".join(b["title"].split()), start=len(out)))
+                out += said
+        return Script(sentences=out, parts=parts) if out else None
+
     def make(self, kind: str, f: dict, things: list[str] = ()) -> list[Block]:
         self.invalid, self.uneven, out = 0, False, []
-        if said := self.all_said(f.get("summary")):
+        if said := self.all_said(f.get("summary") or ([f["headline"]] if f.get("headline") else [])):
             out.append(Summary(sentences=said))
         if (d := f.get("definition")) and (s := self.said(d)) and isinstance(d.get("term"), str) and d["term"].strip():
             term = NUMBERS.sub("", d["term"]).strip()
@@ -293,8 +336,10 @@ class Maker:
             out.append(t)
         if steps := self.all_said(f.get("steps")):
             out.append(Steps(items=steps))
+        if script := self.script(f):
+            out.append(script)
         before = {s.text.lower() for b in out for s in statements(b)}
-        if more := [s for s in self.all_said(f.get("details")) if s.text.lower() not in before]:
+        if more := [s for s in self.all_said(f.get("details") or f.get("points")) if s.text.lower() not in before]:
             out.append(Markdown(text="\n".join(f"- {s.text} {_marks(s.citations)}".rstrip() for s in more), citations=[c for s in more for c in s.citations]))
         out += [q for x in (f.get("quotes") or []) if (q := self.quote(x))]
         order = KINDS[kind].allowed
@@ -388,7 +433,7 @@ def statements(b: Block) -> list[Said]:
     """The statements of a block that need a passage behind them. A quotation was compared with its passage by code, and a book list with the catalogue."""
     if getattr(b, "own", False):
         return []
-    if isinstance(b, Summary):
+    if isinstance(b, Summary | Script):
         return b.sentences
     if isinstance(b, Definition):
         return [Said(text=f"{b.term}: {b.definition}", citations=b.citations)]
@@ -405,6 +450,9 @@ def as_text(blocks: list[Block]) -> str:
     for b in blocks:
         if isinstance(b, Summary):
             out.append(" ".join(_cited(s.text, s.citations) for s in b.sentences))
+        elif isinstance(b, Script):
+            begins = {p.start: f"\n\n**{p.title}**\n\n" for p in b.parts}
+            out.append("".join(f"{begins.get(i, ' ')}{_cited(s.text, s.citations)}" for i, s in enumerate(b.sentences)).strip())
         elif isinstance(b, Definition):
             out.append(f"**{b.term}**: {_cited(b.definition, b.citations)}")
         elif isinstance(b, Steps):

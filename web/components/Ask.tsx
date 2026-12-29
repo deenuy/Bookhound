@@ -24,6 +24,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [offered, setOffered] = useState(false), [coach, setCoach] = useState(false), [long, setLong] = useState(false);
   const stop = useRef<AbortController | null>(null);
   const whole = useRef<HTMLDivElement>(null), follow = useRef(false);
 
@@ -62,7 +63,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     setTurns((all) => [...all, { question, answer: "", draft: true, steps: [], sources: [], since: Date.now() }]);
     setText("");
     follow.current = true;
-    void receive(turns.length, thread, (on, signal) => askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history }, on, signal));
+    void receive(turns.length, thread, (on, signal) => askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history, ...(offered && coach ? { persona: "coach", talk: long ? "long" : "short" } : {}) }, on, signal));
   }
 
   /** Leaving the page does not stop an answer. This does. */
@@ -72,6 +73,8 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     stop.current?.abort();
     setBusy(false);
   }
+
+  useEffect(() => { api<{ coach: boolean }>("/personas").then((p) => setOffered(p.coach), () => {}); }, []); // without it the page is what it was
 
   useEffect(() => {
     if (!initial) return;
@@ -85,6 +88,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     let live = true;
     api<(Run & { feedback: number | null })[]>(`/threads/${run}`).then((all) => {
       if (!live) return;
+      setCoach(!!all.at(-1)?.persona);
       const at = all.length - 1, going = all[at].answer === null; // or it was cut off, which the answer service knows
       setTurns(all.map((r, i) => ({ question: r.question, answer: r.answer ?? "", blocks: r.answer_blocks, steps: r.steps, sources: r.sources, checks: r.answer === null ? undefined : r.checks, id: r.id, ms: r.latency_ms, draft: going && i === at, done: r.answer !== null, vote: r.feedback ?? 0 })));
       if (going) void receive(at, run, (on, signal) => readAlong(all[at].id, on, signal));
@@ -123,6 +127,10 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q.query}><button type="button" data-click="follow-up" title={q.query} onClick={() => ask(q.query)}><Icon name="follow" />{q.label}</button></li>)}</ul>}
       <Problem text={error} />
       {!scope && !busy && <NameCheck text={text} notebook={notebook} onUse={setText} />}
+      {offered && <div className={look.modes}>
+        <button type="button" data-click="coach" aria-pressed={coach} title="Answers that you can say aloud in an interview" onClick={() => setCoach(!coach)}><Icon name="user" />Interview coach</button>
+        {coach && <div className="segmented" role="group" aria-label="How long to speak">{[false, true].map((l) => <button key={String(l)} type="button" data-click="coach.length" aria-pressed={long === l} onClick={() => setLong(l)}>{l ? "2 minutes" : "30 seconds"}</button>)}</div>}
+      </div>}
       <form className={look.box} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Question"
           placeholder={turns.length ? "Ask a follow-up" : scope ? "Ask about this document" : "Ask your library a question"}

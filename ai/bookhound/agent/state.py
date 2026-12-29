@@ -70,3 +70,5 @@ class State(TypedDict, total=False):
     checks: dict
     follow_ups: bool
     personal: Notes  # how this reader likes to be answered
+    long: bool  # two minutes of speech and not half a minute, for the interview coach
+    shortened: bool  # the one try to make sentences easier to say is used

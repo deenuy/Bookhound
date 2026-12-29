@@ -14,6 +14,7 @@ class Kind:
     allowed: tuple[str, ...]            # block types, in the order in which they are shown
     required: tuple[str, ...] = ()
     fields: tuple[str, ...] = ()        # what the model fills in, see blocks.FIELDS. Empty: code writes the answer
+    prompt: str = "write_blocks"        # the instructions that go with the form, a name from prompts.CURRENT
 
 
 KINDS = {
@@ -26,6 +27,10 @@ KINDS = {
     "navigational": Kind(("summary", "book_list", "markdown"), ("book_list",), ("books",)),
     "unanswerable": Kind(("abstain",), ("abstain",)),
     "chit_chat": Kind(("markdown",), ("markdown",)),
+    # An answer to say aloud, for the interview coach (coach.py). `_plain` never chooses one of these.
+    "spoken": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "script", "points"), "coach_write"),
+    "spoken_long": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "beats", "points"), "coach_write"),
+    "spoken_design": Kind(("summary", "script", "markdown"), ("summary", "script"), ("headline", "design", "points"), "coach_write"),
 }  # A follow-up has no entry: it takes the kind of the question it stands for.
 
 THING = r"(?:books?|papers?|titles?|documents?|articles?|reports?|slides)"

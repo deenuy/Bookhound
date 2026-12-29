@@ -8,6 +8,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -15,7 +16,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Match
 
 from . import db, errors, evals, lifecycle, log, measures, tracing
-from .agent import ask, authors, live, personal, spelling, warmth
+from .agent import ask, authors, coach, live, personal, spelling, warmth
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
@@ -132,6 +133,8 @@ class AskIn(BaseModel):
     thread_id: uuid.UUID | None = None
     history: list[dict] = []
     once: personal.Profile | None = None  # wishes for this answer only. They are not saved
+    persona: Literal["coach"] | None = None  # who answers. A typed @coach does the same for one question
+    talk: Literal["short", "long"] = "short"  # half a minute or two minutes, for the coach
 
 
 @app.get("/health")
@@ -177,9 +180,19 @@ def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
     if body.once:
         _may_personalise()
+    if body.persona and not coach.is_on():
+        raise HTTPException(404, "The owner has not turned this on.")
+    question, by_name = coach.called(body.question) if coach.is_on() else (body.question, False)
+    persona = "coach" if by_name else body.persona or ""
     profile = personal.load(x_user)[0] if settings().personalise_ask else personal.Profile()
-    notes = personal.compile(profile, body.once)
-    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups, notes=notes, warm=warmth.of(profile, x_user)))
+    notes = personal.compile(profile, body.once, persona)
+    return _answering(x_user, lambda emit: ask(question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups, notes=notes, warm=warmth.of(profile, x_user), persona=persona, long=body.talk == "long"))
+
+
+@app.get("/personas")
+def personas():
+    """Who else can answer, so that the page offers the coach only when the owner has turned it on."""
+    return {"coach": coach.is_on()}
 
 
 def _answering(user: str, make) -> StreamingResponse:
