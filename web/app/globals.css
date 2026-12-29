@@ -113,6 +113,15 @@ button.version.fresh { width: auto; height: auto; min-height: 24px; margin-botto
   [data-nav="rail"] .head { flex-direction: column; gap: 6px; padding: 14px 0 6px; } [data-nav="rail"] .item { width: 48px; justify-content: center; padding: 8px 0; } [data-nav="rail"] .branch[data-on] > .item { background: var(--bh-bg-active); color: var(--bh-ink-on-tonal); } [data-nav="rail"] .foot { padding: 8px 12px; } [data-nav="rail"] .item.me { flex: none; }
 }
 
+/* The Mac app has no title bar. Its three buttons stand on one line with the logo, the name, the version and the sidebar button, and the free space moves the window. */
+[data-frame="inset"] { --nav: 304px; } [data-frame="inset"][data-nav="rail"] { --nav: 82px; }
+[data-frame="inset"] body::before { content: ""; position: fixed; inset: 0 0 auto; height: 12px; z-index: 11; -webkit-app-region: drag; }
+[data-frame="inset"] :is(.head, .topbar, .bar) { -webkit-app-region: drag; } [data-frame="inset"] :is(.head, .topbar, .bar, .corner) :is(a, button, input, select, label) { -webkit-app-region: no-drag; }
+[data-frame="inset"] .head { height: 58px; padding: 0 10px 0 84px; } [data-frame="inset"] .head .brand { gap: 8px; } [data-frame="inset"] .head :is(.logo, .logo img) { width: 28px !important; height: 28px !important; } [data-frame="inset"] .head .wordmark { height: 15px; }
+[data-frame="inset"] .head .version { align-self: center; margin-bottom: -7px; }
+@media (min-width: 901px) { [data-frame="inset"][data-nav="rail"] .head { height: auto; padding: 52px 0 6px; } [data-frame="inset"][data-nav="rail"] .item { width: 58px; } }
+@media (max-width: 900px) { [data-frame="inset"], [data-frame="inset"][data-nav="rail"] { --nav: 0px; } [data-frame="inset"] .topbar { padding-left: 84px; } }
+
 /* Sign-in */
 .signin { min-height: 100vh; margin-left: calc(var(--nav) * -1); display: grid; align-content: center; justify-items: center; gap: 18px; background: var(--bh-bg-card); } .signin .who { display: flex; align-items: center; gap: 10px; } .signin form { display: grid; gap: 16px; width: min(340px, 100%); } .signin label { display: grid; gap: 6px; } .signin .problem { margin: 0; }
 
@@ -380,7 +389,7 @@ button.qp-linkbutton:hover:not(:disabled) { background: none; text-decoration: u
 @media (max-width: 900px) {
   :root, [data-nav="rail"] { --nav: 0px; } main { padding: 20px 16px 48px; }
   .topbar { position: sticky; top: 0; z-index: 8; display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 8px; background: var(--bh-bg-sidebar); border-bottom: 1px solid var(--bh-border-subtle); } .topbar .brand { font-size: 19px; }
-  .sidebar { width: min(300px, 86vw); translate: -101% 0; visibility: hidden; transition: translate .18s ease, visibility .18s; } .sidebar.drawn { translate: 0 0; visibility: visible; } .toggle { display: none; } .shut { display: inline-grid; } .scrim { display: block; position: fixed; inset: 0; z-index: 9; background: #0006; }
+  .sidebar { width: min(300px, 86vw); translate: -101% 0; visibility: hidden; transition: translate .18s ease, visibility .18s; } .sidebar.drawn { translate: 0 0; visibility: visible; } .head .toggle { display: none; } .shut { display: inline-grid; } .scrim { display: block; position: fixed; inset: 0; z-index: 9; background: #0006; }
   .hit { grid-template-columns: 64px minmax(0, 1fr); gap: 0 16px; } .modes { flex-wrap: wrap; } .catalogue { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; } .layout { float: none; margin-bottom: 12px; justify-content: space-between; }
   .timeline li { grid-template-columns: 96px minmax(0, 1fr); gap: 0 18px; padding-left: 26px; } .timeline time { grid-column: 1 / -1; text-align: left; margin-bottom: 8px; } .timeline time br { display: none; } .timeline li::before, .timeline li:first-child::before, .timeline li:last-child::before { left: 5px; top: 0; bottom: 0; } .timeline li::after { left: 0; top: 30px; } .tile { --tall: 155px; } .covers { gap: 20px; }
   .hero { margin: 28px auto 32px; } .hero h1 { font-size: 29px; } .two { grid-template-columns: minmax(0, 1fr); } .reader { display: block; height: auto; } .desk { border: 0; } .stage { min-height: 60vh; padding: 12px; } .bar { flex-wrap: wrap; }

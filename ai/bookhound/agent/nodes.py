@@ -72,13 +72,13 @@ def _inside(calls: list[ToolCall], n: authors.Named, question: str, parts: list[
     out: list[ToolCall] = []
     for c in calls:
         if c.tool in ("search_passages", "search_library"):
-            c = c.model_copy(update={"tool": "search_passages", "query": authors.topic(c.query, n) or authors.topic(question, n) or question, "doc_type": None,
+            c = c.model_copy(update={"tool": "search_passages", "query": authors.look_for(c.query, n) or authors.look_for(question, n) or next(iter(n.titles), question), "doc_type": None,
                                      "document_id": c.document_id if c.document_id in n.documents else None})
             if _too_close(c.query, [o.query for o in out]):
                 continue
         out.append(c)
     for p in parts:
-        if (words := authors.topic(p, n)) and not any(offline.overlap(words, o.query) >= 0.6 for o in out):
+        if (words := authors.look_for(p, n)) and not any(offline.overlap(words, o.query) >= 0.6 for o in out):
             out.append(ToolCall(tool="search_passages", why=f"find passages on {words}"[:80], query=words))
     return out[:4]
 

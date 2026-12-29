@@ -11,6 +11,7 @@ if (quiet) {
 if (process.env.BOOKHOUND_HOME) app.setPath("userData", process.env.BOOKHOUND_HOME); // a separate library, used by the tests
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const inset = process.platform === "darwin";
 let window = null, services = null, ready = false, quitting = false, awake = null, connecting = false, logs = "";
 /** The computer that keeps the library, when this app only shows it. Empty for an app that runs its own library. */
 let server = "";
@@ -56,10 +57,12 @@ function show() {
   if (window) { if (window.isMinimized()) window.restore(); return window.focus(); }
   window = new BrowserWindow({
     width: 1360, height: 900, ...place(), show: !quiet, minWidth: 420, minHeight: 500, title: "Bookhound",
+    ...(inset && { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 13, y: 22 } }), // on one line with the logo and the name
     webPreferences: { preload: join(here, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   window.on("close", () => { try { writeFileSync(data("window.json"), JSON.stringify(window.getNormalBounds())); } catch { /* it opens in the usual place */ } });
   window.on("closed", () => { window = null; });
+  for (const [event, frame] of [["enter-full-screen", ""], ["leave-full-screen", "inset"]]) window.on(event, () => inset && window.webContents.send("frame", frame));
   // A server on another computer can go away while the window is open. The window then says so and keeps trying.
   window.webContents.on("did-fail-load", (_, code, __, ___, isMainFrame) => {
     if (!server || !isMainFrame || quitting || code === -3) return; // -3 is a page the window stopped on purpose
@@ -70,7 +73,7 @@ function show() {
   // The window shows the library and nothing else. Web links open in the normal browser.
   const outside = (url) => { if (/^https?:|^mailto:/.test(url)) shell.openExternal(url); };
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (ours(url)) return { action: "allow", overrideBrowserWindowOptions: { webPreferences: { preload: join(here, "preload.cjs"), sandbox: true, contextIsolation: true } } };
+    if (ours(url)) return { action: "allow", overrideBrowserWindowOptions: { titleBarStyle: "default", webPreferences: { preload: join(here, "preload.cjs"), sandbox: true, contextIsolation: true } } };
     outside(url);
     return { action: "deny" };
   });
@@ -98,6 +101,8 @@ async function start() {
   session.defaultSession.setPermissionRequestHandler((_, permission, done) => done(permission === "clipboard-sanitized-write" || permission === "fullscreen"));
   // The page asks these only in the desktop app. In remote mode there is no local key and no folder on this Mac that the server could see.
   ipcMain.on("remote-mode", (e) => { e.returnValue = Boolean(server); });
+  // The page leaves room for the three buttons of the window. A second window has a title bar, and in full screen there are no buttons.
+  ipcMain.on("frame", (e) => { e.returnValue = inset && window && e.sender === window.webContents && !window.isFullScreen() ? "inset" : ""; });
   ipcMain.handle("retry", () => { if (server) connectRemote(); });
   ipcMain.handle("connect", (e, address) => (e.senderFrame?.url.split("?")[0] === CONNECT ? choose(String(address)) : "")); // no other page may name a server
   ipcMain.handle("choose-folder", async (e) => {

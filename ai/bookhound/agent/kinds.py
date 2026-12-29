@@ -6,7 +6,7 @@ Code decides the kind, from the words of the question and from what `authors` fo
 import re
 from dataclasses import dataclass
 
-from .authors import Named, words
+from .authors import SUMMARISES, Named, words
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,6 @@ THING = r"(?:books?|papers?|titles?|documents?|articles?|reports?|slides)"
 COMPARES = re.compile(r"\bcompar(?:e|es|ed|ing|ison)\b|\bdifferences?\s+between\b|\bdiffers?\b|\bversus\b|\bvs\b", re.I)
 WHICH = re.compile(rf"^(?:(?:which|what|how many)\s+(?:of\s+(?:my|the)\s+)?(?:other\s+)?{THING}\b|(?:show|list|find|give|name)\s+(?:me\s+)?(?:(?:all|the|my|every|any|some|other)\s+)*{THING}\b"
                    rf"|(?:do\s+(?:i|we)\s+have|(?:is|are)\s+there)\s+(?:(?:any|a|some|other)\s+)*{THING}\b|what\s+(?:else\s+)?(?:has|have|did)\s+.{{2,60}}\s(?:written|write|published|publish)\b)", re.I)
-SUMMARISES = re.compile(r"\bsummari[sz]e\b|\b(?:summary|overview|outline|main (?:ideas|points|arguments)) of\b|\btable of contents\b|\bwhat(?:'s|’s| is) .{1,90} about\s*\??$", re.I)
 WORK = re.compile(r"\b(?:chapters?|part|book|paper|report|article)\b", re.I)
 DEFINES = re.compile(r"^(?:what\s+(?:is|are)\s+(?:an?\s+)?(?P<a>.+?)|define\s+(?:the\s+term\s+)?(?P<b>.+?)|what\s+does\s+(?P<c>.+?)\s+mean|(?:what\s+is\s+)?the\s+meaning\s+of\s+(?P<d>.+?))\s*[?.]*$", re.I)
 NO_TERM = re.compile(r"^(?:the|your|my|our|their|his|her|its|this|that|these|those|some|good|best)\b|,|;|\b(?:and|or|when|why|how|for|if|used|to)\b", re.I)

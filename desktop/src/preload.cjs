@@ -9,3 +9,10 @@ contextBridge.exposeInMainWorld("bookhound", {
   retry: () => ipcRenderer.invoke("retry"),
   connect: (address) => ipcRenderer.invoke("connect", address),
 });
+
+// Marks the page before it is drawn, so that nothing moves. The styles are in web/app/globals.css.
+const frame = (value) => { if (value) document.documentElement.dataset.frame = value; else delete document.documentElement.dataset.frame; };
+const first = ipcRenderer.sendSync("frame");
+if (document.documentElement) frame(first);
+else new MutationObserver((_, seen) => { if (document.documentElement) { seen.disconnect(); frame(first); } }).observe(document, { childList: true });
+ipcRenderer.on("frame", (_, value) => frame(value));

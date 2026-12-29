@@ -4,6 +4,19 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.7.1 - 2026-12-29
+
+A summary keeps to the book or paper you name, and the Mac app has no separate title bar any more.
+
+### UX Improvements
+
+- Improved the top of the Mac app. The window buttons, the name, the version and the sidebar button are on one line, with the sidebar open or closed, and the free space there moves the window.
+
+### Bug Fixes
+
+- Fixed summaries of a book or paper that also used other books and credited them to the one you named.
+- Fixed the menu on a phone and in a narrow window, which showed a second button and cut off the one that closes it.
+
 ## What's New in Bookhound 0.7.0 - 2026-12-29
 
 Answers take the form that the question asks for, and every statement shows where it comes from.

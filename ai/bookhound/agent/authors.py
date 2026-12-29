@@ -26,6 +26,11 @@ WORK = r"(?:books?|titles?|views?|advice|opinions?|ideas?|approach|definition|ex
 THEIRS = re.compile(rf"\b(?:his|her|their|(?:this|the) author['’]s)\s+(?:[\w-]+\s+)?{WORK}\b|\b{WORK}\s+(?:are|is|were)\s+(?:his|hers|theirs)\b|\b(?:has|have|did)\s+(?:he|she|they)\s+(?:also\s+)?(?:written|wrote|write|published|publish)\b", re.I)
 # Where a title can only be the source. "In Machine Learning" is a subject as often as a book, so "in" alone is not here.
 SOURCE = re.compile(r"\b(?i:according to|(?:use|using|search|from)\s+only|only\s+(?:use|from|in|search)|only|does|(?:in|from|of)\s+the\s+(?:book|paper|report))\s+[\"“']?(?=(?P<t>[A-Z0-9].*))")
+# A question for a summary is about the work it names. After "the paper" or a quotation mark a title is certain. Without them it has to look like one,
+# because "summarise machine learning" asks for a subject.
+SUMMARISES = re.compile(r"\bsummari[sz]e\b|\b(?:summary|overview|outline|main (?:ideas|points|arguments)) of\b|\btable of contents\b|\bwhat(?:'s|’s| is) .{1,90} about\s*\??$", re.I)
+CERTAIN = re.compile(r"(?:\b(?:books?|papers?|reports?|articles?|(?:chapters?|parts?|sections?)\s+[\w-]+\s+(?:of|from|in)(?:\s+the\s+(?:book|paper|report))?)\s+(?:(?:called|titled|named)\s+)?[\"“‘']?|[\"“‘])(?=(?P<t>\w.*))", re.I)
+MAYBE = re.compile(r"(?<![\w'’-])(?=(?P<t>[A-Z0-9].*))")
 EDITION = re.compile(r"[\s,(]*\b(?:MEAP(?:\s+V\d+)?|(?:\w+\s+)?(?:Edition|Draft))\b.*$", re.I)
 INITIAL = re.compile(r"^(?:[A-Z]\.)+$")
 TITLES = {"jr", "sr", "phd", "ii", "iii", "dr", "prof", "md"}
@@ -125,6 +130,20 @@ def _named_books(question: str, c: Catalogue) -> dict[int, str]:
         for n in range(min(len(w), 30), 1, -1):
             if books := c.titles.get(w[:n]):
                 return books
+    return _summarised(question, c) if SUMMARISES.search(question) else {}
+
+
+def _summarised(question: str, c: Catalogue) -> dict[int, str]:
+    for pattern in (CERTAIN, MAYBE):
+        best = (0, {})
+        for m in pattern.finditer(question):
+            typed = re.findall(r"\w+", m["t"])
+            for n in range(min(len(typed), 30), 1 if pattern is CERTAIN else 2, -1):
+                if (books := c.titles.get(title_words(" ".join(typed[:n])))) and (pattern is CERTAIN or typed[n - 1][:1].isupper() or typed[n - 1].isdigit()):
+                    best = max(best, (n, books), key=lambda b: b[0])
+                    break
+        if best[0]:
+            return best[1]
     return {}
 
 
@@ -230,6 +249,16 @@ def resolve(question: str, c: Catalogue, earlier: list[str] = ()) -> Named | Non
             if (n := resolve(q, c)) and n.status == "known" and n.people:
                 return Named("", "known", n.people, n.documents, f"I searched the books by {' and '.join(n.people)}, as earlier in this conversation.", question=question)
     return None
+
+
+# What is left of "summarise the paper" when the title is taken out. It finds nothing by itself.
+EMPTY = set("summarise summarize summary overview outline main ideas points arguments of the a an this book paper report article document what is what's whats about me give in for please short brief called titled find get read by its it table contents".split())
+
+
+def look_for(text: str, n: Named) -> str:
+    """Search words inside chosen books. When only the title was given, the title is the subject."""
+    found = topic(text, n)
+    return found if not n.titles or set(re.findall(r"[\w'’]+", found.lower())) - EMPTY else ""
 
 
 FILLER = re.compile(r"\b(?:according to|author|title|subject)\b\s*:?|\b(?:AND|OR)\b|[\"“”]", re.I)

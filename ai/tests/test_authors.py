@@ -217,15 +217,32 @@ TITLES = Catalogue([{"id": 1, "title": "Rivers of Data: A Field Guide", "authors
     ("Use only The Paper Moon Gardener to explain the formula.", [4]),
     ("What is a delta in the book “Rivers of Data MEAP V14”?", [2]),
     ("Who grows quinces, according to Rivers of Data MEAP V14?", [2]),
+    ("Summarise the paper Rivers of Data", [1, 2, 3]),
+    ("summarize the book rivers of data", [1, 2, 3]),  # after "the book" the capitals do not matter
+    ("Summarise Rivers of Data MEAP V15", [3]),
+    ("Summarise The Paper Moon Gardener", [4]),  # "the paper" is a part of this title
+    ("Summarize chapter 4 of Machine Learning", [6]),
+    ("What is the book Machine Learning about?", [6]),
+    ("What is “Machine Learning” about?", [6]),
+    ("Give me an overview of Rivers of Data in five points", [1, 2, 3]),
 ])
 def test_a_book_that_is_named_as_the_source_limits_the_search(question, documents):
     n = resolve(question, TITLES)
     assert (n.status, n.people, n.documents) == ("known", [], documents) and n.whose.startswith("called “")
 
 
-@pytest.mark.parametrize("question", ["What is regularisation in Machine Learning?", "What does Kubernetes recommend for updates?", "How do rivers of data form?", "Explain machine learning with only simple words."])
+@pytest.mark.parametrize("question", ["What is regularisation in Machine Learning?", "What does Kubernetes recommend for updates?", "How do rivers of data form?", "Explain machine learning with only simple words.",
+                                      "Summarise Machine Learning", "Give me an overview of rivers of data", "Summarise what my books say about Kubernetes", "What is machine learning about?", "Summarise the paper on machine learning",
+                                      "Compare Rivers of Data with other books"])
 def test_a_title_that_is_also_a_subject_limits_nothing(question):
     assert resolve(question, TITLES) is None
+
+
+def test_the_title_is_searched_for_when_nothing_else_is_asked():
+    n = resolve("Summarise the paper Rivers of Data", TITLES)
+    call = lambda q: nodes.ToolCall(tool="search_library", why="w", query=q)  # noqa: E731
+    assert [c.query for c in nodes._inside([call("Rivers of Data"), call("Rivers of Data flood warnings")], n, n.question, ["The summary of the paper", "How deltas form"])] \
+        == [n.titles[0], "flood warnings", "How deltas form"]
 
 
 def test_an_author_and_a_book_together_are_both_kept():
