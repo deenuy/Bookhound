@@ -31,7 +31,7 @@ Read real cases before you name a metric. About twenty mistakes is a good start.
 | Look at | Where |
 |---|---|
 | Answers | The person opens **Quality**, then **Review answers**. The text is there |
-| One run, step by step | Langfuse, **Tracing**, name `ask`, environment `default` |
+| One run, step by step | Langfuse, **Tracing**, name `ask_bookhound`, environment `default` |
 | Answers already marked bad | Langfuse, score `reader: good` with value 0 |
 | Model output that could not be used | Langfuse, remove **Is Root Observation**, then level `WARNING` |
 | One book from file to index | Langfuse, session `document` and its number, or `uv run bookhound logs --document 42` |

@@ -30,13 +30,13 @@ def price(model="usage-a", input=2, cached=0.5, output=10, since="2020-01-01"):
 
 
 def test_a_call_is_stamped_with_its_reader_and_feature():
-    with tracing.trace("ask", user="ann@example.com"), tracing.trace("search", user="other"):  # a search inside a question is part of asking
+    with tracing.trace("ask_bookhound", user="ann@example.com"), tracing.trace("search", user="other"):  # a search inside a question is part of asking
         r = call()
     assert (r["feature"], r["user_id"]) == ("ask", "ann@example.com")
     with tracing.trace("ingest: added"):
         r = call(purpose="identify")
     assert (r["feature"], r["user_id"]) == ("reading", None)
-    with tracing.trace("ask", user="eval"):
+    with tracing.trace("ask_bookhound", user="eval"):
         assert (call()["feature"], call()["user_id"]) == ("eval", None)
     assert call(purpose="embed_query")["feature"] == "search"  # outside any run, and nothing is left over from the runs before
 

@@ -41,7 +41,7 @@ flowchart LR
 |---|---|---|
 | Trace | The record of one complete run | One question, or one stage of one book |
 | Observation | One step inside a trace. Also called a span | `plan`, `search_passages` |
-| Root observation | The first step, which holds all the others | `ask` |
+| Root observation | The first step, which holds all the others | `ask_bookhound` |
 | Generation | A step in which a language model wrote something. It has a model name and a number of tokens | `write` inside `write` |
 | Token | A piece of a word. Models read and write in tokens | |
 | Session | Traces that belong together | A conversation, or all stages of one book |
@@ -91,7 +91,7 @@ Next time, use **Sign in** on the same page.
 
 1. In Bookhound, open **Ask** and ask something your books can answer.
 2. In Langfuse, open **Tracing** in the menu on the left, under Observability.
-3. Look for the newest row named `ask`. If the list is empty, set the time range at the top to the last hour and refresh. A trace can take a few seconds to arrive.
+3. Look for the newest row named `ask_bookhound`. If the list is empty, set the time range at the top to the last hour and refresh. A trace can take a few seconds to arrive.
 4. Click the row. You now see the steps as a tree. It looks like this real run, shortened:
 
    ```
@@ -147,7 +147,7 @@ The other four graphs are pipelines:
 |---|---|---|---|
 | Ingestion | Reads a book, catalogues it, cuts it into passages, embeds them | `ingest: identify`, `ingest: extract`, `ingest: embed` | `ai/bookhound/ingestion/ingest.py` |
 | Identification | Finds title, authors and kind: rules first, a model if needed | Inside `ingest: identify` | `ai/bookhound/ingestion/identify.py` |
-| Search | Words and meaning side by side, then one list | `search page`, or inside `ask` | `ai/bookhound/retrieval/search.py` |
+| Search | Words and meaning side by side, then one list | `search page`, or inside `ask_bookhound` | `ai/bookhound/retrieval/search.py` |
 | Recommendations | Five kinds of suggestion side by side, then one ranking | `recommend` | `ai/bookhound/retrieval/recommend.py` |
 
 To draw all five from the code itself:
@@ -180,7 +180,7 @@ Useful searches in Tracing:
 
 | Question | Filter |
 |---|---|
-| Which answers were slow? | Name `ask`, sort by latency |
+| Which answers were slow? | Name `ask_bookhound`, sort by latency |
 | What did the model do? | Type `GENERATION` |
 | What went wrong? | Level `ERROR` |
 | How is one book doing? | Open **Sessions** and look for `document <number>` |
@@ -205,7 +205,7 @@ The test questions in `ai/evals/golden.jsonl` are about the sample library. Agai
 ## Show it to someone in five minutes
 
 1. Ask a question in Bookhound and point at the sources.
-2. Open the newest `ask` trace and walk down the tree: plan, search, write, verify.
+2. Open the newest `ask_bookhound` trace and walk down the tree: plan, search, write, verify.
 3. Switch to **Graph** and explain the two loops and why they are limited.
 4. Show the scores, and say that every answer is checked, not only the tests.
 5. Open the session of one book, and show the same tools at work on ingestion.
