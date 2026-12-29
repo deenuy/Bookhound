@@ -61,6 +61,7 @@ That is the pattern to repeat: read, repair, and measure only what may return.
 | `uv run bookhound eval checker` | Can the checker be trusted? |
 | `uv run bookhound eval identification` | Which catalogue entries have a fault that code can see? |
 | `uv run bookhound eval decisions` | Is the optional decision model sure when it says it is? |
+| `uv run bookhound eval progress` | Has search got better from one version to the next? See the next section |
 
 Simple things are checked by code: a citation that does not exist, a statement without one. A model judges only what code cannot, one narrow yes or no question at a time.
 
@@ -120,6 +121,21 @@ uv run bookhound eval retrieval --gate              # fails if search got worse
 Every run is stored and shown on **Quality**. With Langfuse connected each is also a trace, and every graded answer carries `eval: passed`, so you can open a failure step by step. See [TRACING-GUIDE.md](TRACING-GUIDE.md).
 
 The automatic tests run on every change and hold search to a floor on the sample library. That shows that nothing known has broken. It does not predict how good answers are on your books.
+
+## Search quality over time
+
+`uv run bookhound eval progress`, run in `ai/`, asks the same questions of the same books every time, so a change in search shows as a change in the chart on **Quality**, under Search.
+
+- **The questions** are one term from the index at the back of each book, with the pages that index gives for it. A page in a longer range the index names counts for more than a page it names alone. Only books whose index can be read are used.
+- **The test set** is made by the first run and kept in `evals/progress.json` in `DATA_DIR`. Later runs read that file and never remake it. A set that is changed by hand is refused. To start a new line, move the file away: the chart then starts a new line, and the old one is kept in the database.
+- **Half the questions are held out.** No setting is tuned on them, and the chart shows only them. The table shows both halves.
+- **The search** is the one readers use, asked for keyword, meaning and both together. The run reads more passages than the first ten, and counts a page that appears twice once, so the first ten are ten different pages.
+- **The measures** are nDCG@10, Recall@10 and MRR@10 per question, averaged. The 95% range comes from drawing the books again, many thousands of times with a fixed seed, because questions from one book rise and fall together. A change is called better or worse only when its whole range is clear of zero. With fewer than ten books there is no verdict.
+- **Books that are missing** from the library are counted, and that run is not compared with others.
+- **What is stored** is the version, the commit when known, the embedding model, the search settings, and a fingerprint of the library and of the text of the books. A run row has no title, term or passage, and the questions are shown by number. The words of the questions are not sent to traces, even when Langfuse is connected.
+- **The cost** is two calls to the embedding model for each question, and the run takes minutes on the server. Run it when nobody is waiting for an answer.
+
+Limits. Index terms are words of the book, so they favour search by words, and they are not questions as people ask them. An index does not list every page that would help, so the true scores are higher than the ones shown. The set holds only books with a readable index, so it is not the whole library.
 
 ## Not done yet
 
