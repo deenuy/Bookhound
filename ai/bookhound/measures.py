@@ -44,6 +44,7 @@ SCORES = {
 
 # What each step of an answer has to make sure of, in the order in which they run.
 STEPS = {
+    "guard": "Turns away what no book can answer, such as a price of today, before anything is searched. Fixed rules first, then one short look by the model.",
     "author": "Finds who is meant before any model runs. A slip in the name is read as the person it fits, and the reader is asked when several fit. A book that is named as the source limits the search in the same way.",
     "plan": "Splits the question in parts and keeps the author that was named. Each part gets a search.",
     "act": "Refuses a search without words, and one that only repeats an earlier one. An author who was named limits every search.",
@@ -83,7 +84,7 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
     checks, named, out = state["checks"], state.get("named"), {}
     if calls[1]:
         out["arguments_valid"] = calls[0] == calls[1]
-    if checks.get("asked_back"):  # a question to the reader, and no answer yet
+    if checks.get("asked_back") or checks.get("outside"):  # no answer was tried
         return out
     if named and named.status == "known" and state["evidence"]:
         out["constraint_preserved"] = all(e["document_id"] in named.documents for e in state["evidence"])
@@ -111,7 +112,7 @@ def labels(state: dict, topics: list[list[str]], ms: int) -> dict[str, str]:
     return {"topic": counted[0][0] if clear else "unclear",
             "intent": "author" if named and not named.titles else "document" if named or scope.document_id else "library",
             **({"answer_kind": state["kind"]} if state.get("kind") else {}),
-            "outcome": "asked_back" if checks.get("asked_back") else "refused" if not checks["answered"] else "partly" if state.get("gaps") else "answered",
+            "outcome": "asked_back" if checks.get("asked_back") else "outside" if checks.get("outside") else "refused" if not checks["answered"] else "partly" if state.get("gaps") else "answered",
             "failure": "wrong_author" if any(r.startswith("the cited passage is not by") for r in reasons) else "unsupported" if reasons else "not_finished" if checks.get("complete") is False else "none",
             "outlier": "slow" if ms > SLOW else "all_rounds" if state.get("rounds", 0) > 2 else "none"}
 
@@ -142,7 +143,7 @@ def scorecard(user: str) -> dict:
                              count(latency_ms)::int AS timed, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
                       FROM (SELECT latency_ms, coalesce(checks->'measured', '{{}}') AS m, (checks->>'claims')::int AS claims, (checks->>'supported')::int AS supported,
                                    coalesce((checks->>'complete')::boolean AND (checks->>'claims')::int > 0, false) AS whole
-                            FROM agent_runs WHERE user_id=%s AND answer IS NOT NULL AND NOT coalesce((checks->>'asked_back')::boolean, false) AND created_at > now() - interval '{DAYS} days') r""", (user,))
+                            FROM agent_runs WHERE user_id=%s AND answer IS NOT NULL AND NOT coalesce((checks->>'asked_back')::boolean, false) AND checks->>'outside' IS NULL AND created_at > now() - interval '{DAYS} days') r""", (user,))
     calls = db.one(f"""SELECT count(*) FILTER (WHERE m.ok)::int AS good, count(*)::int AS n FROM model_calls m JOIN agent_runs r ON r.id = m.run_id
                        WHERE r.user_id=%s AND m.purpose IN ('plan', 'reflect') AND m.created_at > now() - interval '{DAYS} days'""", (user,))
     search = db.one(f"SELECT count(*)::int AS n, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95 FROM searches WHERE user_id=%s AND created_at > now() - interval '{DAYS} days'", (user,))

@@ -10,7 +10,7 @@ from ..config import settings
 from ..retrieval import search
 from . import identify, ingest, ocr
 
-SIZE = (1160, 3036)
+SIZE = (1160, 3166)
 
 
 def _step(name: str) -> str:
@@ -49,48 +49,50 @@ NODES = {
     "failed": ("failed", 650, 1140, "Failed", "With its reason and a cover, and it can be tried again."),
     "again": ("queue", 440, 1246, "Queue: same phase", "Only the phase that failed is done again."),
     "question": ("start", 70, 1440, "A question", "From the Ask page, or from the panel beside an open book."),
-    "author": ("step", 240, 1440, "Find the author", _step("author")),
-    "which": ("choice", 432, 1440, "One\nperson?", "after_author: nobody was named, one person fits, or nobody in the library does. Only when several fit does the run end here."),
-    "asked": ("person", 432, 1556, "The reader chooses", "A button for each author who fits, before any model has run."),
-    "plan": ("model", 634, 1440, "Plan the parts", _step("plan")),
-    "act": ("step", 852, 1440, "Use the tools", _step("act") + " All tools only read."),
-    "enough": ("choice", 1052, 1440, "Clearly\nenough?", "after_act: a simple question with passages, or no round or time left."),
-    "reflect": ("model", 1052, 1690, "What is missing?", _step("reflect")),
-    "again_act": ("choice", 852, 1690, "A new way\nto look?", "after_reflect: two more rounds at most, within the time limit."),
-    "write": ("model", 634, 1690, "Write the answer", _step("write")),
-    "verify": ("model", 412, 1690, "Check the answer", _step("verify")),
-    "supported": ("choice", 226, 1690, "All\nsupported?", "after_verify: one revision at most. Then the answer is shown with what is not supported marked."),
-    "answered": ("ready", 104, 1578, "Answer, with sources", "Saved before anything else happens, with its passages, steps and checks."),
-    "suggest": ("model", 226, 1816, "Suggest questions", "Up to three questions to ask next. The answer is on the screen by now, so nobody waits for them."),
-    "search_passages": ("step", 118, 2030, "Search passages", _step("search_passages")),
-    "exact": ("choice", 300, 2030, "Exact\nterm?", "retrievers: quotes, OR and a leading minus are instructions, so they are a search for words only."),
-    "by_words": ("step", 482, 1972, "By words", _step("by_words")),
-    "by_meaning": ("step", 482, 2068, "By meaning", _step("by_meaning")),
-    "embed_query": ("model", 250, 2154, "Vector of the words", _step("embed_query")),
-    "combine": ("step", 702, 2030, "Join both lists", _step("combine")),
-    "reranker": ("choice", 882, 2030, "Reranker\nset?", "after_combine: it is off unless the owner sets a model for it."),
-    "rerank": ("model", 882, 2146, "Order them again", "A model reads the first passages beside the question."),
-    "explain": ("step", 1050, 2030, "Say why", _step("explain")),
-    "found": ("start", 1050, 1930, "To the tools", "The passages go back to the step that asked for them."),
-    "run": ("start", 70, 2334, "A graph runs", "Every AI feature is a LangGraph graph: ingestion, search, answers, suggestions. All of them are traced in the same way."),
-    "trace": ("step", 256, 2334, "Trace the run", "One trace for a run, a span for each node, and a generation for each call to a model with its tokens and time. All stages of a book share a session. Text is withheld, because it can come from a private document."),
-    "score": ("step", 486, 2334, "Score it by code", "What code can measure, on the trace it belongs to: how sure the identification was, whether the book arrived whole, whether an answer has sources that support it."),
-    "review": ("person", 716, 2334, "Read and label", "Review answers: good or not, and the first step that went wrong. The verdict also goes on the trace. A thumb under an answer does the same in one press."),
-    "golden": ("person", 966, 2334, "Golden questions", "Questions with the page that answers them. From a question that a reader judged, or drafted by a model. Each counts only after a person has marked the right pages."),
-    "evaluate": ("step", 966, 2478, "Run the evals", "bookhound eval: the same questions through the graphs that run. Each result is stored, question by question, so that a change can be compared with the last run."),
-    "better": ("choice", 750, 2478, "Better than\nbefore?", "A person reads what got better and what got worse. For retrieval, --gate also fails the command when a number has dropped."),
-    "keep": ("person", 540, 2478, "Keep the change", "It goes out as a pull request with tests, and the next runs are traced again."),
-    "change": ("person", 966, 2598, "Change one thing", "A new version of a prompt, another model, or a change to search. One at a time, or the result says nothing."),
-    "finished": ("queue", 88, 2870, "Finished answers", "Postgres is the queue: the worker asks which answers have no evaluation yet. The Ask graph knows nothing of it, and no reader waits. A thumb down goes first."),
-    "load": ("step", 276, 2870, "Read the answer", "With its steps, passages and the authors of each book, from Postgres. An answer is left out when one of its books may no longer be read by a model."),
-    "left_out": ("gaps", 276, 2974, "Left out", "Counted as left out, and no model sees the text."),
-    "check_by_code": ("step", 488, 2870, "Check by code", "Does each statement cite a passage that exists, and is each person who is named in a cited book?"),
-    "run_analyst": ("model", 700, 2806, "Error analyst", "Where did it go wrong first, if it did? Names the step and the kind of failure, from fixed lists. It does not see what the last check or the reader said."),
-    "run_judge": ("model", 700, 2934, "Judge", "Is it right, as far as the passages show? Pass, fail or unclear. Another model than the writer, in a graph of its own, so neither evaluator sees the other."),
-    "compare": ("step", 890, 2870, "Compare", "Waits for both, and picks the answers that a person should read. A verdict that is missing stays missing, and is tried again."),
-    "needs_person": ("choice", 1060, 2870, "For a\nperson?", "In the random share, a thumb down, an author in doubt, the two differ, or one is not sure."),
-    "person_decides": ("person", 1060, 2766, "A person decides", "Review answers. The person judges first and sees what the evaluators said afterwards. That comparison says how far they can be trusted."),
-    "counted": ("ready", 1060, 2974, "On the scorecard", "Counted on the Quality page. Langfuse gets codes only."),
+    "guard": ("model", 240, 1440, "For the books?", _step("guard")),
+    "turned_away": ("gaps", 500, 1440, "Turned away", "The reader hears why, and what to ask instead. Nothing was searched."),
+    "author": ("step", 240, 1570, "Find the author", _step("author")),
+    "which": ("choice", 432, 1570, "One\nperson?", "after_author: nobody was named, one person fits, or nobody in the library does. Only when several fit does the run end here."),
+    "asked": ("person", 432, 1686, "The reader chooses", "A button for each author who fits, before any model has run."),
+    "plan": ("model", 634, 1570, "Plan the parts", _step("plan")),
+    "act": ("step", 852, 1570, "Use the tools", _step("act") + " All tools only read."),
+    "enough": ("choice", 1052, 1570, "Clearly\nenough?", "after_act: a simple question with passages, or no round or time left."),
+    "reflect": ("model", 1052, 1820, "What is missing?", _step("reflect")),
+    "again_act": ("choice", 852, 1820, "A new way\nto look?", "after_reflect: two more rounds at most, within the time limit."),
+    "write": ("model", 634, 1820, "Write the answer", _step("write")),
+    "verify": ("model", 412, 1820, "Check the answer", _step("verify")),
+    "supported": ("choice", 226, 1820, "All\nsupported?", "after_verify: one revision at most. Then the answer is shown with what is not supported marked."),
+    "answered": ("ready", 104, 1708, "Answer, with sources", "Saved before anything else happens, with its passages, steps and checks."),
+    "suggest": ("model", 226, 1946, "Suggest questions", "Up to three questions to ask next. The answer is on the screen by now, so nobody waits for them."),
+    "search_passages": ("step", 118, 2160, "Search passages", _step("search_passages")),
+    "exact": ("choice", 300, 2160, "Exact\nterm?", "retrievers: quotes, OR and a leading minus are instructions, so they are a search for words only."),
+    "by_words": ("step", 482, 2102, "By words", _step("by_words")),
+    "by_meaning": ("step", 482, 2198, "By meaning", _step("by_meaning")),
+    "embed_query": ("model", 250, 2284, "Vector of the words", _step("embed_query")),
+    "combine": ("step", 702, 2160, "Join both lists", _step("combine")),
+    "reranker": ("choice", 882, 2160, "Reranker\nset?", "after_combine: it is off unless the owner sets a model for it."),
+    "rerank": ("model", 882, 2276, "Order them again", "A model reads the first passages beside the question."),
+    "explain": ("step", 1050, 2160, "Say why", _step("explain")),
+    "found": ("start", 1050, 2060, "To the tools", "The passages go back to the step that asked for them."),
+    "run": ("start", 70, 2464, "A graph runs", "Every AI feature is a LangGraph graph: ingestion, search, answers, suggestions. All of them are traced in the same way."),
+    "trace": ("step", 256, 2464, "Trace the run", "One trace for a run, a span for each node, and a generation for each call to a model with its tokens and time. All stages of a book share a session. Text is withheld, because it can come from a private document."),
+    "score": ("step", 486, 2464, "Score it by code", "What code can measure, on the trace it belongs to: how sure the identification was, whether the book arrived whole, whether an answer has sources that support it."),
+    "review": ("person", 716, 2464, "Read and label", "Review answers: good or not, and the first step that went wrong. The verdict also goes on the trace. A thumb under an answer does the same in one press."),
+    "golden": ("person", 966, 2464, "Golden questions", "Questions with the page that answers them. From a question that a reader judged, or drafted by a model. Each counts only after a person has marked the right pages."),
+    "evaluate": ("step", 966, 2608, "Run the evals", "bookhound eval: the same questions through the graphs that run. Each result is stored, question by question, so that a change can be compared with the last run."),
+    "better": ("choice", 750, 2608, "Better than\nbefore?", "A person reads what got better and what got worse. For retrieval, --gate also fails the command when a number has dropped."),
+    "keep": ("person", 540, 2608, "Keep the change", "It goes out as a pull request with tests, and the next runs are traced again."),
+    "change": ("person", 966, 2728, "Change one thing", "A new version of a prompt, another model, or a change to search. One at a time, or the result says nothing."),
+    "finished": ("queue", 88, 3000, "Finished answers", "Postgres is the queue: the worker asks which answers have no evaluation yet. The Ask graph knows nothing of it, and no reader waits. A thumb down goes first."),
+    "load": ("step", 276, 3000, "Read the answer", "With its steps, passages and the authors of each book, from Postgres. An answer is left out when one of its books may no longer be read by a model."),
+    "left_out": ("gaps", 276, 3104, "Left out", "Counted as left out, and no model sees the text."),
+    "check_by_code": ("step", 488, 3000, "Check by code", "Does each statement cite a passage that exists, and is each person who is named in a cited book?"),
+    "run_analyst": ("model", 700, 2936, "Error analyst", "Where did it go wrong first, if it did? Names the step and the kind of failure, from fixed lists. It does not see what the last check or the reader said."),
+    "run_judge": ("model", 700, 3064, "Judge", "Is it right, as far as the passages show? Pass, fail or unclear. Another model than the writer, in a graph of its own, so neither evaluator sees the other."),
+    "compare": ("step", 890, 3000, "Compare", "Waits for both, and picks the answers that a person should read. A verdict that is missing stays missing, and is tried again."),
+    "needs_person": ("choice", 1060, 3000, "For a\nperson?", "In the random share, a thumb down, an author in doubt, the two differ, or one is not sure."),
+    "person_decides": ("person", 1060, 2896, "A person decides", "Review answers. The person judges first and sees what the evaluators said afterwards. That comparison says how far they can be trusted."),
+    "counted": ("ready", 1060, 3104, "On the scorecard", "Counted on the Quality page. Langfuse gets codes only."),
 }
 EVALUATORS = {"finished", "load", "left_out", "check_by_code", "run_analyst", "run_judge", "compare", "needs_person", "person_decides", "counted"}  # off until JUDGE_MODEL is set
 BESIDE = {"needs_person", "person_decides", "counted", "error", "service", "third", "failed", "again", "run", "trace", "score", "review", "golden", "evaluate", "better", "keep", "change", "embed_query"}  # around the graphs, and not in them
@@ -105,7 +107,7 @@ USES = {
     "failed": [("postgres", "documents.error")], "again": [("postgres", "documents.stage")],
     "trace": [("langfuse", "a span for each node"), ("postgres", "model_calls")], "score": [("langfuse", "scores on the trace")], "review": [("postgres", "reviews, answer_feedback"), ("langfuse", "reader: good")],
     "golden": [("postgres", "examples"), ("files", "golden.jsonl")], "evaluate": [("code", "bookhound eval"), ("postgres", "eval_runs")], "change": [("files", "prompts, .env")],
-    "author": [("postgres", "documents.authors")], "act": [("code", "search_passages, below")], "by_words": [("postgres", "chunks.fts")], "by_meaning": [("pgvector", "chunks.embedding")],
+    "guard": [("code", "Fixed rules first")], "turned_away": [("postgres", "agent_runs")], "author": [("postgres", "documents.authors")], "act": [("code", "search_passages, below")], "by_words": [("postgres", "chunks.fts")], "by_meaning": [("pgvector", "chunks.embedding")],
     "combine": [("code", "Reciprocal rank fusion")], "explain": [("postgres", "chunks")], "answered": [("postgres", "agent_runs")], "person_decides": [("postgres", "reviews")], "counted": [("postgres", "score_outbox")], "finished": [("postgres", "agent_runs")],
     "compare": [("postgres", "evaluations")],
 }
@@ -125,26 +127,26 @@ WAYS = [
     ("error", "service", "", []), ("service", "third", "no", []), ("third", "failed", "yes", []),
     ("third", "again", "no: after 20 seconds", []), ("service", "again", "yes: after 1 minute", [(250, 1246)]),
     ("run", "trace", "", []), ("trace", "score", "", []), ("score", "review", "", []), ("review", "golden", "by hand", []), ("golden", "evaluate", "", []),
-    ("evaluate", "better", "", []), ("better", "keep", "yes", []), ("better", "change", "no", [(750, 2598)]), ("change", "evaluate", "", []),
-    ("question", "author", "", []), ("author", "which", "", []), ("which", "asked", "no", []), ("which", "plan", "yes", []), ("plan", "act", "", []), ("act", "enough", "", []),
-    ("enough", "reflect", "no", []), ("enough", "write", "yes", [(1150, 1440), (1150, 1770), (634, 1770)]), ("reflect", "again_act", "", []), ("again_act", "act", "yes", []), ("again_act", "write", "no", []),
-    ("write", "verify", "", []), ("verify", "supported", "", []), ("supported", "write", "no: once", [(226, 1606), (634, 1606)]), ("supported", "answered", "yes", [(104, 1690)]),
-    ("supported", "suggest", "yes", []), ("suggest", "answered", "", [(20, 1816), (20, 1578)]),
-    ("search_passages", "exact", "", []), ("exact", "by_words", "always", [(300, 1972)]), ("exact", "by_meaning", "no", [(300, 2090), (340, 2090)]), ("embed_query", "by_meaning", "", [(482, 2154)]),
-    ("by_words", "combine", "", [(702, 1972)]), ("by_meaning", "combine", "", [(702, 2068)]), ("combine", "reranker", "", []), ("reranker", "rerank", "yes", []), ("reranker", "explain", "", []),
-    ("rerank", "explain", "", [(1050, 2146)]), ("explain", "found", "", []),
-    ("finished", "load", "", []), ("load", "check_by_code", "", []), ("load", "left_out", "closed to AI", []), ("check_by_code", "run_analyst", "", [(488, 2806)]), ("check_by_code", "run_judge", "", [(488, 2934)]),
-    ("run_analyst", "compare", "", [(890, 2806)]), ("run_judge", "compare", "", [(890, 2934)]), ("compare", "needs_person", "", []), ("needs_person", "person_decides", "yes", []), ("needs_person", "counted", "no", []),
-    ("keep", "run", "", [(70, 2478)]),
+    ("evaluate", "better", "", []), ("better", "keep", "yes", []), ("better", "change", "no", [(750, 2728)]), ("change", "evaluate", "", []),
+    ("question", "guard", "", []), ("guard", "turned_away", "no", []), ("guard", "author", "yes", []), ("author", "which", "", []), ("which", "asked", "no", []), ("which", "plan", "yes", []), ("plan", "act", "", []), ("act", "enough", "", []),
+    ("enough", "reflect", "no", []), ("enough", "write", "yes", [(1150, 1570), (1150, 1900), (634, 1900)]), ("reflect", "again_act", "", []), ("again_act", "act", "yes", []), ("again_act", "write", "no", []),
+    ("write", "verify", "", []), ("verify", "supported", "", []), ("supported", "write", "no: once", [(226, 1736), (634, 1736)]), ("supported", "answered", "yes", [(104, 1820)]),
+    ("supported", "suggest", "yes", []), ("suggest", "answered", "", [(20, 1946), (20, 1708)]),
+    ("search_passages", "exact", "", []), ("exact", "by_words", "always", [(300, 2102)]), ("exact", "by_meaning", "no", [(300, 2220), (340, 2220)]), ("embed_query", "by_meaning", "", [(482, 2284)]),
+    ("by_words", "combine", "", [(702, 2102)]), ("by_meaning", "combine", "", [(702, 2198)]), ("combine", "reranker", "", []), ("reranker", "rerank", "yes", []), ("reranker", "explain", "", []),
+    ("rerank", "explain", "", [(1050, 2276)]), ("explain", "found", "", []),
+    ("finished", "load", "", []), ("load", "check_by_code", "", []), ("load", "left_out", "closed to AI", []), ("check_by_code", "run_analyst", "", [(488, 2936)]), ("check_by_code", "run_judge", "", [(488, 3064)]),
+    ("run_analyst", "compare", "", [(890, 2936)]), ("run_judge", "compare", "", [(890, 3064)]), ("compare", "needs_person", "", []), ("needs_person", "person_decides", "yes", []), ("needs_person", "counted", "no", []),
+    ("keep", "run", "", [(70, 2608)]),
 ]
 FRAMES = [("1 Catalogue", "What is this book?", 0, 560, "langgraph", "LangGraph: ingestion and identification"), ("2 Full text", "What does every page say?", 576, 1012, "langgraph", "LangGraph: ingestion"),
           ("3 Recover", "What if a step fails?", 1028, 1296, "code", "The worker, around the graphs"),
-          ("4 Answer", "What does the library say?", 1312, 2206, "langgraph", "LangGraph: answers and search"), ("5 Observe and evaluate", "Was it good, and did a change help?", 2222, 2662, "langfuse", "Langfuse and Postgres, around every graph"),
-          ("6 Judge the answers", "Can the answers be trusted?", 2678, 3020, "langgraph", "LangGraph: evaluation, when the models are free")]
+          ("4 Answer", "What does the library say?", 1312, 2336, "langgraph", "LangGraph: answers and search"), ("5 Observe and evaluate", "Was it good, and did a change help?", 2352, 2792, "langfuse", "Langfuse and Postgres, around every graph"),
+          ("6 Judge the answers", "Can the answers be trusted?", 2808, 3150, "langgraph", "LangGraph: evaluation, when the models are free")]
 NOTES = [("Around every step", ["A trace in Langfuse, with a score for each check", "A reader's question goes first: the pipeline steps aside", "A restart repeats one phase at most, and a scan no page", "A lease returns a lost book to the queue"], 790, 1100),
-         ("What the evals ask", ["retrieval: is the right page among the first results?", "answers: does it cite that page, and decline when it should?", "checker: does the model that checks agree with a person?", "identification, ingestion: is each entry and each book whole?"], 24, 2550)]
+         ("What the evals ask", ["retrieval: is the right page among the first results?", "answers: does it cite that page, and decline when it should?", "checker: does the model that checks agree with a person?", "identification, ingestion: is each entry and each book whole?"], 24, 2680)]
 INNER = ("identify_document", "Subgraph: Identify the book", 345, 52, 1126, 376)  # the graph that runs inside a step of the other, and the box around it
-SEARCH = ("search_passages", "Graph: Search, run by a tool", 14, 1886, 1148, 2194)
+SEARCH = ("search_passages", "Graph: Search, run by a tool", 14, 2016, 1148, 2324)
 TECH = {"langgraph": "LangGraph", "postgres": "PostgreSQL", "pgvector": "pgvector", "model": "Ollama", "langfuse": "Langfuse", "library": "Python library", "code": "Own code", "files": "Files", "off": "Off now"}
 READERS = {"docling": "Docling", "ocrmac": "Apple OCR", "tesseract": "Tesseract"}
 
@@ -177,7 +179,7 @@ def check() -> set[tuple[str, str]]:
 def picture() -> dict:
     s = settings()
     scores = {step["id"]: [("off" if x["when"] == "evaluator" and not evaluate.on() else "langfuse", x["name"]) for x in step["scores"]] for step in measures.steps()}
-    models = {"plan": s.chat_model, "reflect": s.chat_model, "write": s.chat_model, "verify": s.chat_model, "suggest": s.chat_model, "embed_query": s.embed_name, "rerank": s.rerank_model, "run_analyst": s.chat_model, "run_judge": s.judge_model,
+    models = {"guard": s.chat_model if s.books_only else "", "plan": s.chat_model, "reflect": s.chat_model, "write": s.chat_model, "verify": s.chat_model, "suggest": s.chat_model, "embed_query": s.embed_name, "rerank": s.rerank_model, "run_analyst": s.chat_model, "run_judge": s.judge_model,
               "decide_type": s.decision_model, "look": s.vision_model, "embed_summary": s.embed_name, "embed_passages": s.embed_name, "read_scanned_pages": s.ocr_model}
     uses = {**USES, "read_scanned_pages": [("library", READERS[ocr.engine()[0]] if ocr.available() else "no OCR"), *USES["read_scanned_pages"]]}  # the text recognition of this computer
     server = TECH["model"] if ":11434" in s.model_base_url else "Model server"

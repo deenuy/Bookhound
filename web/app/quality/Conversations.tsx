@@ -75,7 +75,7 @@ function One({ a }: { a: RunRow }) {
   const facts: [string, string][] = [
     ["Time", millis(a.ms)], ["Tokens in", a.tokens_in.toLocaleString()], ["Tokens out", a.tokens_out.toLocaleString()], ["Model calls", a.calls_failed ? `${a.calls}, ${a.calls_failed} failed` : `${a.calls}`],
     ["Statements backed", backed(a)], ...Object.keys(MEASURES).filter((k) => a.measured[k] !== undefined).map((k): [string, string] => [MEASURES[k], measure(a.measured[k])]),
-    ...(a.outcome ? [["Outcome", a.outcome.replaceAll("_", " ")] as [string, string]] : []), ...(a.outlier && a.outlier !== "none" ? [["Unusual", a.outlier === "all_rounds" ? "used every round" : a.outlier] as [string, string]] : []),
+    ...(a.outcome ? [["Outcome", a.outcome === "outside" ? "not for the books" : a.outcome.replaceAll("_", " ")] as [string, string]] : []), ...(a.outlier && a.outlier !== "none" ? [["Unusual", a.outlier === "all_rounds" ? "used every round" : a.outlier] as [string, string]] : []),
     ["Preferences", a.personal ? "used" : "not used"], ...(a.reviewed === null ? [] : [["Your review", a.reviewed ? "good" : "not good"] as [string, string]]), ...(a.version ? [["Version", a.version] as [string, string]] : []),
   ];
   return (

@@ -158,8 +158,8 @@ export function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn
   );
 }
 
-const ICONS: Record<string, IconName> = { author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check" };
-const NOW: Record<string, string> = { author: "Planning the search", plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing" };
+const ICONS: Record<string, IconName> = { guard: "check", author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check" };
+const NOW: Record<string, string> = { guard: "Reading your question", author: "Planning the search", plan: "Searching your library", act: "Reading what was found", reflect: "Looking further", write: "Writing the answer", verify: "Finishing" };
 const SHOWN = 4;
 const time = (ms: number) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 

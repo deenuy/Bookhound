@@ -123,3 +123,11 @@ Each entry gives the choice, the reason, what it costs and what would change it.
 - Sliders for tone or humour. Nobody can check a number against an answer.
 - Learning wishes from what a reader does. It would change answers without a word, and nobody could say why.
 - Turning it on for everyone. The planner sees who is asking, which could change what is searched, so `bookhound eval answers --profile` has to show first that the right pages are still found and statements are still supported.
+
+**58. A question that no book can answer is turned away at the door.** A share price of yesterday was planned, searched three times and written about, for a minute, before the reader heard that the library does not hold it. Now the first step of the graph sorts the question. Fixed rules catch what plainly asks for news of the day, and the model picks one of five words for the rest. It sees the question and no tool, and code writes the reply, so nobody can talk it into another one. A question about a dangerous or costly subject still goes through, because a library is there for that. In doubt, or when the model does not answer, the question goes on, since every later step is bound to the passages anyway.
+
+What was left out:
+
+- A guardrails library. It does this in the same way, but brings its own model or prompts, and a second place where model calls are made. The step can be replaced by one if more kinds of checks are needed.
+- A field in the plan. One call would be saved, but the planner would change for every question, and this step could not be tested alone.
+- A list of forbidden words. "How are closing prices set?" is a good question for a book.

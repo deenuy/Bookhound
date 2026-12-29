@@ -95,7 +95,7 @@ def claim() -> str | None:
                AND (lease_until IS NULL OR lease_until < now())""", (v, TRIES))
     r = db.one(f"""INSERT INTO evaluations (run_id, evaluator, version, status, lease_until)
                    SELECT r.id, 'code', %(v)s, 'running', now() + interval '15 minutes' FROM agent_runs r LEFT JOIN evaluations e ON e.run_id=r.id AND e.evaluator='code' AND e.version=%(v)s
-                   WHERE r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND r.user_id <> 'eval' AND r.created_at > now() - interval '{DAYS} days'
+                   WHERE r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND r.checks->>'outside' IS NULL AND r.user_id <> 'eval' AND r.created_at > now() - interval '{DAYS} days'
                      AND (e.run_id IS NOT NULL OR in_random_share(r.id) OR r.feedback = -1 OR NOT coalesce((r.checks->>'answered')::boolean, true) OR coalesce(jsonb_array_length(r.checks->'unsupported'), 0) > 0)
                      AND (e.run_id IS NULL OR (e.status='running' AND e.tries < {TRIES} AND (e.lease_until IS NULL OR e.lease_until < now())))
                    ORDER BY r.feedback = -1 DESC NULLS LAST, (r.checks->>'answered')::boolean, r.created_at DESC LIMIT 1 FOR UPDATE OF r SKIP LOCKED

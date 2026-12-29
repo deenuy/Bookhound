@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     answer_mode: Literal["blocks", "prose"] = "blocks"  # typed blocks, such as a table or a list of books, or running text as before
     follow_ups: bool = True  # after an answer, suggest what to ask next. One more model call, made after the answer is shown
     personalise_ask: bool = False  # readers may say how they like to be answered. Off until an eval shows that answers stay as well supported
+    books_only: bool = False  # the first step turns away what no book can answer, such as a share price, before anything is searched
     judge_model: str = ""   # reads finished answers when the computer is free, and says whether they are right. Best from another family than CHAT_MODEL. Empty: off
     min_similarity: float = 0.5  # vectors always have a nearest neighbour, relevant or not. Fits EMBED_MODEL above, so tune it with evals after a change
     decision_base_url: str = "http://127.0.0.1:11434"

@@ -13,6 +13,7 @@ HERE = Path(__file__).parent
 
 # The version in use. Change a line only after `bookhound eval answers` says the new one is better.
 CURRENT = {
+    "guard": "v1",         # is this a question that a book could answer. Only with BOOKS_ONLY
     "plan": "v1",          # split the question and choose tools
     "reflect": "v1",       # is anything missing
     "write": "v1",         # the answer, with citations. v2 asks for lists, tables and code, and was less reliable (decision 42)
