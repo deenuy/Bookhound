@@ -5,7 +5,7 @@
 :is(.page, .panel) > .box { margin-top: auto; }
 :is(.page, .panel) > :nth-last-child(2) { margin-bottom: 28px; }
 @media (min-width: 901px) { .panel { min-height: calc(100dvh - 78px); padding-bottom: 0; } }
-@media (max-width: 900px) { .page { min-height: calc(100dvh - 92px); margin-bottom: -32px; } }
+@media (max-width: 900px) { .page { min-height: calc(100dvh - 92px); margin-bottom: -32px; } .page :global(.turn) { scroll-margin-top: 56px; } }
 
 /* What the agent did */
 .work { margin-bottom: 14px; color: var(--bh-ink-muted); font-size: 15px; }

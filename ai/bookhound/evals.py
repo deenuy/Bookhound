@@ -154,6 +154,9 @@ def answers(include_unreviewed: bool = False, times: int = 1, notes: Notes = Not
         cause = None
         if not g["answerable"]:
             cause = "should have declined" if answered else None
+        elif c.get("outside"):  # turned away before anything was searched
+            row["found_right_page"] = row["cited_right_page"] = False
+            cause = "guard"
         else:
             row["found_right_page"] = in_evidence = any([s["title"], s["page"]] in _right(g) for s in r["sources"])
             row["cited_right_page"] = any(s["cited"] and [s["title"], s["page"]] in _right(g) for s in r["sources"])

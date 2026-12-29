@@ -8,7 +8,7 @@ import { Problem, Row, useApi } from "@/components/ui";
 import { type Doc } from "@/lib";
 
 export default function Home() {
-  const shelf = useApi<{ items: Doc[]; total: number }>("/library");
+  const shelf = useApi<{ items: Doc[]; total: number }>("/library?sort=ready");
   const want = useApi<{ items: Doc[] }>("/shelves/want");
   const recent = useApi<Doc[]>("/continue");
   const next = useApi<Doc[]>("/recommend?k=6");
@@ -22,7 +22,7 @@ export default function Home() {
       <Problem text={shelf.error} />
       <Opened />
       {shelf.data && (shelf.data.items.length ? (
-        <Shelf title="Recently added" note={`The newest of your ${shelf.data.total.toLocaleString()} documents.`} href="/library" docs={shelf.data.items} surface="shelf.new" />
+        <Shelf title="Recently added" note={`The last to become ready to search, of your ${shelf.data.total.toLocaleString()} documents.`} href="/library?sort=ready" docs={shelf.data.items} surface="shelf.new" />
       ) : <section className="first"><p>Your shelf is empty. Drop a folder of books and papers here, or choose one.</p><Link className="button main" href="/add">Add documents</Link></section>)}
       {!!want.data?.items.length && <Shelf title="Want to read" note="What you would like to read next." href="/library?shelf=want" docs={want.data.items} surface="shelf.want" />}
       <div className="two">

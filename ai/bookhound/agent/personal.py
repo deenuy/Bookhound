@@ -31,6 +31,16 @@ DEPTH = {"everyday": "Depth: write for a reader who is new to the subject. Expla
 IN_WORDS = {"length": re.compile(r"\b(?:short(?:er)?(?! (?:sentences|words|paragraphs))|brief(?:ly)?|concise(?:ly)?|terse|long(?:er)?|detail(?:s|ed)?|thorough(?:ly)?|(?:one|two|three|four|five|six|\d+) (?:words|sentences?|paragraphs?|lines))\b", re.I),
             "depth": re.compile(r"\b(?:beginners?|experts?|laym[ae]n|basics|advanced|new to|simple terms|plain words)\b", re.I)}
 
+# How many sentences somebody asks for. "Two sentences for each point" says nothing about the whole answer.
+MANY = {w: n for n, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
+COUNTED = rf"(?P<n>{'|'.join(MANY)}|\d{{1,2}})(?: \w+)? sentences?\b(?! (?:per|each|for each|a|in each|or more)\b)"
+SENTENCES = re.compile(rf"(?<!at least )\b{COUNTED}", re.I)
+BRIEF, FULL = re.compile(r"\b(?:short(?:er)?(?! (?:sentences|words|paragraphs))|brief(?:ly)?|concise(?:ly)?|terse)\b", re.I), re.compile(r"\b(?:long(?:er)?(?! (?:sentences|words|paragraphs))|detail(?:s|ed)?|thorough(?:ly)?)\b", re.I)
+AGAINST = re.compile(r"\b(?:not|no|never|less|fewer|without|avoid|too)\b|n['\u2019]t\b", re.I)
+# In a question, "long" and "short" are mostly about the subject, such as long documents. Only what can be nothing else counts.
+ASKS_COUNT = re.compile(rf"\b(?:in|at most|no more than|using) (?:about |only |just |exactly |under |at most )?{COUNTED}", re.I)
+ASKS_BRIEF, ASKS_FULL = re.compile(r"\b(?:briefly|in (?:short|brief|a nutshell|a few words))\b", re.I), re.compile(r"\b(?:in (?:\w+ )?detail|in[ -]depth|at length|thoroughly)\b", re.I)
+
 
 class Profile(BaseModel):
     """What a reader typed. A name that is not known here is refused, and what is not set stays out of every prompt."""
@@ -55,6 +65,7 @@ class Profile(BaseModel):
 class Notes:
     plan: str = ""   # added to the instructions of the planner
     write: str = ""  # added to the instructions of the writer
+    size: str | int = ""  # how much the form of the answer has room for, see blocks.SIZES. Empty: as much as usual
     mark: str = ""   # tells two profiles apart, and is kept with the answer in place of the texts
 
 
@@ -75,6 +86,29 @@ def _block(lines: list[str]) -> str:
     return "\n" + prompts.get("reader", notes="\n".join(lines)) if lines else ""
 
 
+def _sentences(text: str, says: re.Pattern = SENTENCES) -> int:
+    """At most so many sentences, or 0 when no number is given."""
+    m = says.search(text)
+    return (MANY.get(m["n"].lower()) or int(m["n"])) if m else 0
+
+
+def _size(length: str | None, own: str) -> str | int:
+    """From the choice, or from the reader's own words when they speak of length. A wish that can be read in two ways changes nothing here, and the model still reads it."""
+    if length:
+        return "" if length == "balanced" else length
+    if n := _sentences(own):
+        return n
+    brief, full = bool(BRIEF.search(own)), bool(FULL.search(own))
+    return "" if brief == full or AGAINST.search(own) else "short" if brief else "thorough"
+
+
+def size_for(question: str, notes: Notes) -> str | int:
+    """What the question itself asks for wins over the wish of the reader. Without a wish the form is always the usual one."""
+    if not notes.size:
+        return ""
+    return _sentences(question, ASKS_COUNT) or ("short" if ASKS_BRIEF.search(question) else "thorough" if ASKS_FULL.search(question) else notes.size)
+
+
 def compile(saved: Profile | None, once: Profile | None = None, persona: str = "") -> Notes:
     """The notes for one answer. `once` holds only what is different for this answer. The same input always gives the same text."""
     role, now = PERSONAS[persona] if persona else None, once.model_dump(exclude_unset=True) if once else {}
@@ -85,9 +119,10 @@ def compile(saved: Profile | None, once: Profile | None = None, persona: str = "
     lines = [_quoted("About the reader", p.about) if p.about else "", LENGTH.get(chosen["length"], ""), DEPTH.get(chosen["depth"], ""),
              _quoted("How they like to be answered", p.how_to_answer) if p.how_to_answer else "", role.note if role else ""]
     plan, write = _block([_quoted("About the reader", about)] if about else []), _block([x for x in lines if x])
-    # Of what the model reads, and not of the form, so a new version of the prompt is another mark.
-    mark = sha256("\n".join((plan, write, prompts.label("reader"), persona)).encode()).hexdigest()[:12] if write else ""
-    return Notes(plan, write, mark)
+    size = _size(chosen["length"], p.how_to_answer) if write else ""
+    # Of what the model reads and the room it gets, and not of the profile, so a new version of the prompt is another mark.
+    mark = sha256("\n".join((plan, write, prompts.label("reader"), persona, str(size))).encode()).hexdigest()[:12] if write else ""
+    return Notes(plan, write, size, mark)
 
 
 def load(user: str) -> tuple[Profile, str | None]:

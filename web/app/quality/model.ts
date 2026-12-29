@@ -137,6 +137,7 @@ export const CAUSE_NAMES: Record<string, string> = {
 };
 
 export const FAILED_AT: Record<string, string> = {
+  guard: "The guardrail turned it away",
   extraction: "The page was never read",
   retrieval: "The right page was not found",
   writing: "The right page was in view but not cited",
