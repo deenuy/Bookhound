@@ -124,7 +124,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** then links each answer to its trace |
+| `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** and **Conversations** on the Quality page then link each answer to its trace |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | off | Traces of each AI step. See the [tracing guide](TRACING-GUIDE.md) |
 | `TRACE_CONTENT` | `false` | `true` sends questions and passages to Langfuse too, and not only timings |
 | `NATS_URL`, `NATS_TOKEN` | off | Clicks through an event stream. See the [clicks guide](CLICKSTREAM-GUIDE.md) |

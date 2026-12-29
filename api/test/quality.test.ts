@@ -116,3 +116,22 @@ test("the run data sent to the browser holds no titles, answers or document list
   const answers = data.evals.find((e: any) => e.suite === "answers");
   assert.deepEqual(answers.failures, [{ question: `A ${tag}`, cause: "retrieval", rank: null }]);
 });
+
+test("a conversation is one row with its own answers, and nobody else sees it", async () => {
+  const first = randomUUID(), second = randomUUID(), other = randomUUID(), checks = (supported: number) => JSON.stringify({ claims: 4, supported, complete: true, unsupported: supported < 4 ? [{ text: secretAnswer, reason: "x" }] : [] });
+  const ask = (id: string, user: string, thread: string | null, supported: number, vote: number | null) => q(`INSERT INTO agent_runs (id, user_id, question, answer, thread_id, checks, latency_ms, feedback) VALUES ($1, $2, $3, $4, $5, $6, 1000, $7)`, [id, user, `Talk ${tag}`, secretAnswer, thread, checks(supported), vote]);
+  try {
+    await ask(first, ann, null, 4, 1); await ask(second, ann, first, 3, -1); await ask(other, ben, null, 4, null);
+    await q(`INSERT INTO model_calls (run_id, purpose, model, input_tokens, output_tokens, latency_ms) VALUES ($1, 'write', 'm', 100, 10, 1), ($2, 'write', 'm', 50, 5, 1), ($2, 'judge', 'm', 9000, 900, 1)`, [first, second]);
+    const { data } = await call(ann, `/quality/conversations?run=${second}`), [row] = data.conversations;
+    assert.equal(data.conversations.length, 1);
+    assert.deepEqual([row.id, row.answers, row.tokens_in, row.tokens_out, row.claims, row.supported, row.up, row.down, row.failures], [first, 2, 150, 15, 8, 7, 1, 1, ["unsupported"]], "a judge is not a part of the cost");
+    assert.ok(!JSON.stringify(data).includes(secretAnswer), "neither the answer nor the statement is sent");
+    assert.equal((await call(ann, `/quality/conversations?run=${other}`)).data.conversations.length, 0);
+    assert.ok((await call(ann, "/quality/conversations?show=down")).data.conversations.some((c: any) => c.id === first));
+    assert.equal((await call(ann, "/quality/conversations?show=everything")).status, 400);
+  } finally {
+    await q("DELETE FROM model_calls WHERE run_id = ANY($1::uuid[])", [[first, second]]);
+    await q("DELETE FROM agent_runs WHERE id = ANY($1::uuid[])", [[second, first, other]]);
+  }
+});

@@ -148,6 +148,7 @@ export function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn
         <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
         {cited.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="library" />Sources ({listed.length})</button>}
         {extra}
+        {!compact && <Link className={look.toggle} href={`/quality?tab=conversations&run=${t.id}`}><Icon name="quality" />Scores</Link>}
         {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
       </div>}
       {(open || printing) && <ol className={look.sources}>{(printing ? cited : listed).map((s) => (
