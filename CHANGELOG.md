@@ -23,6 +23,7 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 ### Bug Fixes
 
+- **Fixed the setup on a new Mac.** Homebrew no longer offers search by meaning for PostgreSQL 17, so a new Mac now gets PostgreSQL 18. A server that you have already stays as it is.
 - **Fixed search by meaning in the sample library**, which found nothing because its limit was made for the real models.
 
 ### Changed

@@ -68,9 +68,12 @@ missing() { # what tools would install, one name on each line. What is there alr
   [ -z "$found" ] || echo system
 }
 
+# The version that a new computer gets. Homebrew makes pgvector for 18 and 19 only, so 17 would have no search by meaning there.
+new_postgres() { [ "$(uname -s)" = Darwin ] && echo 18 || echo 17; }
+
 title() { # what a person calls it
   case "$1" in
-    system) echo "System tools (curl, git, make, lsof, tesseract, zstd)" ;; postgres) echo "PostgreSQL 17 with pgvector" ;; pgvector) echo "pgvector" ;;
+    system) echo "System tools (curl, git, make, lsof, tesseract, zstd)" ;; postgres) echo "PostgreSQL $(new_postgres) with pgvector" ;; pgvector) echo "pgvector" ;;
     node) echo "Node.js" ;; uv) echo "uv, which brings Python" ;; ollama) echo "Ollama" ;; *) echo "$1" ;;
   esac
 }
@@ -79,7 +82,7 @@ tool() { # installs one of the names above. Each source is the one its own proje
   if [ "$(uname -s)" = Darwin ]; then
     # Only what is asked for: no upgrade of anything that other projects use
     export HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-    case "$1" in postgres) brew install postgresql@17 pgvector ;; *) brew install "$1" ;; esac
+    case "$1" in postgres) brew install "postgresql@$(new_postgres)" pgvector ;; *) brew install "$1" ;; esac
     return
   fi
   [ "$(id -u)" != 0 ] || die "Run this as your own user. It asks for sudo where that is needed."
@@ -91,7 +94,7 @@ tool() { # installs one of the names above. Each source is the one its own proje
     postgres)
       "${apt[@]}" update -q; "${apt[@]}" install -y -q postgresql-common ca-certificates
       sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-      "${apt[@]}" install -y -q postgresql-17 postgresql-17-pgvector
+      "${apt[@]}" install -y -q "postgresql-$(new_postgres)" "postgresql-$(new_postgres)-pgvector"
       server_answers || sudo service postgresql start ;; # the one that was installed a moment ago, so nobody else uses it
     uv) curl -LsSf https://astral.sh/uv/install.sh | sh ;;
     ollama) curl -fsSL https://ollama.com/install.sh | sh ;;
@@ -138,7 +141,7 @@ parse_url() { # postgresql://user:password@host:port/name
 connect() {
   PSQL="$(find_psql)" || die "Postgres is missing. Run: make tools"
   DB_URL="$(setting DATABASE_URL postgresql://bookhound:bookhound@127.0.0.1:5432/bookhound)"; parse_url
-  (exec 3<>"/dev/tcp/$DB_HOST/$DB_PORT") 2>/dev/null || die "No Postgres answers at $DB_HOST:$DB_PORT (DATABASE_URL in .env). Start it, then run this again. With Homebrew: brew services start postgresql@17 (brew services list shows the name). On Ubuntu: sudo service postgresql start"
+  (exec 3<>"/dev/tcp/$DB_HOST/$DB_PORT") 2>/dev/null || die "No Postgres answers at $DB_HOST:$DB_PORT (DATABASE_URL in .env). Start it, then run this again. With Homebrew: brew services start postgresql@18 (brew services list shows the name). On Ubuntu: sudo service postgresql start"
 }
 
 db_up() {
@@ -155,7 +158,7 @@ db() { # the only step that needs a Postgres superuser. With Homebrew that is yo
   local name version
   [ "$("${admin[@]}" -d postgres -tAc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")" = t ] || die "${PG_ADMIN:-$(id -un)} is not a superuser on this server. Name one: make db PG_ADMIN=postgres"
   version="$("${admin[@]}" -d postgres -tAc "SELECT default_version FROM pg_available_extensions WHERE name = 'vector'")"
-  case "$version" in "") die "This server does not offer pgvector. With Homebrew: brew install pgvector. On Ubuntu: sudo apt install postgresql-17-pgvector, with the version of your server" ;; 0.[0-6]|0.[0-6].*) die "This server offers pgvector $version. Bookhound needs 0.7 or later." ;; esac
+  case "$version" in "") die "This server does not offer pgvector. With Homebrew: brew install pgvector, which is made for PostgreSQL 18 and 19. For an older server, build pgvector from its source with the pg_config of that server. On Ubuntu: sudo apt install postgresql-17-pgvector, with the version of your server" ;; 0.[0-6]|0.[0-6].*) die "This server offers pgvector $version. Bookhound needs 0.7 or later." ;; esac
   if [ "$("${admin[@]}" -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DB_USER'")" != 1 ]; then
     NEW_ROLE="$DB_USER" NEW_PASSWORD="$DB_PASSWORD" "${admin[@]}" -d postgres <<'SQL'
 \set r `printenv NEW_ROLE`

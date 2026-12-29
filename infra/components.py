@@ -25,10 +25,11 @@ MAC = platform.system() == "Darwin"
 OSV = "https://api.osv.dev/v1"
 LEVELS = ("critical", "high", "medium", "low")
 LABELS = {"CRITICAL": "critical", "HIGH": "high", "MODERATE": "medium", "MEDIUM": "medium", "LOW": "low"}
+# Homebrew makes pgvector for PostgreSQL 18 and 19 only, so a Mac gets 18. The same choice as new_postgres in dev.sh
 # Where OSV keeps each program. The same list as in api/src/services/scan.ts
 PROGRAMS = {"node": ("Bitnami", "node", ""), "postgres": ("Bitnami", "postgresql", ""), "python": ("Bitnami", "python", ""),
             "ollama": ("Go", "github.com/ollama/ollama", "v"), "uv": ("PyPI", "uv", "")}
-BREW = {"postgres": "postgresql@17", "pgvector": "pgvector", "node": "node", "uv": "uv", "ollama": "ollama"}
+BREW = {"postgres": "postgresql@18", "pgvector": "pgvector", "node": "node", "uv": "uv", "ollama": "ollama"}
 
 
 def get(url: str, body: dict | None = None):

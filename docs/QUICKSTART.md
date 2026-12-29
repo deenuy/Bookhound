@@ -88,7 +88,7 @@ Set up and run Bookhound from this folder. Read AGENTS.md first and keep its rul
 | --- | --- |
 | A step says `FAIL` | The end of the log is printed below it, and all of it is in `.dev/logs/setup.log`. Fix the cause and run `./setup.sh` again. Finished steps are quick |
 | Homebrew or Apple's command line tools are missing | Run the command that the script names. They ask for your password, so the script leaves them to you |
-| No Postgres answers | On a Mac `brew services start postgresql@17`, on Ubuntu `sudo service postgresql start` |
+| No Postgres answers | On a Mac `brew services start postgresql@18`, or the version that `brew services list` shows, on Ubuntu `sudo service postgresql start` |
 | This server does not offer pgvector | Your PostgreSQL came from somewhere else. Add pgvector to it, or name the `bin` folder of one that has it: `PG_BIN=/path/to/bin ./setup.sh` |
 | Port 3000 is used | Close the other program, or set another `WEB_PORT` in `.env` |
 | A model did not answer | `make models` |

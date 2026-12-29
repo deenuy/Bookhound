@@ -81,7 +81,7 @@ packages() { make install; }
 database() { make db; }
 postgres_start() {
   if mac; then
-    local name; name="$(brew list --formula | grep -E '^postgresql@1[678]$' | tail -1)"
+    local name; name="$(brew list --formula | grep -E '^postgresql@1[6-9]$' | tail -1)"
     [ -n "$name" ] || { echo "PostgreSQL does not run, and Homebrew did not install it. Start it the way you usually do, then run ./setup.sh again."; return 1; }
     brew services start "$name"
   else sudo service postgresql start; fi
