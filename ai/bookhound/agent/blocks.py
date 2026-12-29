@@ -105,17 +105,17 @@ class Sentence(BaseModel):
 
 
 class Cell(BaseModel):
+    of: str      # the thing it is about, written before the text. By its place in the row alone, entries ended up under the wrong thing
     text: str
     cites: list[int] = Field(max_length=3)
 
 
 class Row(BaseModel):
     aspect: str
-    cells: list[Cell] = Field(min_length=2, max_length=4)
+    cells: list[Cell] = Field(min_length=1, max_length=4)
 
 
 class Table(BaseModel):
-    columns: list[str] = Field(min_length=2, max_length=4)
     rows: list[Row] = Field(min_length=1, max_length=5)
 
 
@@ -134,7 +134,7 @@ class Quote(BaseModel):
 FIELDS = {
     "summary": (Annotated[list[Sentence], Field(min_length=1, max_length=3)], "the direct answer in one to three sentences, most important first"),
     "definition": (Term, "the `term` as the passages write it, and in `text` what it is, in one or two sentences"),
-    "table": (Table, "two to five rows. `aspect` is what is compared in that row, in a few words, and `cells` has one short entry for each column, under fifteen words. When no passage says it, write Not covered and cite nothing"),
+    "table": (Table, "two to five rows. `aspect` is what is compared in that row, in a few words, and `cells` has one short entry for each thing: `of` is the name of the thing, and `text` says something about that thing only, in under fifteen words. When no passage says it, write Not covered and cite nothing"),
     "steps": (Annotated[list[Sentence], Field(max_length=10)], "only when the question asks how to do something in order, or for the chapters or parts of a work: one short sentence each, in order. Otherwise empty"),
     "details": (Annotated[list[Sentence], Field(max_length=5)], "further points that a full answer needs and that are not said yet, one sentence each. Leave it empty when the answer is complete without them"),
     "quotes": (Annotated[list[Quote], Field(max_length=1)], "one sentence copied exactly from a passage, with the number of that `passage`, when its own words are worth reading. Otherwise empty"),
@@ -144,10 +144,11 @@ FIELDS = {
 
 def form(kind: str, things: list[str] = ()) -> type[BaseModel]:
     """What the model has to fill in for this kind. A form with only the right fields can not come back with the wrong blocks.
-    When the things compared are known, the columns are not asked for, and every row has one cell for each of them."""
+    When the things compared are known, every row has one cell for each of them. Otherwise the names in the cells become the columns."""
     fields = {name: (FIELDS[name][0], ...) for name in KINDS[kind].fields}
     if things and "table" in fields:
-        row = create_model("Row", aspect=(str, ...), cells=(Annotated[list[Cell], Field(min_length=len(things), max_length=len(things))], ...))
+        cell = create_model("Cell", of=(Literal[tuple(things)], ...), text=(str, ...), cites=(Annotated[list[int], Field(max_length=3)], ...))
+        row = create_model("Row", aspect=(str, ...), cells=(Annotated[list[cell], Field(min_length=len(things), max_length=len(things))], ...))
         fields["table"] = (create_model("Table", rows=(Annotated[list[row], Field(min_length=1, max_length=5)], ...)), ...)
     if kind == "navigational":
         return create_model("Books", **fields)
@@ -159,6 +160,8 @@ def told(kind: str, things: list[str] = ()) -> str:
     lines = [f"`{name}`: {FIELDS[name][1]}." for name in KINDS[kind].fields]
     if things and "table" in KINDS[kind].fields:
         lines.append(f"The columns of the table are, in this order: {' | '.join(things)}.")
+    elif "table" in KINDS[kind].fields:
+        lines.append("Compare two to four things. Write the name of each in the same way in every row.")
     return "\n".join(lines)
 
 
@@ -166,11 +169,17 @@ NUMBERS = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 NOTHING = re.compile(r"^(?:not covered|not (?:stated|mentioned|specified|discussed)|none|n/?a|-|)\.?$", re.I)
 
 
+def _name(x: str) -> str:
+    """"B-Trees" and "b-tree" are one thing."""
+    return " ".join(w.removesuffix("s") for w in re.findall(r"[\w+#]+", x.lower()))
+
+
 class Maker:
-    """Makes blocks from a form, also from half a form while it is written. `invalid` counts the citations and quotes that were dropped."""
+    """Makes blocks from a form, also from half a form while it is written. `invalid` counts the citations and quotes that were dropped.
+    `uneven` says that a row of the table has an entry for something that is no column, or two for one column, or that nothing is compared."""
 
     def __init__(self, evidence: list[dict]):
-        self.evidence, self.invalid = evidence, 0
+        self.evidence, self.invalid, self.uneven = evidence, 0, False
 
     def cite(self, n: int, quote: str | None = None) -> CitationRef:
         e = self.evidence[n - 1]
@@ -214,18 +223,32 @@ class Maker:
     def table(self, t, things: list[str]) -> CompareTable | None:
         if not isinstance(t, dict):
             return None
-        columns, rows = list(things) or [" ".join(c.split()) for c in t.get("columns") or [] if isinstance(c, str)], []
+        all_cells = [c for r in t.get("rows") or [] if isinstance(r, dict) for c in r.get("cells") or [] if isinstance(c, dict) and isinstance(c.get("text"), str) and isinstance(c.get("of"), str)]
+        names: dict[str, str] = {}
+        for c in all_cells:
+            names.setdefault(_name(c["of"]), " ".join(c["of"].split()))
+        columns, rows = list(things) or [c for n, c in names.items() if n], []
+        self.uneven = not 2 <= len(columns) <= 4
+        place = {_name(c): i for i, c in enumerate(columns)}
         for r in t.get("rows") or []:
             if not isinstance(r, dict) or not isinstance(r.get("aspect"), str):
                 continue
-            cells = [self.said(c) or Said(text="Not covered") for c in r.get("cells") or []]
-            cells = [Said(text="Not covered") if NOTHING.match(c.text) else c for c in cells]
-            if any(c.citations for c in cells):  # a row in which nothing is covered says nothing
-                rows.append([Said(text=NUMBERS.sub("", r["aspect"]).strip()), *(cells + [Said(text="Not covered")] * len(columns))[:len(columns)]])
+            cells: list[Said | None] = [None] * len(columns)
+            for c in r.get("cells") or []:
+                if not isinstance(c, dict) or not isinstance(c.get("text"), str):
+                    continue  # still being written
+                i = place.get(_name(str(c.get("of", ""))))
+                if i is None or cells[i]:
+                    self.uneven = True
+                    continue
+                said = self.said(c)
+                cells[i] = Said(text="Not covered") if said is None or NOTHING.match(said.text) else said
+            if any(c and c.citations for c in cells):  # a row in which nothing is covered says nothing
+                rows.append([Said(text=NUMBERS.sub("", r["aspect"]).strip()), *(c or Said(text="Not covered") for c in cells)])
         return CompareTable(columns=["", *columns], rows=rows) if rows and columns else None
 
     def make(self, kind: str, f: dict, things: list[str] = ()) -> list[Block]:
-        self.invalid, out = 0, []
+        self.invalid, self.uneven, out = 0, False, []
         if said := self.all_said(f.get("summary")):
             out.append(Summary(sentences=said))
         if (d := f.get("definition")) and (s := self.said(d)) and isinstance(d.get("term"), str) and d["term"].strip():
@@ -255,7 +278,7 @@ def half(text: str) -> dict:
 def without(x, says_nothing: Callable[[str], bool]):
     """The form without the sentences that say nothing about the subject. A cell keeps its place, because the columns count on it."""
     if isinstance(x, dict):
-        return {k: [c if not says_nothing(c["text"]) else {"text": "", "cites": []} for c in v] if k == "cells" else without(v, says_nothing) for k, v in x.items()}
+        return {k: [c if not says_nothing(c["text"]) else c | {"text": "", "cites": []} for c in v] if k == "cells" else without(v, says_nothing) for k, v in x.items()}
     return [without(v, says_nothing) for v in x if not (isinstance(v, dict) and says_nothing(str(v.get("text", ""))))] if isinstance(x, list) else x
 
 
@@ -297,6 +320,35 @@ def _cited(text: str, citations: list[CitationRef]) -> str:
     return f"{text.removesuffix(end)} {marks}{end}"
 
 
+def _entry(t: CompareTable, row: list[Said], i: int) -> str:
+    """What a cell says, together with the thing and the aspect it says it about."""
+    return f"{t.columns[i]}, {row[0].text}: {row[i].text}"
+
+
+def misplaced(t: CompareTable) -> dict[str, str]:
+    """Entries that begin with the name of another column, and that name. "TF-IDF adds up the counts" under BM25 is true of its passage, so a model that compares the two lets it pass."""
+    names, out = [_name(c) for c in t.columns], {}
+    for row in t.rows:
+        for i in range(1, len(row)):
+            begins = [k for k in range(1, len(names)) if names[k] and f"{_name(row[i].text)} ".startswith(f"{names[k]} ")]
+            if begins and (k := max(begins, key=lambda k: len(names[k]))) != i:
+                out[_entry(t, row, i)] = t.columns[k]
+    return out
+
+
+def withdraw(made: list[Block], wrong: set[str]) -> list[Block]:
+    """The answer without the table entries that their passages do not back. Each says "Not covered" in its place. A row or a table in which nothing is left goes."""
+    out = []
+    for b in made:
+        if isinstance(b, CompareTable):
+            rows = [[Said(text="Not covered") if i and _entry(b, row, i) in wrong else c for i, c in enumerate(row)] for row in b.rows]
+            if not (rows := [r for r in rows if any(c.citations for c in r)]):
+                continue
+            b = CompareTable(columns=b.columns, rows=rows)
+        out.append(b)
+    return out
+
+
 def statements(b: Block) -> list[Said]:
     """The statements of a block that need a passage behind them. A quotation was compared with its passage by code, and a book list with the catalogue."""
     if getattr(b, "own", False):
@@ -308,7 +360,7 @@ def statements(b: Block) -> list[Said]:
     if isinstance(b, Steps):
         return b.items
     if isinstance(b, CompareTable):
-        return [Said(text=f"{b.columns[i]}, {row[0].text}: {c.text}", citations=c.citations) for row in b.rows for i, c in enumerate(row) if i and c.text != "Not covered"]
+        return [Said(text=_entry(b, row, i), citations=c.citations) for row in b.rows for i, c in enumerate(row) if i and c.text != "Not covered"]
     return []
 
 

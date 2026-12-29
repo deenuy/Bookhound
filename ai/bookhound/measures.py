@@ -28,6 +28,7 @@ SCORES = {
     "completeness": ("write", "evaluator", "Every part is answered, or the answer says which one is not, as the judge sees it."),
     "format_compliance": ("write", "answer", "The answer has the form that its question asks for, such as a table for a comparison. Running text in its place counts against it."),
     "citation_support": ("verify", "answer", "Share of statements that their cited passage supports, as the checking model sees it."),
+    "cells_withdrawn": ("verify", "answer", "Entries of a comparison table that no passage backed after the second try. The reader sees Not covered, and citation support leaves them out."),
     "faithfulness": ("verify", "evaluator", "Every statement is supported, as a second model sees it that did not write the answer."),
     "task_success": ("", "test", "The answer passed: right page cited, nothing unsupported, or declined when it should."),
     "false_refusal": ("", "test", "The library holds the answer, and the reader was told that it does not."),
@@ -91,6 +92,8 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
         out |= {"evidence_gain": float(gain), "recovery_success": gain > 0 and checks["answered"]}
     if (form := state.get("format")) and settings().answer_mode == "blocks":
         out["format_compliance"] = form["ok"]
+    if state.get("kind") == "comparison" and checks["claims"]:
+        out["cells_withdrawn"] = float(len(checks.get("withdrawn", [])))
     if checks["claims"] and checks.get("complete"):  # an unfinished check would count what it did not read as supported
         out["citation_support"] = checks["supported"] / checks["claims"]
     return out

@@ -309,7 +309,8 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
         made = maker.make(kind, f, things)
         if not made or not any(blocks.statements(b) or b.type == "markdown" for b in made):
             return REFUSED
-        if lacks := kinds.problems(kind, blocks.dump(made), things):
+        uneven = ["every row of the table needs one entry in cells for each of the two to four things that are compared, and `of` has to be the name of that thing, the same in every row"] if maker.uneven else []
+        if lacks := kinds.problems(kind, blocks.dump(made), things) + uneven:
             wrong = "; ".join(lacks)
             continue
         about = " ".join([s["question"], *s["parts"]])
@@ -320,7 +321,7 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
 def _in_blocks(s: State, kind: str, critique: list[dict]) -> State | None:
     emit = get_stream_writer()
     emit({"type": "reset"})
-    things = kinds.compared(s["question"], s.get("named")) if kind == "comparison" else []
+    things = kinds.compared(s["question"], s.get("named"), s.get("asked", "")) if kind == "comparison" else []
     r = _fill(s, kind, things, _prompt(s, s["question"]) + _repairs(s, critique))
     if r is None:
         return None
@@ -510,16 +511,19 @@ def _claims(s: State) -> list[dict]:
 
 
 def verify(s: State) -> State:
-    """Four checks, cheapest first: citations exist, sentences are cited, a named person is in the cited books, cited passages support the claim."""
+    """Five checks, cheapest first: citations exist, sentences are cited, a table entry is about its column, a named person is in the cited books, cited passages support the claim."""
     if s["answer"].startswith(NOT_FOUND):
         return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
     claims, n = [c for c in _claims(s) if c["refs"] or not GAP.match(c["text"])], len(s["evidence"])
+    astray = {k: v for b in blocks.read(s["answer_blocks"]) if b.type == "compare_table" for k, v in blocks.misplaced(b).items()}
     for c in claims:
         c["ok"], c["reason"] = True, ""
         if any(not 1 <= r <= n for r in c["refs"]):
             c["ok"], c["reason"] = False, "cites a passage that does not exist"
         elif not c["refs"]:
             c["ok"], c["reason"] = False, "has no citation"
+        elif c["text"] in astray:
+            c["ok"], c["reason"] = False, f"this is about {astray[c['text']]}, which has a column of its own"
         elif wrong := _credited_wrongly(c, s):
             c["ok"], c["reason"] = False, wrong
     to_check = [(i, c) for i, c in enumerate(claims) if c["ok"]]
@@ -546,7 +550,25 @@ def verify(s: State) -> State:
     bad = [c for c in claims if not c["ok"]]
     checks = {"answered": True, "claims": len(claims), "supported": len(claims) - len(bad), "unsupported": bad, "complete": checked}
     _step("verify", (f"{len(claims) - len(bad)} of {len(claims)} supported" if checked else "The support check did not finish"))
-    return {"checks": checks, "checked": time.monotonic(), "revisions": s["revisions"] + 1}
+    out = {"checks": checks, "checked": time.monotonic(), "revisions": s["revisions"] + 1}
+    from .graph import after_verify
+    return out if not bad or after_verify(s | out) == "write" else out | _withdrawn(s, checks)
+
+
+def _withdrawn(s: State, checks: dict) -> State:
+    """No second try is left. In a table a wrong entry reads like a fact about the thing above it, so it goes. A sentence stays, and the reader is told which one it is.
+    The counts are then about the answer that is shown, and what went is kept beside them."""
+    made, wrong = blocks.read(s["answer_blocks"]), {c["text"] for c in checks["unsupported"]}
+    gone = {x.text for b in made if b.type == "compare_table" for x in blocks.statements(b)} & wrong
+    if not gone:
+        return {}
+    left = blocks.withdraw(made, gone)
+    before, after = (blocks.as_text([b for b in x if b.type == "compare_table"]) for x in (made, left))
+    taken = [c for c in checks["unsupported"] if c["text"] in gone]
+    _step("verify", f"Entries that no passage backs, now Not covered: {len(taken)}")
+    kept = any(b.type == "compare_table" for b in left)
+    return {"answer_blocks": blocks.dump(left), "answer": s["answer"].replace(before, after).replace("\n\n\n\n", "\n\n").strip(), "format": s["format"] | {"ok": s["format"]["ok"] and kept},
+            "checks": checks | {"claims": checks["claims"] - len(taken), "unsupported": [c for c in checks["unsupported"] if c["text"] not in gone], "withdrawn": taken}}
 
 
 MAX_LABEL = 60

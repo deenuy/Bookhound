@@ -139,6 +139,7 @@ function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn; onCit
       <div aria-live="polite" aria-busy={t.draft}>{blocks ? <Blocks blocks={blocks} cite={cite} small={compact} /> : <Prose text={t.answer} cite={cite} small={compact} />}</div>
       {!t.draft && !t.done && <p className={look.cut}>This answer was not finished. {again && <button type="button" className="link" data-click="again" onClick={again}>Ask again</button>}</p>}
       {c?.answered && !fine && <p className={look.part}>{!c.complete ? "The support check did not finish, so verify the citations yourself." : `${c.supported} of ${c.claims} statements are backed by the passages they cite. ${c.unsupported.length === 1 ? "This one is not" : "These are not"}:`}</p>}
+      {!!c?.withdrawn?.length && <p className={look.part}>{c.withdrawn.length === 1 ? "One table entry was" : `${c.withdrawn.length} table entries were`} not backed by the passage {c.withdrawn.length === 1 ? "it cites" : "they cite"}, so the table says Not covered there.</p>}
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
       {t.done && t.id && !c?.asked_back && <div className={look.actions}>
         <Copy text={whole} label="Copy answer" />

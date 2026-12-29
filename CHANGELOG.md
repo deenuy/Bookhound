@@ -4,6 +4,16 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.7.2 - 2026-12-29
+
+Comparison tables put each fact under the right name, and leave out what the sources do not back.
+
+### Bug Fixes
+
+- Fixed comparison tables that showed the facts about one thing under the name of the other.
+- Fixed the columns of a comparison that names no two things, such as "compare the main ways to copy a database".
+- Prevented table entries that their source does not back. The table says "Not covered" there, and a line below says how many there were.
+
 ## What's New in Bookhound 0.7.1 - 2026-12-29
 
 A summary keeps to the book or paper you name, and the Mac app has no separate title bar any more.
