@@ -1,6 +1,6 @@
 # From a thumb to a test question
 
-**Status: proposed, not built.** The tables below need the owner's yes first. This page says what is there, what is missing, and the smallest thing that closes the loop. The decision itself is number 50 in [DECISIONS.md](DECISIONS.md).
+**Status: step 1 is approved for the test databases and not built yet. Steps 2 to 4 are proposed.** The live database needs a separate yes for each step. This page says what is there, what is missing, and the smallest thing that closes the loop. The decision itself is number 50 in [DECISIONS.md](DECISIONS.md).
 
 ## The idea
 
@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS examples (
   intent       text,                              -- author, title, topic, comparison
   authors      text[] NOT NULL DEFAULT '{}',      -- as the catalogue writes them, so two similar names stay two people
   parts        jsonb NOT NULL DEFAULT '[]',       -- [{part, covered, claims: [..]}]
-  pages        jsonb NOT NULL DEFAULT '[]',       -- [{sha256, page, grade}]. A file and a page survive a new reading, a passage id does not
+  pages        jsonb NOT NULL DEFAULT '[]',       -- [{sha256, page, passage, grade}]. File, page and passage hash survive a new reading, a passage id does not
   answer       text NOT NULL DEFAULT '',          -- the reference answer
   checks       jsonb NOT NULL DEFAULT '{}',       -- {code: {..}, model: {..}, person: {..}}
   reviewed_by  text,
@@ -114,6 +114,24 @@ Two more triggers: an approved question can not change its half, and a candidate
 
 **Why six states and not nine.** Being checked is a state of the work, not of the question, so it is not stored as a status. Reviewed, approved and golden would be one press of the same button.
 
+## What is kept with each answer
+
+**What made it** (`made_with`): the version of the app, the prompt labels, the chat, embedding and reranking models, the settings of the search, the version of the checks, and a stamp of the library. The stamp is a hash over the files that are ready, so it changes when a book is added, removed or replaced.
+
+**Which passages it had** (`sources`, which exists): beside the document and the page, the place in the list, the score, the fingerprint of the file, and a hash of the passage. The hash is made from the words in small letters without signs and line breaks, so a new reading that only changes the layout gives the same one. When it is gone after a new reading, the file and the page still lead to the place, and the link is shown as "moved" and not as proven.
+
+**Labels** (`checks`, which exists): codes only, made by code. They go to Langfuse too, and the text does not.
+
+| Label | Values | Rule |
+| --- | --- | --- |
+| Topic | One of the 16 topics that books have, or `unclear` | The topic that most of the cited books share. Without a clear one it says `unclear`, and it never guesses |
+| Intent | `author`, `document`, `library` | An author was found, a book was open, or neither |
+| Outcome | `answered`, `partly`, `refused`, `asked_back`, `stopped`, `failed` | From the checks and the parts |
+| Failure | `no_evidence`, `wrong_author`, `unsupported`, `not_finished`, `error`, or empty | The first one that fits. A person's review can say otherwise and wins |
+| Outlier | `slow`, `all_rounds`, `no_words`, or empty | Simple facts with fixed limits, such as more than two minutes. A statistical rule needs far more answers |
+
+**Three verdicts, never mixed.** Satisfied is the thumb. Correct is a person's review. Right pages are marked by a person. Each is empty until someone gives it.
+
 ## How it works
 
 ```text
@@ -128,6 +146,7 @@ every minute, in the ai service:
     for each score in the outbox that is due, SKIP LOCKED:
         send it with its fixed id. When it arrived, remove it if its value is still the same
         otherwise wait longer each time, up to an hour, and never give up
+        after ten tries it is also shown on the Services page, with a button to try now
 
 when a candidate is opened for review:
     code checks: citations exist, the author asked for wrote the cited book, the pages still exist, each part is covered, was it a refusal
@@ -185,16 +204,23 @@ A raw "lower than before" is not used. With a few dozen questions the average mo
 
 ## In what order
 
-1. **Nothing is lost.** What made each answer, the correction, and the outbox.
-2. **Candidates and review.** The review page gets approve, reject, duplicate, and right pages. No second page.
-3. **Numbered sets and the comparison.** The questions from the file are taken in with the state they have.
+1. **Nothing is lost.** What made each answer, passage hashes, labels, the correction, and the outbox. It needs two columns and one table.
+2. **Candidates and review.** The review page gets approve, reject, duplicate, and right pages. No second page. The triggers that protect the halves come with the tables they protect.
+3. **Numbered sets and the comparison.** The questions from the file are taken in with the state they have. The trigger that keeps a set unchanged comes here.
 4. **More measures**, once there are labels to compute them from.
 
-Each step is of use alone. Step 3 waits until about 20 questions are approved.
+Each step is of use alone. Step 3 waits until about 20 questions are approved. The answers that are saved already are read first, because no code can replace that.
+
+**Before a step may be released:**
+
+- the change to the database was applied twice, and then used with the older code, in a test database
+- the automatic tests pass, with Langfuse away, slow and back again
+- one thumb was followed from the page in a browser to its score in Langfuse, with the test database and the label `dev`, so real figures stay clean
+- nothing that Ask or search did before is worse or slower
 
 **Left out on purpose:** learning from votes, changing prompts or ranking by itself, training, a second model as judge, a queue service, and a Langfuse dataset, which would copy private questions into another store.
 
-**Going back:** the code is switched off by going back one version. The additions stay in the database and disturb nothing.
+**Going back:** install the version before. The additions stay in the database and disturb nothing, which the test with the older code has to show. Removing them would delete votes and corrections, so it is never part of going back.
 
 ## What has to be shown
 
@@ -212,4 +238,6 @@ Each step is of use alone. Step 3 waits until about 20 questions are approved.
 | Rejected question | In no set |
 | Held out question | In no tuning list, no failure list and no prompt |
 | Langfuse away for a day | Every score arrives later, once |
+| A book read again | The marked passage is found by its hash, or shown as moved |
+| Older code on the new tables | Asking, voting and reviewing work as before |
 | Another reader | No access to question, answer, passages or candidate |
