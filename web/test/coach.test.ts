@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inMarks, notes, numbered } from "../answer.ts";
-import { choices, exerciseText, marked, openQuestion, returns, withPractice } from "../coach.ts";
+import { another, asker, choices, exerciseText, marked, openQuestion, returns, withPractice } from "../coach.ts";
 import { toMarkdown } from "../markdown.ts";
 
 const LABEL = "Made-up data for practice";
@@ -27,6 +27,14 @@ test("without a practical question the first plain one is asked, and is no choic
   const plain = answer({ exercise: undefined });
   assert.equal(openQuestion([plain]), why.question);
   assert.deepEqual(choices(plain), [limits]); assert.deepEqual(choices(answer()), [why, limits]); assert.deepEqual(choices({ steps: [] }), []);
+});
+
+test("a question belongs to the turn that asked it last", () => {
+  const first = { ...answer(), persona: "coach" }, brief = { ...answer({ exercise: undefined, interview: [limits, why] }), persona: "exec" }, marks = { ...reply("explanation", [{ type: "marks", next: "What does it cost?" }]), persona: "cfo" };
+  assert.equal(asker([first, brief, marks], x.question), first); assert.equal(asker([first, brief, marks], limits.question), brief); assert.equal(asker([first, brief, marks], "What does it cost?"), marks);
+  assert.equal(asker([first], "Who?"), undefined);
+  assert.equal(another(brief, limits.question), why.question); assert.equal(another(brief, why.question), limits.question);
+  assert.equal(another(answer({ exercise: undefined, interview: [why] }), why.question), undefined); assert.equal(another(undefined), undefined);
 });
 
 test("a copy and an export say that the data is made up, and give it no number of a source", () => {

@@ -23,6 +23,15 @@ export function openQuestion(turns: Turn[]): string | undefined {
   return open;
 }
 
+/** The turn that asked a question, the newest one first. Its agent is the one that a reply goes to. */
+export const asker = <T extends Turn>(turns: T[], question: string) => [...turns].reverse().find((t) => set(t)?.exercise?.question === question || set(t)?.interview?.some((q) => q.question === question) || t.blocks?.some((b) => b.type === "marks" && b.next === question));
+
+/** The question after the open one, round and round. None when an answer has only one. */
+export function another(t: Turn | undefined, open?: string): string | undefined {
+  const all = (t && set(t)?.interview) ?? [];
+  return all.length > 1 ? all[(all.findIndex((q) => q.question === open) + 1) % all.length].question : undefined;
+}
+
 const cell = (x: string) => x.replace(/\s+/g, " ").replace(/\|/g, "\\|").replace(/\[/g, "(").replace(/\]/g, ")"); // brackets would read like the number of a source
 
 /** The practical question as Markdown, always with the words that say its data is made up. */

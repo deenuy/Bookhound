@@ -1,5 +1,5 @@
 // How an agent is called from the question box, with + or by typing @. The list of agents comes from the server (GET /personas), so nothing here knows one by name.
-export type Agent = { id: string; handle: string; name: string; about: string; /** The names under which its answers are kept */ personas: string[]; /** It puts questions to the reader */ asks?: boolean; /** How long an answer can be, the usual one first */ talk?: { value: string; name: string }[] };
+export type Agent = { id: string; handle: string; name: string; about: string; /** The names under which its answers are kept */ personas: string[]; /** It puts questions to the reader */ asks?: boolean; /** How long an answer can be, the usual one first */ talk?: { value: string; name: string }[]; /** Other handles that call it */ also?: string[]; /** How the page calls the one who asks, when it is not the interviewer */ who?: string; /** The answer to its question can be shown without a reply */ shows?: boolean };
 
 /** The @ that is being typed: where it stands, and the letters after it up to the caret. Only at the start or after a space, so an address such as ann@example.org opens nothing. */
 export function typed(text: string, caret: number): { at: number; word: string } | null {
@@ -7,10 +7,10 @@ export function typed(text: string, caret: number): { at: number; word: string }
   return m && { at: caret - m[1].length - 1, word: m[1] };
 }
 
-/** The agents whose handle, or a word of whose name, begins with these letters. All of them for no letters. */
+/** The agents of which a handle, or a word of the name, begins with these letters. All of them for no letters. */
 export const matching = (agents: Agent[], word: string) => {
   const w = word.toLowerCase();
-  return agents.filter((a) => [a.handle, ...a.name.split(/\s+/)].some((x) => x.toLowerCase().startsWith(w)));
+  return agents.filter((a) => [a.handle, ...(a.also ?? []), ...a.name.split(/\s+/)].some((x) => x.toLowerCase().startsWith(w)));
 };
 
 /** The text without the @ and its letters once an agent is chosen, and where the caret goes. What stood around it keeps one space between. */
