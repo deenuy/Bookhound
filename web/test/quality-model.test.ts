@@ -151,5 +151,6 @@ test("a conversation says what it could not check, and never a share of nothing"
   assert.equal(measure(8), "8");
   assert.equal(result("none").tone, "ok");
   assert.equal(result("something_new").words, "something new", "a code that this page does not know is still shown");
+  assert.equal(result("outside").words, "Turned away", "a question turned away is not shown as no fault found");
   assert.equal(tabOf("conversations"), "conversations");
 });

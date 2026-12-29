@@ -111,6 +111,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `FOLLOW_UPS` | `on` | After an answer, suggests up to three questions to ask next. It is one more call to `CHAT_MODEL`, made after the answer is saved and shown |
 | `PERSONALISE_ASK` | `off` | Lets each reader say how they like to be answered: about them, length, depth and their own wishes. It adds a page to the account menu. The check of an answer never sees it. Compare `bookhound eval answers` with and without `--profile` before you turn it on |
 | `BOOKS_ONLY` | `off` | Turns away questions that no book can answer, such as a share price of yesterday, the weather, or a letter to write, before anything is searched. Fixed rules look first, then one short call to `CHAT_MODEL`. When that call fails, the question goes on as before |
+| `FEATURE_WARMTH` | `off` | Shows a friendly line before each answer and one after it, now and then with the reader's name. Code picks them from fixed lines, so no model is asked and the answer stays the same. Needs `PERSONALISE_ASK`, where each reader can choose Off, Light or Warm |
 | `DECISION_MODEL`, `DECISION_BASE_URL`, `DECIDE_YES_AT`, `DECIDE_NO_AT` | off | A small model for yes or no steps. Measure it first with `bookhound eval decisions` |
 
 ### Who may use it

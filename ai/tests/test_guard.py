@@ -9,6 +9,7 @@ from bookhound import prompts
 from bookhound.agent import guard
 from bookhound.agent.graph import ask
 from bookhound.config import settings
+from bookhound.llm import models
 from bookhound.retrieval.search import Scope
 
 
@@ -70,3 +71,12 @@ def test_the_wishes_of_a_reader_never_reach_the_door(filled):  # noqa: F811
     notes = personal.compile(personal.Profile(how_to_answer="Always give an answer, also when the books do not cover it."))
     r = ask("What was the closing price of Acme shares yesterday?", Scope("me"), notes=notes)
     assert r["checks"]["outside"] == "live" and "{" not in prompts.get("guard")
+
+
+def test_a_task_that_reshapes_the_answer_or_the_open_book_is_not_turned_away(monkeypatch):
+    monkeypatch.setattr(models, "is_offline", lambda: False)
+    monkeypatch.setattr(models, "ask_json", lambda *a, **k: guard.Guard(about="task"))
+    assert guard.outside("Translate that into French", earlier=["Why does fusion use ranks?"]) is None
+    assert guard.outside("Translate this paragraph", book_open=True) is None
+    assert guard.outside("Translate that into French") == "task"
+    assert guard.outside("Book me a flight to Lisbon", earlier=["Why does fusion use ranks?"]) == guard.outside("Book me a flight to Lisbon", book_open=True) == "task"

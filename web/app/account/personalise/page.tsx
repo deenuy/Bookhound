@@ -4,7 +4,8 @@ import { Answer, type Turn } from "@/components/Ask";
 import { Icon } from "@/components/Icon";
 import { Problem, useApi } from "@/components/ui";
 import { api, tryStream } from "@/lib";
-import { CHOICES, EMPTY, isEmpty, left, type Preferences, type Profile, same } from "@/preferences";
+import { CHOICES, EMPTY, isEmpty, left, type Preferences, type Profile, same, WARMTH } from "@/preferences";
+import { nameProblem, sorry } from "@/warmth";
 import css from "./personalise.module.css";
 
 export default function Page() {
@@ -25,7 +26,7 @@ export default function Page() {
 
 function Form({ saved, onSaved }: { saved: Preferences; onSaved: (p: Preferences) => void }) {
   const [p, setP] = useState<Profile>(saved.profile), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [told, setTold] = useState("");
-  const dirty = !same(p, saved.profile);
+  const dirty = !same(p, saved.profile), wrongName = nameProblem(p.call_me);
   const set = (part: Partial<Profile>) => { setP({ ...p, ...part }); setTold(""); setProblem(""); };
   const store = (next: Profile, say: string) => {
     setBusy(true); setProblem("");
@@ -54,14 +55,30 @@ function Form({ saved, onSaved }: { saved: Preferences; onSaved: (p: Preferences
         ))}
       </section>
       {Words("how_to_answer", "How should Bookhound answer?", "This applies to every answer. It wins over the choices above, and what you ask for in a question wins over both. The rules about sources stay on.", "For example: begin with the conclusion, and name the trade-offs.")}
+      {saved.warmth && <section className={css.card}>
+        <fieldset>
+          <legend>Warmth</legend>
+          <p>A friendly line before the answer, and one after it. Light has only the first. The answer itself stays the same.</p>
+          <div className={css.pills}>{WARMTH.map(([value, name]) => (
+            <label key={value}><input type="radio" name="warmth" checked={p.warmth === value} data-click="personalise.warmth" onChange={() => set({ warmth: value })} /><span>{name}</span></label>
+          ))}</div>
+        </fieldset>
+        {p.warmth !== "off" && <fieldset>
+          <legend>Your name</legend>
+          <label className={css.tick}><input type="checkbox" checked={p.use_name} data-click="personalise.use-name" onChange={(e) => set({ use_name: e.target.checked })} />Use my name now and then</label>
+          {p.use_name && <><label className={css.small} htmlFor="call_me">What to call you</label>
+            <input id="call_me" className={css.line} value={p.call_me} maxLength={20} autoComplete="given-name" placeholder={saved.called} aria-invalid={!!wrongName} aria-describedby="call_me-hint" onChange={(e) => set({ call_me: e.target.value })} />
+            <p id="call_me-hint" role="status">{wrongName || (saved.called ? `Empty means ${saved.called}, from your account.` : "Empty means that no name is used.")}</p></>}
+        </fieldset>}
+      </section>}
       <div className={css.save}>
         <p role="status">{dirty ? "You have changes that are not saved." : told || (saved.saved_at ? "Saved. Your answers use this." : "Nothing is saved yet. Bookhound answers in its usual way.")}</p>
         {!dirty && !isEmpty(saved.profile) && <button type="button" disabled={busy} data-click="personalise.clear" onClick={() => store(EMPTY, "Cleared. Bookhound answers in its usual way.")}>Clear all</button>}
         {dirty && <button type="button" disabled={busy} data-click="personalise.discard" onClick={() => { setP(saved.profile); setProblem(""); }}>Discard</button>}
-        {dirty && <button type="button" className="main" disabled={busy} data-click="personalise.save" onClick={() => store(p, "Saved. Your next question uses this.")}>{busy ? "Saving" : "Save changes"}</button>}
+        {dirty && <button type="button" className="main" disabled={busy || !!wrongName} data-click="personalise.save" onClick={() => store(p, "Saved. Your next question uses this.")}>{busy ? "Saving" : "Save changes"}</button>}
       </div>
       <Problem text={problem} />
-      <Trial profile={p} />
+      <Trial profile={wrongName ? { ...p, call_me: "" } : p} />
     </>
   );
 }
@@ -82,14 +99,14 @@ function Trial({ profile }: { profile: Profile }) {
     const patch = (f: (t: Turn) => Partial<Turn>) => setTurn((t) => t && { ...t, ...f(t) });
     try {
       await tryStream({ question, profile }, (e) => {
-        if (e.type === "started") id = e.id;
+        if (e.type === "started") { id = e.id; patch(() => ({ opening: e.opening })); }
         else if (e.type === "step") patch((t) => ({ steps: [...t.steps, e] }));
         else if (e.type === "sources") patch(() => ({ sources: e.sources }));
         else if (e.type === "reset") patch(() => ({ again: true }));
         else if (e.type === "token") patch((t) => ({ answer: t.again ? e.text : t.answer + e.text, again: false }));
         else if (e.type === "blocks") patch(() => ({ blocks: e.blocks }));
-        else if (e.type === "error") setError(e.text);
-        else if (e.type === "done") patch(() => ({ answer: e.answer, blocks: e.answer_blocks, sources: e.sources, checks: e.checks, steps: e.steps, ms: e.latency_ms, done: true }));
+        else if (e.type === "error") { setError(e.text); patch((t) => ({ sorry: sorry(t.opening, e.code) })); }
+        else if (e.type === "done") patch(() => ({ answer: e.answer, blocks: e.answer_blocks, sources: e.sources, checks: e.checks, steps: e.steps, ms: e.latency_ms, done: true, closing: e.closing }));
       }, mine.signal);
     } catch (e) {
       if (!mine.signal.aborted) setError((e as Error).message);

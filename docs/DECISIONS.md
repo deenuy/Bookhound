@@ -131,3 +131,12 @@ What was left out:
 - A guardrails library. It does this in the same way, but brings its own model or prompts, and a second place where model calls are made. The step can be replaced by one if more kinds of checks are needed.
 - A field in the plan. One call would be saved, but the planner would change for every question, and this step could not be tested alone.
 - A list of forbidden words. "How are closing prices set?" is a good question for a book.
+
+**59. The friendly lines around an answer are written by code and stay outside it.** Answers began with a status line and stopped after the last point, which read like a machine. A small model that is told to be warm does it now and then, and spends part of its attention on it. So code picks one of a few fixed lines, by the kind of question before the answer and by the result of the check after it. They travel in the first and the last event of the stream. No prompt changes, no model is asked, and the check, the saved answer, a copy, an export and the evals never have them. A line holds no fact, number, title or author. The subject of the question is said back only when it is short and plain.
+
+What was left out:
+
+- New types of blocks for the two lines. The text of an answer is made from its blocks, so a greeting would end up in copies, in the memory of a conversation and in the evals.
+- "That is what your library says." It would be wrong after an answer that is not fully backed.
+- Keeping the lines with a conversation. They hold the reader's name and are of use only once.
+- An offer in the last line. The questions to ask next are made from what was found, and a fixed offer would promise what may not exist.

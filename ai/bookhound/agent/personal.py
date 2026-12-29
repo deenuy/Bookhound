@@ -39,8 +39,12 @@ class Profile(BaseModel):
     how_to_answer: Annotated[str, StringConstraints(max_length=MOST)] = ""
     length: Literal["short", "balanced", "thorough"] | None = None
     depth: Literal["everyday", "balanced", "expert"] | None = None
+    # Only for the friendly lines around an answer, which code writes (warmth.py). `compile` leaves them out, so no model reads them.
+    warmth: Literal["off", "light", "warm"] = "warm"
+    use_name: bool = True
+    call_me: Annotated[str, StringConstraints(max_length=20)] = ""
 
-    @field_validator("about", "how_to_answer")
+    @field_validator("about", "how_to_answer", "call_me")
     @classmethod
     def one_line(cls, v: str) -> str:
         """A text can not begin a new line, so it can not pass for one of the rules."""

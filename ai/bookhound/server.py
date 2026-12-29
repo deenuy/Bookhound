@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Match
 
 from . import db, errors, evals, lifecycle, log, measures, tracing
-from .agent import ask, authors, live, personal, spelling
+from .agent import ask, authors, live, personal, spelling, warmth
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
@@ -177,8 +177,9 @@ def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
     if body.once:
         _may_personalise()
-    notes = personal.compile(personal.load(x_user)[0], body.once) if settings().personalise_ask else personal.Notes()
-    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups, notes=notes))
+    profile = personal.load(x_user)[0] if settings().personalise_ask else personal.Profile()
+    notes = personal.compile(profile, body.once)
+    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups, notes=notes, warm=warmth.of(profile, x_user)))
 
 
 def _answering(user: str, make) -> StreamingResponse:
@@ -192,7 +193,7 @@ def _answering(user: str, make) -> StreamingResponse:
         except Exception as e:
             err = errors.classify(e)
             (_log.error if err.code == "INTERNAL" else _log.warning)("ask.failed", exc=e, code=err.code)
-            run.fail(ask_failure_text(err, rid))
+            run.fail(ask_failure_text(err, rid), err.code)
     return _events(live.begin(user, work))
 
 
@@ -211,7 +212,7 @@ def my_preferences(x_user: str = Header()):
     if not settings().personalise_ask:
         return {"on": False}
     p, saved = personal.load(x_user)
-    return {"on": True, "profile": p.model_dump(), "saved_at": saved, "most": personal.MOST}
+    return {"on": True, "profile": p.model_dump(), "saved_at": saved, "most": personal.MOST, "warmth": warmth.is_on(), "called": warmth.called(personal.Profile(), x_user) if warmth.is_on() else ""}
 
 
 @app.put("/preferences")
@@ -225,7 +226,7 @@ def save_preferences(body: personal.Profile, x_user: str = Header()):
 def try_preferences(body: TryIn, x_user: str = Header()):
     """One answer with preferences that are not saved. The question, the answer and the preferences are not kept."""
     _may_personalise()
-    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user), emit=emit, notes=personal.compile(body.profile), keep=False))
+    return _answering(x_user, lambda emit: ask(body.question, Scope(x_user), emit=emit, notes=personal.compile(body.profile), keep=False, warm=warmth.of(body.profile, x_user)))
 
 
 class NamesIn(BaseModel):

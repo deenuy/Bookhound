@@ -12,10 +12,11 @@ import { Icon, type IconName } from "./Icon";
 import { NameCheck } from "./NameCheck";
 import { Copy, Prose } from "./Prose";
 import { Problem, Type } from "./ui";
+import { type Closing, type Opening, sorry } from "@/warmth";
 import look from "./Ask.module.css";
 
 /** `id` is there as soon as the question is kept, and `done` when the answer is. */
-export type Turn = { question: string; answer: string; blocks?: Block[] | null; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean };
+export type Turn = { question: string; answer: string; blocks?: Block[] | null; draft: boolean; done?: boolean; steps: Step[]; sources: Source[]; checks?: Checks; id?: string; ms?: number; vote?: number; since?: number; again?: boolean; opening?: Opening; closing?: Closing; /** An apology, when it failed on our side */ sorry?: string };
 
 /** The agent, used on the search page and beside the reader. `scope` limits it to one open document, `notebook` to a selection. `run` opens a saved conversation. */
 export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { initial?: string; run?: string; scope?: number; notebook?: number | null; page?: number; onCite?: (s: Source) => void; onSaved?: (first: string) => void }) {
@@ -36,14 +37,14 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
     const mine = (stop.current = new AbortController()), free = () => { if (stop.current === mine) setBusy(false); };
     try {
       await open((e) => {
-        if (e.type === "started") { patch(() => ({ id: e.id, since: Date.now() - (e.ms ?? 0), steps: [], answer: "", blocks: null })); changed(); onSaved?.(thread ?? e.id); } // the address holds it from now on, so a reload comes back here
+        if (e.type === "started") { patch(() => ({ id: e.id, since: Date.now() - (e.ms ?? 0), steps: [], answer: "", blocks: null, opening: e.opening, sorry: undefined })); changed(); onSaved?.(thread ?? e.id); } // the address holds it from now on, so a reload comes back here
         else if (e.type === "step") patch((t) => ({ steps: [...t.steps, e] })); // the suggestions come as a step after "done"
         else if (e.type === "sources") patch(() => ({ sources: e.sources }));
         else if (e.type === "reset") patch(() => ({ again: true })); // a second draft follows, and the first stays readable until it starts
         else if (e.type === "token") patch((t) => ({ answer: t.again ? e.text : t.answer + e.text, again: false }));
         else if (e.type === "blocks") patch(() => ({ blocks: e.blocks })); // half an answer while it is written, and then all of it
-        else if (e.type === "error") setError(e.text);
-        else if (e.type === "done") { const r = e as Run; patch(() => ({ answer: r.answer, blocks: r.answer_blocks, sources: r.sources, checks: r.checks, steps: r.steps, id: r.id, ms: r.latency_ms, draft: false, done: true })); free(); changed(); }
+        else if (e.type === "error") { setError(e.text); patch((t) => ({ sorry: sorry(t.opening, e.code) })); }
+        else if (e.type === "done") { const r = e as Run; patch(() => ({ answer: r.answer, blocks: r.answer_blocks, sources: r.sources, checks: r.checks, steps: r.steps, id: r.id, ms: r.latency_ms, draft: false, done: true, closing: e.closing })); free(); changed(); }
       }, mine.signal);
     } catch (e) {
       if (!mine.signal.aborted) setError((e as Error).message);
@@ -108,6 +109,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
         <button type="button" data-click="author" onClick={() => ask(c.question)}><b>{c.name}</b>{c.count > 0 && <span>{c.count} {c.count === 1 ? "book" : "books"}</span>}</button>
         {c.books.length > 0 && <details><summary>Show books</summary><ul>{c.books.map((b) => <li key={b.id}><Link href={`/doc/${b.id}`}>{b.title}</Link></li>)}{c.count > c.books.length && <li>{c.count - c.books.length} more</li>}</ul></details>}
       </li>)}</ul>}
+      {next.length > 0 && turns.at(-1)?.closing && <p className={look.lead}>{turns.at(-1)!.closing!.lead}</p>}
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q.query}><button type="button" data-click="follow-up" title={q.query} onClick={() => ask(q.query)}><Icon name="follow" />{q.label}</button></li>)}</ul>}
       <Problem text={error} />
       {!scope && !busy && <NameCheck text={text} notebook={notebook} onUse={setText} />}
@@ -137,12 +139,15 @@ export function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn
   return (
     <section className="turn">
       <h2>{t.question}</h2>
+      {t.opening && !c?.outside && <p className={look.warm}>{t.opening.text}</p>}
       <Work t={t} />
+      {t.draft && t.opening && !t.answer && !t.blocks?.length && <Waiting since={t.since} opening={t.opening} />}
       <div aria-live="polite" aria-busy={t.draft}>{blocks ? <Blocks blocks={blocks} cite={cite} small={compact} /> : <Prose text={t.answer} cite={cite} small={compact} />}</div>
-      {!t.draft && !t.done && <p className={look.cut}>This answer was not finished. {again && <button type="button" className="link" data-click="again" onClick={again}>Ask again</button>}</p>}
+      {!t.draft && !t.done && <p className={look.cut}>{t.sorry ?? "This answer was not finished."} {again && <button type="button" className="link" data-click="again" onClick={again}>Ask again</button>}</p>}
       {c?.answered && !fine && <p className={look.part}>{!c.complete ? "The support check did not finish, so verify the citations yourself." : `${c.supported} of ${c.claims} statements are backed by the passages they cite. ${c.unsupported.length === 1 ? "This one is not" : "These are not"}:`}</p>}
       {!!c?.withdrawn?.length && <p className={look.part}>{c.withdrawn.length === 1 ? "One table entry was" : `${c.withdrawn.length} table entries were`} not backed by the passage {c.withdrawn.length === 1 ? "it cites" : "they cite"}, so the table says Not covered there.</p>}
       {!!c?.unsupported.length && <ul className={look.unsupported}>{c.unsupported.map((u, i) => <li key={i}>{u.text} <em>{u.reason}</em></li>)}</ul>}
+      {t.done && t.closing && <p className={look.warm}>{t.closing.text}</p>}
       {t.done && t.id && !c?.asked_back && <div className={look.actions}>
         <Copy text={whole} label="Copy answer" />
         <Feedback run={t.id} page={compact ? "reader" : "ask"} vote={t.vote} />
@@ -156,6 +161,13 @@ export function Answer({ t, onCite, compact, again, printing, extra }: { t: Turn
       ))}</ol>}
     </section>
   );
+}
+
+/** One line, once, when an answer takes long. It goes when the answer begins. */
+function Waiting({ since, opening }: { since?: number; opening: Opening }) {
+  const [due, setDue] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setDue(true), Math.max(0, (since ?? Date.now()) + opening.after * 1000 - Date.now())); return () => clearTimeout(t); }, [since, opening.after]);
+  return due ? <p className={look.wait}>{opening.wait}</p> : null;
 }
 
 const ICONS: Record<string, IconName> = { guard: "check", author: "library", plan: "list", act: "search", reflect: "again", write: "notes", verify: "check" };
