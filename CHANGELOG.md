@@ -4,14 +4,22 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
-## What's New in Bookhound 0.12.1 - 2026-12-29
+## What's New in Bookhound 0.13.0 - 2026-12-29
+
+### New Features
+
+- **Added agents to the question box.** Press **+** or type **@** to choose who answers. They use the same books, the same search and the same checks as Ask Bookhound.
+- **Added an Interview Coach.** It answers in words that you can say aloud, in half a minute or in two, with its sources. When a drawing helps, it shows how the parts work together, and an arrow that no page backs is left out.
+- **Added an interviewer who checks what you understood.** It asks one short question at a time, some with a small table of made-up data that says so. Reply in your own words, and it marks the reply against your books: what is right, what is missing and what to say next time. A question of yours is still answered.
+- **Added an Executive Advisor.** Call it with **@exec**, **@cxo** or **@cfo**. It gives a recommendation, what it means for the business, the reasons with their sources, and the options side by side. Each number says where it comes from, and it says plainly when your books do not carry a recommendation. A finance chief then asks you one question, to check that you can defend it.
+- **Added the page Practise.** Keep a question, and it comes back: tomorrow after a weak reply, and later each time after a good one. Your own stories for questions such as "Tell me about a time when" stay there too, in your words. Only you see them, and no model reads them.
 
 ### UX Improvements
 
 - **Improved the space under an answer.** The list of sources is folded, so the answer is easier to read. **Sources** opens it, beside **Passages**, which also shows the words behind each source. The numbers in the text still show their source when you point at them.
 - **Improved the look of a quotation.** Its number stands at the end of the quotation, and no longer on a line of its own.
 
-This release needs no database or settings change.
+The agents are off until the owner sets `FEATURE_PERSONA_AGENTS=on`. The first start adds two empty tables to the database, for stories and for questions to practise. Nothing that is there changes.
 
 ## What's New in Bookhound 0.12.0 - 2026-12-29
 
