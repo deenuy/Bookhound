@@ -96,6 +96,7 @@ test("a page of the library cannot choose another server, and has no way into No
   const app = await open(home);
   await app.shows("The library");
   assert.equal(await app.page("window.bookhound.remote"), true);
+  if (process.platform === "darwin") assert.equal(await app.page("document.documentElement.dataset.frame"), "inset"); // the page leaves room for the buttons of the window
   assert.equal(await app.page(`window.bookhound.connect(${JSON.stringify(other.url)})`), "");
   assert.equal(await app.page("window.bookhound.chooseFolder()"), null);
   assert.equal(await app.page("typeof require + typeof process"), "undefinedundefined");

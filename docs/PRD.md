@@ -125,7 +125,7 @@ Every answer came out as paragraphs. A reader who compares two methods wants a t
 | F5 | Every statement, and every cell of a table, has its own source. The source names the book and page, opens it there, and shows the passage when the pointer or the keyboard is on it |
 | F6 | A source that is not among the passages found is dropped and counted, before any model checks the answer. A quotation is shown only when its words stand in the passage |
 | F7 | A list of books comes from the catalogue. A model may choose among the books found, and never writes a title |
-| F8 | What the passages do not cover is said once, by name, and the rest is answered |
+| F8 | What the passages do not cover is said once, by name, and the rest is answered. A summary of a named book or paper uses only that one |
 | F9 | A matter of form never costs the reader the answer. A form that can not be used is asked for once more, and then the answer is running text |
 | F10 | The questions to ask next are short buttons. The whole question shows on hover and is what gets asked |
 | F11 | A table fits a phone and the narrow panel beside an open book, without scrolling sideways |

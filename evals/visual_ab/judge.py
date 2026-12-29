@@ -24,10 +24,14 @@ CRITERIA = {"scannability": "how quickly the eye finds its way", "clarity": "the
             "complete": "nothing that the other answer tells and the question needs is lost"}
 
 
+class Side(BaseModel):
+    mark: int = Field(ge=1, le=5)
+    because: str = Field(description="Names the element on this screen that decided the mark, and quotes a few words of it. Under 20 words")
+
+
 class Mark(BaseModel):
-    left: int = Field(ge=1, le=5)
-    right: int = Field(ge=1, le=5)
-    because: str = Field(description="Names the element on the screen that decided it, and quotes a few words of it. Under 25 words")
+    left: Side
+    right: Side
 
 
 class Pair(BaseModel):
@@ -73,7 +77,7 @@ def pairs(folder: Path) -> None:
                 results.append({"order": order, "error": f"{type(e).__name__}: {e}"[:200]})
                 continue
             of = dict(zip(("left", "right"), order))
-            results.append({"order": order, "better": of.get(p.better, "tie"), "why": p.why, "marks": {k: {of["left"]: getattr(p, k).left, of["right"]: getattr(p, k).right, "because": getattr(p, k).because} for k in CRITERIA}})
+            results.append({"order": order, "better": of.get(p.better, "tie"), "why": p.why, "marks": {k: {of["left"]: getattr(p, k).left.mark, of["right"]: getattr(p, k).right.mark, "because": {of["left"]: getattr(p, k).left.because, of["right"]: getattr(p, k).right.because}} for k in CRITERIA}})
         votes = [r.get("better") for r in results]
         verdict = None if None in votes else votes[0] if votes[0] == votes[1] else "tie"
         (out / f"{name}.json").write_text(json.dumps({"case": name, "intent": case["intent"], "question": case["question"], "verdict": verdict, "steady": votes[0] == votes[1], "judge": settings().judge_model, "rounds": results}, ensure_ascii=False, indent=1))

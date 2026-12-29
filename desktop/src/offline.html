@@ -9,6 +9,7 @@
   h1 { font-size: 22px; font-weight: 600; margin: 0; }
   p { margin: 0; opacity: .7; max-width: 60ch; text-align: center; }
   button { font: inherit; padding: 6px 16px; }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: 44px; -webkit-app-region: drag; }
 </style>
 <h1>Can&rsquo;t reach <span id="host">your library</span></h1>
 <p>Check that the computer that keeps your library is awake and connected to Tailscale. Bookhound keeps trying, and opens the library again as soon as it answers.</p>
