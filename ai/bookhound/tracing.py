@@ -60,6 +60,11 @@ def _langfuse():
                     base_url=s.langfuse_base_url, mask=None if s.trace_content else _withhold)
 
 
+def client():
+    """The Langfuse client, or None when tracing is off."""
+    return _langfuse()
+
+
 class _Quiet:
     def update(self, **_):
         pass

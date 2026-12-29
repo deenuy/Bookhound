@@ -7,6 +7,7 @@ import { Evaluations } from "./Evaluations";
 import { QualityOverview } from "./Overview";
 import { PipelineHealth, CollectionsPanel } from "./Pipeline";
 import { CannotFind, QueryDiagnostics, SearchesWithoutClicks, SearchPerformance } from "./Search";
+import { Scorecard } from "./Scorecard";
 import { TABS, tabOf, type Quality as Data, type Tab } from "./model";
 
 // The tab is in the address, so a tab can be linked to and the back button works. The figures come from one request.
@@ -51,6 +52,7 @@ function Quality() {
 function Panel({ tab, q }: { tab: Tab; q: Data }) {
   switch (tab) {
     case "overview": return <QualityOverview q={q} />;
+    case "scorecard": return <Scorecard />;
     case "search": return (
       <>
         <section aria-labelledby="qp-performance"><h2 id="qp-performance">Search performance, last 30 days</h2><SearchPerformance q={q} /></section>

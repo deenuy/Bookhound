@@ -4,10 +4,18 @@ LangGraph can draw a graph, but not say why a way is taken, that one graph runs 
 words and the places are here, and `check` compares them with the compiled graphs. A way that is added, removed or turned round without
 its picture fails a test. The places are the middle of each shape, on a sheet of SIZE.
 """
+from .. import evaluate, measures
+from ..agent import graph as answers
 from ..config import settings
+from ..retrieval import search
 from . import identify, ingest, ocr
 
-SIZE = (1160, 1752)
+SIZE = (1160, 3036)
+
+
+def _step(name: str) -> str:
+    return measures.STEPS[name]
+
 
 # id: (kind, x, y, words, what it does or decides). A step has the name of its node, and a model is a step that calls one.
 NODES = {
@@ -40,17 +48,53 @@ NODES = {
     "third": ("choice", 440, 1140, "Third try?", "A book gets three tries."),
     "failed": ("failed", 650, 1140, "Failed", "With its reason and a cover, and it can be tried again."),
     "again": ("queue", 440, 1246, "Queue: same phase", "Only the phase that failed is done again."),
-    "run": ("start", 70, 1424, "A graph runs", "Every AI feature is a LangGraph graph: ingestion, search, answers, suggestions. All of them are traced in the same way."),
-    "trace": ("step", 256, 1424, "Trace the run", "One trace for a run, a span for each node, and a generation for each call to a model with its tokens and time. All stages of a book share a session. Text is withheld, because it can come from a private document."),
-    "score": ("step", 486, 1424, "Score it by code", "What code can measure, on the trace it belongs to: how sure the identification was, whether the book arrived whole, whether an answer has sources that support it."),
-    "review": ("person", 716, 1424, "Read and label", "Review answers: good or not, and the first step that went wrong. The verdict also goes on the trace. A thumb under an answer does the same in one press."),
-    "golden": ("person", 966, 1424, "Golden questions", "Questions with the page that answers them. A model drafts them from the library, and each counts only after a person has checked it."),
-    "evaluate": ("step", 966, 1568, "Run the evals", "bookhound eval: the same questions through the graphs that run. Each result is stored, so that a change can be compared with the last run."),
-    "better": ("choice", 750, 1568, "Better than\nbefore?", "A person reads what got better and what got worse. For retrieval, --gate also fails the command when a number has dropped."),
-    "keep": ("person", 540, 1568, "Keep the change", "It goes out as a pull request with tests, and the next runs are traced again."),
-    "change": ("person", 966, 1688, "Change one thing", "A new version of a prompt, another model, or a change to search. One at a time, or the result says nothing."),
+    "question": ("start", 70, 1440, "A question", "From the Ask page, or from the panel beside an open book."),
+    "author": ("step", 240, 1440, "Find the author", _step("author")),
+    "which": ("choice", 432, 1440, "One\nperson?", "after_author: nobody was named, one person fits, or nobody in the library does. Only when several fit does the run end here."),
+    "asked": ("person", 432, 1556, "The reader chooses", "A button for each author who fits, before any model has run."),
+    "plan": ("model", 634, 1440, "Plan the parts", _step("plan")),
+    "act": ("step", 852, 1440, "Use the tools", _step("act") + " All tools only read."),
+    "enough": ("choice", 1052, 1440, "Clearly\nenough?", "after_act: a simple question with passages, or no round or time left."),
+    "reflect": ("model", 1052, 1690, "What is missing?", _step("reflect")),
+    "again_act": ("choice", 852, 1690, "A new way\nto look?", "after_reflect: two more rounds at most, within the time limit."),
+    "write": ("model", 634, 1690, "Write the answer", _step("write")),
+    "verify": ("model", 412, 1690, "Check the answer", _step("verify")),
+    "supported": ("choice", 226, 1690, "All\nsupported?", "after_verify: one revision at most. Then the answer is shown with what is not supported marked."),
+    "answered": ("ready", 104, 1578, "Answer, with sources", "Saved before anything else happens, with its passages, steps and checks."),
+    "suggest": ("model", 226, 1816, "Suggest questions", "Up to three questions to ask next. The answer is on the screen by now, so nobody waits for them."),
+    "search_passages": ("step", 118, 2030, "Search passages", _step("search_passages")),
+    "exact": ("choice", 300, 2030, "Exact\nterm?", "retrievers: quotes, OR and a leading minus are instructions, so they are a search for words only."),
+    "by_words": ("step", 482, 1972, "By words", _step("by_words")),
+    "by_meaning": ("step", 482, 2068, "By meaning", _step("by_meaning")),
+    "embed_query": ("model", 250, 2154, "Vector of the words", _step("embed_query")),
+    "combine": ("step", 702, 2030, "Join both lists", _step("combine")),
+    "reranker": ("choice", 882, 2030, "Reranker\nset?", "after_combine: it is off unless the owner sets a model for it."),
+    "rerank": ("model", 882, 2146, "Order them again", "A model reads the first passages beside the question."),
+    "explain": ("step", 1050, 2030, "Say why", _step("explain")),
+    "found": ("start", 1050, 1930, "To the tools", "The passages go back to the step that asked for them."),
+    "run": ("start", 70, 2334, "A graph runs", "Every AI feature is a LangGraph graph: ingestion, search, answers, suggestions. All of them are traced in the same way."),
+    "trace": ("step", 256, 2334, "Trace the run", "One trace for a run, a span for each node, and a generation for each call to a model with its tokens and time. All stages of a book share a session. Text is withheld, because it can come from a private document."),
+    "score": ("step", 486, 2334, "Score it by code", "What code can measure, on the trace it belongs to: how sure the identification was, whether the book arrived whole, whether an answer has sources that support it."),
+    "review": ("person", 716, 2334, "Read and label", "Review answers: good or not, and the first step that went wrong. The verdict also goes on the trace. A thumb under an answer does the same in one press."),
+    "golden": ("person", 966, 2334, "Golden questions", "Questions with the page that answers them. A model drafts them from the library, and each counts only after a person has checked it."),
+    "evaluate": ("step", 966, 2478, "Run the evals", "bookhound eval: the same questions through the graphs that run. Each result is stored, so that a change can be compared with the last run."),
+    "better": ("choice", 750, 2478, "Better than\nbefore?", "A person reads what got better and what got worse. For retrieval, --gate also fails the command when a number has dropped."),
+    "keep": ("person", 540, 2478, "Keep the change", "It goes out as a pull request with tests, and the next runs are traced again."),
+    "change": ("person", 966, 2598, "Change one thing", "A new version of a prompt, another model, or a change to search. One at a time, or the result says nothing."),
+    "finished": ("queue", 88, 2870, "Finished answers", "Postgres is the queue: the worker asks which answers have no evaluation yet. The Ask graph knows nothing of it, and no reader waits. A thumb down goes first."),
+    "load": ("step", 276, 2870, "Read the answer", "With its steps, passages and the authors of each book, from Postgres. An answer is left out when one of its books may no longer be read by a model."),
+    "left_out": ("gaps", 276, 2974, "Left out", "Counted as left out, and no model sees the text."),
+    "check_by_code": ("step", 488, 2870, "Check by code", "Does each statement cite a passage that exists, and is each person who is named in a cited book?"),
+    "run_analyst": ("model", 700, 2806, "Error analyst", "Where did it go wrong first, if it did? Names the step and the kind of failure, from fixed lists. It does not see what the last check or the reader said."),
+    "run_judge": ("model", 700, 2934, "Judge", "Is it right, as far as the passages show? Pass, fail or unclear. Another model than the writer, in a graph of its own, so neither evaluator sees the other."),
+    "compare": ("step", 890, 2870, "Compare", "Waits for both, and picks the answers that a person should read. A verdict that is missing stays missing, and is tried again."),
+    "needs_person": ("choice", 1060, 2870, "For a\nperson?", "In the random share, a thumb down, an author in doubt, the two differ, or one is not sure."),
+    "person_decides": ("person", 1060, 2766, "A person decides", "Review answers. The person judges first and sees what the evaluators said afterwards. That comparison says how far they can be trusted."),
+    "counted": ("ready", 1060, 2974, "On the scorecard", "Counted on the Quality page. Langfuse gets codes only."),
 }
-BESIDE = {"error", "service", "third", "failed", "again", "run", "trace", "score", "review", "golden", "evaluate", "better", "keep", "change"}  # around the graphs, and not in them
+EVALUATORS = {"finished", "load", "left_out", "check_by_code", "run_analyst", "run_judge", "compare", "needs_person", "person_decides", "counted"}  # off until JUDGE_MODEL is set
+BESIDE = {"needs_person", "person_decides", "counted", "error", "service", "third", "failed", "again", "run", "trace", "score", "review", "golden", "evaluate", "better", "keep", "change", "embed_query"}  # around the graphs, and not in them
+CALLED = {"search_passages"}  # the start of a graph that a tool runs
 # id: what a shape uses, and where its result goes. A row of `postgres` or `pgvector` names tables and columns, and a test looks them up in the database.
 USES = {
     "read_first_pages": [("library", "pypdfium2"), ("library", "BeautifulSoup")], "rules": [("code", "Python, no model")], "look": [("library", "Pydantic")],
@@ -61,6 +105,9 @@ USES = {
     "failed": [("postgres", "documents.error")], "again": [("postgres", "documents.stage")],
     "trace": [("langfuse", "a span for each node"), ("postgres", "model_calls")], "score": [("langfuse", "scores on the trace")], "review": [("postgres", "reviews, answer_feedback"), ("langfuse", "reader: good")],
     "golden": [("files", "golden.jsonl")], "evaluate": [("code", "bookhound eval"), ("postgres", "eval_runs")], "change": [("files", "prompts, .env")],
+    "author": [("postgres", "documents.authors")], "act": [("code", "search_passages, below")], "by_words": [("postgres", "chunks.fts")], "by_meaning": [("pgvector", "chunks.embedding")],
+    "combine": [("code", "Reciprocal rank fusion")], "explain": [("postgres", "chunks")], "answered": [("postgres", "agent_runs")], "person_decides": [("postgres", "reviews")], "counted": [("postgres", "score_outbox")], "finished": [("postgres", "agent_runs")],
+    "compare": [("postgres", "evaluations")],
 }
 # from, to, what is written on the way, and the corners between the two shapes. Without corners it is a straight line.
 WAYS = [
@@ -78,30 +125,48 @@ WAYS = [
     ("error", "service", "", []), ("service", "third", "no", []), ("third", "failed", "yes", []),
     ("third", "again", "no: after 20 seconds", []), ("service", "again", "yes: after 1 minute", [(250, 1246)]),
     ("run", "trace", "", []), ("trace", "score", "", []), ("score", "review", "", []), ("review", "golden", "by hand", []), ("golden", "evaluate", "", []),
-    ("evaluate", "better", "", []), ("better", "keep", "yes", []), ("better", "change", "no", [(750, 1688)]), ("change", "evaluate", "", []), ("keep", "run", "", [(70, 1568)]),
+    ("evaluate", "better", "", []), ("better", "keep", "yes", []), ("better", "change", "no", [(750, 2598)]), ("change", "evaluate", "", []),
+    ("question", "author", "", []), ("author", "which", "", []), ("which", "asked", "no", []), ("which", "plan", "yes", []), ("plan", "act", "", []), ("act", "enough", "", []),
+    ("enough", "reflect", "no", []), ("enough", "write", "yes", [(1150, 1440), (1150, 1770), (634, 1770)]), ("reflect", "again_act", "", []), ("again_act", "act", "yes", []), ("again_act", "write", "no", []),
+    ("write", "verify", "", []), ("verify", "supported", "", []), ("supported", "write", "no: once", [(226, 1606), (634, 1606)]), ("supported", "answered", "yes", [(104, 1690)]),
+    ("supported", "suggest", "yes", []), ("suggest", "answered", "", [(20, 1816), (20, 1578)]),
+    ("search_passages", "exact", "", []), ("exact", "by_words", "always", [(300, 1972)]), ("exact", "by_meaning", "no", [(300, 2090), (340, 2090)]), ("embed_query", "by_meaning", "", [(482, 2154)]),
+    ("by_words", "combine", "", [(702, 1972)]), ("by_meaning", "combine", "", [(702, 2068)]), ("combine", "reranker", "", []), ("reranker", "rerank", "yes", []), ("reranker", "explain", "", []),
+    ("rerank", "explain", "", [(1050, 2146)]), ("explain", "found", "", []),
+    ("finished", "load", "", []), ("load", "check_by_code", "", []), ("load", "left_out", "closed to AI", []), ("check_by_code", "run_analyst", "", [(488, 2806)]), ("check_by_code", "run_judge", "", [(488, 2934)]),
+    ("run_analyst", "compare", "", [(890, 2806)]), ("run_judge", "compare", "", [(890, 2934)]), ("compare", "needs_person", "", []), ("needs_person", "person_decides", "yes", []), ("needs_person", "counted", "no", []),
+    ("keep", "run", "", [(70, 2478)]),
 ]
 FRAMES = [("1 Catalogue", "What is this book?", 0, 560, "langgraph", "LangGraph: ingestion and identification"), ("2 Full text", "What does every page say?", 576, 1012, "langgraph", "LangGraph: ingestion"),
-          ("3 Recover", "What if a step fails?", 1028, 1296, "code", "The worker, around the graphs"), ("4 Observe and evaluate", "Was it good, and did a change help?", 1312, 1752, "langfuse", "Langfuse and Postgres, around every graph")]
+          ("3 Recover", "What if a step fails?", 1028, 1296, "code", "The worker, around the graphs"),
+          ("4 Answer", "What does the library say?", 1312, 2206, "langgraph", "LangGraph: answers and search"), ("5 Observe and evaluate", "Was it good, and did a change help?", 2222, 2662, "langfuse", "Langfuse and Postgres, around every graph"),
+          ("6 Judge the answers", "Can the answers be trusted?", 2678, 3020, "langgraph", "LangGraph: evaluation, when the models are free")]
 NOTES = [("Around every step", ["A trace in Langfuse, with a score for each check", "A reader's question goes first: the pipeline steps aside", "A restart repeats one phase at most, and a scan no page", "A lease returns a lost book to the queue"], 790, 1100),
-         ("What the evals ask", ["retrieval: is the right page among the first results?", "answers: does it cite that page, and decline when it should?", "checker: does the model that checks agree with a person?", "identification, ingestion: is each entry and each book whole?"], 24, 1640)]
+         ("What the evals ask", ["retrieval: is the right page among the first results?", "answers: does it cite that page, and decline when it should?", "checker: does the model that checks agree with a person?", "identification, ingestion: is each entry and each book whole?"], 24, 2550)]
 INNER = ("identify_document", "Subgraph: Identify the book", 345, 52, 1126, 376)  # the graph that runs inside a step of the other, and the box around it
-TECH = {"langgraph": "LangGraph", "postgres": "PostgreSQL", "pgvector": "pgvector", "model": "Ollama", "langfuse": "Langfuse", "library": "Python library", "code": "Own code", "files": "Files"}
+SEARCH = ("search_passages", "Graph: Search, run by a tool", 14, 1886, 1148, 2194)
+TECH = {"langgraph": "LangGraph", "postgres": "PostgreSQL", "pgvector": "pgvector", "model": "Ollama", "langfuse": "Langfuse", "library": "Python library", "code": "Own code", "files": "Files", "off": "Off now"}
 READERS = {"docling": "Docling", "ocrmac": "Apple OCR", "tesseract": "Tesseract"}
 
 
 def in_graph() -> set[str]:
-    return {k for k, n in NODES.items() if n[0] in ("step", "model") and k not in BESIDE}
+    return {k for k, n in NODES.items() if n[0] in ("step", "model") and k not in BESIDE | CALLED}
+
+
+def _compiled() -> list[set[tuple[str, str]]]:
+    """The ways of each graph that runs. The one that identifies a book runs inside the one for ingestion, so these two are read as one."""
+    outer, inner, *others = ([(e.source, e.target) for e in g.get_graph().edges] for g in (ingest.GRAPH, identify.GRAPH, answers.GRAPH, search.GRAPH, evaluate.GRAPH))
+    leave, enter = {a for a, b in inner if b == "__end__"}, {b for a, b in inner if a == "__start__"}
+    both = {(a, b) for a, b in inner if a != "__start__" and b != "__end__"}
+    for source, target in outer:
+        both |= {(a, b) for a in (leave if source == INNER[0] else {source}) for b in (enter if target == INNER[0] else {target})}
+    return [both, *map(set, others)]
 
 
 def check() -> set[tuple[str, str]]:
     """The ways that are in the picture and not in the compiled graphs, or the other way round. A decision is not a node there, and a queue, a new file
     or a result is the start or the end. What is BESIDE the graphs is left out: failures are handled by run_stage, and evals are run by a person."""
-    outer, inner = (m.GRAPH.get_graph() for m in (ingest, identify))
-    leave, enter = {e.source for e in inner.edges if e.target == "__end__"}, {e.target for e in inner.edges if e.source == "__start__"}
-    runs = {(e.source, e.target) for e in inner.edges if e.source != "__start__" and e.target != "__end__"}
-    for e in outer.edges:
-        runs |= {(a, b) for a in (leave if e.source == INNER[0] else {e.source}) for b in (enter if e.target == INNER[0] else {e.target})}
-    steps = in_graph()
+    steps, runs = in_graph(), set().union(*_compiled())
 
     def ends(node: str) -> set[str]:
         return {node} if node in steps else set().union(*(ends(b) for a, b, *_ in WAYS if a == node)) if NODES[node][0] == "choice" and node != "missing" else {"__end__"}
@@ -111,11 +176,13 @@ def check() -> set[tuple[str, str]]:
 
 def picture() -> dict:
     s = settings()
-    models = {"decide_type": s.decision_model, "look": s.vision_model, "embed_summary": s.embed_name, "embed_passages": s.embed_name, "read_scanned_pages": s.ocr_model}
+    scores = {step["id"]: [("off" if x["when"] == "evaluator" and not evaluate.on() else "langfuse", x["name"]) for x in step["scores"]] for step in measures.steps()}
+    models = {"plan": s.chat_model, "reflect": s.chat_model, "write": s.chat_model, "verify": s.chat_model, "suggest": s.chat_model, "embed_query": s.embed_name, "rerank": s.rerank_model, "run_analyst": s.chat_model, "run_judge": s.judge_model,
+              "decide_type": s.decision_model, "look": s.vision_model, "embed_summary": s.embed_name, "embed_passages": s.embed_name, "read_scanned_pages": s.ocr_model}
     uses = {**USES, "read_scanned_pages": [("library", READERS[ocr.engine()[0]] if ocr.available() else "no OCR"), *USES["read_scanned_pages"]]}  # the text recognition of this computer
     server = TECH["model"] if ":11434" in s.model_base_url else "Model server"
-    return {"size": SIZE, "nodes": [{"id": k, "kind": kind, "x": x, "y": y, "words": words, "about": about, "model": models.get(k) or None, "graph": k in in_graph(),
-                                     "uses": [*([("model", (models[k] or "off").split("/")[-1].split(":")[0])] if k in models else []), *uses.get(k, [])]} for k, (kind, x, y, words, about) in NODES.items()],
+    return {"size": SIZE, "nodes": [{"id": k, "kind": kind, "x": x, "y": y, "words": words, "about": about, "model": models.get(k) or None, "graph": k in in_graph(), "off": k in EVALUATORS and not evaluate.on(),
+                                     "uses": [*([("model", (models[k] or "off").split("/")[-1].split(":")[0])] if k in models else []), *uses.get(k, []), *scores.get(k, [])]} for k, (kind, x, y, words, about) in NODES.items()],
             "ways": [{"from": a, "to": b, "words": words, "corners": corners} for a, b, words, corners in WAYS],
             "frames": [dict(zip(("name", "asks", "top", "bottom", "tech", "runs"), f)) for f in FRAMES], "notes": [dict(zip(("words", "facts", "x", "y"), n)) for n in NOTES],
-            "inner": dict(zip(("id", "words", "left", "top", "right", "bottom"), INNER)), "tech": {**TECH, "model": server}, "files": ["ai/" + m.__name__.replace(".", "/") + ".py" for m in (ingest, identify)]}
+            "inner": [dict(zip(("id", "words", "left", "top", "right", "bottom"), i)) for i in (INNER, SEARCH)], "steps": measures.steps(), "when": measures.WHEN, "evaluators": evaluate.on(), "tech": {**TECH, "model": server}, "files": ["ai/" + m.__name__.replace(".", "/") + ".py" for m in (ingest, identify, answers, search, evaluate)]}

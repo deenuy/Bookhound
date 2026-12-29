@@ -23,7 +23,7 @@ from collections.abc import Callable
 from langgraph.graph import END, START, StateGraph
 from psycopg.types.json import Jsonb
 
-from .. import db, log, tracing
+from .. import db, log, measures, tracing
 from ..llm import models
 from ..retrieval.search import Scope
 from . import nodes
@@ -110,6 +110,8 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
             tracing.score("answered", bool(state["checks"]["answered"]))
         if state["checks"].get("claims"):
             tracing.score("statements supported", state["checks"].get("supported", 0) / state["checks"]["claims"])
+        for name, value in state["checks"]["measured"].items():
+            tracing.score(name, value)
     return result
 
 
@@ -129,6 +131,7 @@ def _begin(rid: str, question: str, scope: Scope, thread_id: uuid.UUID | None):
 def _save(rid: str, question: str, scope: Scope, state: State, steps: list[dict], start: float) -> dict:
     """Stores the checked answer with everything that led to it."""
     ms = int((time.monotonic() - start) * 1000)
+    state["checks"]["measured"] = measures.of_run(state, measures.plans(rid))
     # The Langfuse trace of this run has the same id, without dashes.
     _log.info("ask.finished", run_id=rid, trace_id=uuid.UUID(rid).hex, ms=ms, steps=len(steps), outcome="answered" if state["checks"]["answered"] else "declined")
     cited = {r for c in split_claims(state["answer"]) for r in c["refs"]}

@@ -1,6 +1,6 @@
 # Two pipelines: answering, and judging the answers
 
-**Status: proposed, not built.** The table below needs the owner's yes, and the live database a separate one. The decision itself is number 51 in [DECISIONS.md](DECISIONS.md). It builds on [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md).
+**Status: built, and off until `JUDGE_MODEL` is set.** The code is `ai/bookhound/evaluate.py`, and the results are on **Quality**, **Scorecard**. Not known yet: how far the evaluators agree with a person. Until enough answers are labelled, the page says "too few to say". The decision itself is number 51 in [DECISIONS.md](DECISIONS.md). It builds on [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md).
 
 ## The idea
 
@@ -40,7 +40,7 @@ flowchart TD
 | Reads | Question, plan, searches, passages with their authors, answer | Question, passages with their authors, answer, and a reference answer when a person wrote one |
 | Gives | First step that failed, kind of failure, how bad, the evidence, an idea for a test | Pass, fail or unclear for: supported, right author, every part answered, refusal justified |
 | May say | "Nothing went wrong" | "Unclear" |
-| Model | The one that writes the answers | `JUDGE_MODEL`, from another family |
+| Model | `CHAT_MODEL`, the one that writes the answers | `JUDGE_MODEL`, from another family |
 
 They are **steps with one task each, not agents that choose their own path**. The work is the same every time, so a free path would add cost and noise. The Ask graph keeps the freedom, because questions differ.
 
@@ -50,45 +50,31 @@ They are **steps with one task each, not agents that choose their own path**. Th
 
 **No verdicts in the input.** Both get facts from code, such as who wrote each book. They do not get the result of `verify` or a reader's thumb, because either would lead them.
 
+**What the code checks** is stored beside them: does each statement cite a passage that exists, and is each person who is named in a cited book.
+
 **Trends are counted, not judged.** Which failures come back, how often, and since which version are queries over codes. A model reads one answer at a time.
 
 ## The graph
 
-```python
-class Case(TypedDict):          # what an evaluator may see
-    question: str; answer: str; passages: list; authors: dict; reference: str | None
-
-class Evaluation(TypedDict):    # the state of the whole run
-    run_id: str; case: Case; steps: list
-    code: dict; analyst: dict; judge: dict; shown: str | None
-
-g = StateGraph(Evaluation)
-for node in (load, check_by_code, run_analyst, run_judge, compare, store):
-    g.add_node(node)
-g.add_edge(START, "load")
-g.add_edge("load", "check_by_code")
-g.add_edge("check_by_code", "run_analyst")          # its own graph inside, called with Case and steps
-g.add_edge("check_by_code", "run_judge")            # its own graph inside, called with Case only
-g.add_edge(["run_analyst", "run_judge"], "compare") # waits for both, runs once
-g.add_edge("compare", "store")
-g.add_edge("store", END)
-
-graph.invoke({"run_id": run}, {"max_concurrency": 1})   # one model at a time
+```
+load -> check_by_code -> run_analyst -> compare
+  |                   -> run_judge   ->
+(left out)
 ```
 
-`load` reads Postgres and not Langfuse, because the text is withheld there. A fault in one evaluator is stored as `failed` for that one, and the other still counts.
+`run_analyst` and `run_judge` each call a small graph of their own with an input of its own. `max_concurrency` is 1, so one model runs at a time. `compare` waits for both and runs once. The picture on the Ingestion page is compared with this graph by a test.
 
-`compare` decides if a person is asked, and why:
+`load` reads Postgres and not Langfuse, because the text is withheld there. Each evaluator stores its own result as soon as it has one, so a stop or a crash never costs a finished evaluation.
 
-```
-disagreement   the two differ on a shared question
-unclear        the judge could not tell
-author         either says the words are credited to the wrong person
-thumb          the reader pressed thumbs down
-random         a hash of the answer's id falls in the share for random reading, also when both agree
-```
+`compare` decides if a person is asked, and why. The first that fits:
 
-It writes `chosen` once. Several reasons may fit, and `random` wins, so that the random share stays a fair sample.
+| Reason | When |
+| --- | --- |
+| `random` | A hash of the answer's id falls in the share for random reading, one in five. It comes first, so that it stays a fair sample |
+| `thumb` | The reader pressed thumbs down |
+| `author` | The code or an evaluator says that the words are credited to the wrong person |
+| `disagreement` | The two differ on a shared question |
+| `unclear` | An evaluator could not tell |
 
 ## Waiting for a person
 
@@ -116,37 +102,17 @@ All answers are judged while there are few. When there are many, a share is chos
 
 **Left out:** questions back to the reader, answers that did not finish, and answers with a passage from a collection that is now opted out of AI or withdrawn. The last is stored as `skipped`.
 
-## Table
+## Tables
 
-```sql
-CREATE TABLE IF NOT EXISTS evaluations (
-  run_id      uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
-  evaluator   text NOT NULL CHECK (evaluator IN ('code', 'analyst', 'judge')),
-  version     text NOT NULL,                      -- prompt, model and rules together. A new one is a new evaluator
-  model       text NOT NULL DEFAULT '',           -- empty for code
-  status      text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'failed', 'skipped')),
-  verdicts    jsonb NOT NULL DEFAULT '{}',        -- {criterion: pass | fail | unclear}. Codes only
-  failure     text,                               -- the kind of failure, from the fixed list
-  step        text,                               -- the first step that went wrong
-  why         text NOT NULL DEFAULT '',           -- the reason, in words. It can quote a book, so it stays in this table
-  tries       int NOT NULL DEFAULT 1,
-  lease_until timestamptz,
-  latency_ms  int,
-  created_at  timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (run_id, evaluator, version),
-  CHECK ((status = 'done') = (verdicts <> '{}'))  -- no verdict without a finished evaluation, and none finished without one
-);
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS chosen text NOT NULL DEFAULT 'reader'
-  CHECK (chosen IN ('reader', 'random', 'disagreement', 'unclear', 'author', 'thumb'));  -- why a person was shown this answer
-```
+`evaluations` has one row for each answer, evaluator and version, and a version is the prompt and the model together. The row of the code is also the place in the queue, and holds why a person should read the answer. `reviews.chosen` keeps that reason with the person's verdict. The definitions are at the end of `db/schema.sql`.
 
-Three tries, and then the worker writes `failed`. A missing verdict stays missing: it is never a zero and never a pass.
-
-This was tried in the test database inside a transaction that was undone. It could be applied twice, took a refusal before an ordinary answer, took a dead worker's item again, stopped after three tries, refused a second evaluation of the same version, refused a verdict on a failed one, and disappeared with its answer.
+Three tries, and then `failed`. **A missing verdict stays missing**: the database refuses a finished evaluation without a verdict, and a verdict on one that is not finished.
 
 ## Langfuse
 
-Scores go onto the trace of the **original answer**, through the outbox of the feedback design: one for each criterion and evaluator, with a fixed id. The metadata holds codes: evaluator, model, version, topic, intent, outcome, failure, first step, how bad, outlier, and the state of the review. The evaluation has a trace of its own, named `evaluate`, which holds the id of the answer. Questions, passages and reasons stay in Postgres, which is the source of truth.
+Scores go onto the trace of the **original answer**, by the names that are in `ai/bookhound/measures.py`: `correctness`, `completeness` and `faithfulness` from the judge, `intent_correct`, `tool_correct` and `analyst: failed first` from the analyst. "Unclear" is no score. Nothing is said about a step that comes after the first mistake. The evaluation has a trace of its own, named `evaluate`, in the environment `eval`. Questions, passages and reasons stay in Postgres.
+
+They travel through `score_outbox`, and so do a reader's thumb and review. A score is written in the same statement as the thumb or review, and before an evaluation is closed. The worker sends it, waits longer after each failure, and removes it when it has arrived. Each score has a fixed id, so sending twice changes nothing. The scorecard says when scores are stuck.
 
 ## How far can an evaluator be trusted?
 
@@ -165,9 +131,9 @@ The words are used in full, because "true positive" is used both ways round: som
 
 **Rates use only answers that were chosen at random.** Those shown because of a disagreement are harder, and would bend the rates. Below 30 good and 30 bad answers the result is shown as "too few to say".
 
-## The experiment comes before the pipeline
+## The experiment that decides whether both stay
 
-The question: **does a second model find enough more bad answers to be worth its time?** It needs stored answers and labels, and no table, worker or page.
+The question: **does a second model find enough more bad answers to be worth its time?** It was planned before building. The owner chose to build first, so it decides now whether the evaluators stay on.
 
 | | What judges | Shows |
 | --- | --- | --- |
@@ -186,15 +152,11 @@ The same model as judge is not wrong in itself. What counts is agreement with pe
 
 A second model of similar size may not fit beside the first one, the embeddings and the other services: the server used swap space already with one. Its size in memory is measured first. Until then evaluators run one at a time, and the judge's model leaves memory when the queue is empty or a question arrives (`keep_alive`). A question that arrives during a call waits for that call, so the calls are short: one answer, one criterion group. How much longer a reader waits is measured before this goes live. If it can be felt, evaluation moves to the night.
 
-## In what order
+## What is left to do
 
-1. **Labels and the experiment.** Stored answers from the comparison of two versions, labelled by a person. Result: a report, and yes or no for each evaluator.
-2. **The graph and the table**, in the test databases, with models replaced by fixed answers in the tests.
-3. **Review answers** shows why an answer was chosen, and the evaluators' opinion after the person's own.
-4. **Scores in Langfuse and trends on the Quality page.** Needs the outbox from step 1 of the feedback design.
-5. **Live**, after a separate yes.
-
-Each step can be the last one.
+1. **Label answers** on **Review answers**. The page shows first the ones that were picked.
+2. **Run the experiment** above on those labels, and keep, change or drop each evaluator.
+3. **Measure how much longer a reader waits** when a question arrives during an evaluation.
 
 ## Left out on purpose
 

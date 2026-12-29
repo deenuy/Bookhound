@@ -7,19 +7,22 @@ import { api, readHref, type Run } from "@/lib";
 
 type Count = { name: string; n: number };
 type Failed = { id: string; question: string; step: string | null; note: string; mode: string | null };
-type Reviews = { next: Run | null; waiting: number; done: number; good: number; modes: Count[]; paths: Count[]; failed: Failed[] };
+type Opinion = { evaluator: "analyst" | "judge"; verdicts: Record<string, string>; step: string | null; failure: string | null; why: string };
+type Reviews = { next: (Run & { chosen: string | null }) | null; waiting: number; done: number; good: number; modes: Count[]; paths: Count[]; failed: Failed[] };
 
 // In the order they happen, because only the first thing that went wrong counts. What follows from it is not a second mistake.
 const STEPS: [string, string][] = [["library", "The books do not hold it, or the page was read badly"], ["plan", "It looked for the wrong thing"], ["act", "The right page was not found"],
   ["reflect", "It stopped looking too early"], ["write", "It had the right page and wrote the wrong thing"], ["verify", "It let a wrong statement through"]];
 const ENOUGH = 20;
+const CHOSEN: Record<string, string> = { random: "Chosen at random, so that the figures are fair.", disagreement: "Two evaluators do not agree on this one.", unclear: "An evaluator was not sure.", author: "It may credit the wrong person.", thumb: "You pressed thumbs down." };
+const words = (code: string) => code.replaceAll("_", " ");
 
 export default function Page() {
   const { data, error, reload } = useApi<Reviews>("/reviews");
-  const [step, setStep] = useState(""), [note, setNote] = useState(""), [mode, setMode] = useState(""), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(""), [note, setNote] = useState(""), [mode, setMode] = useState(""), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false), [opinions, setOpinions] = useState<Opinion[]>([]);
   if (!data) return <Problem text={error} />;
   const r = data.next, bad = data.done - data.good;
-  const save = (id: string, body: object) => { setBusy(true); return api(`/reviews/${id}`, { method: "PUT", body }).then(() => { setStep(""); setNote(""); setMode(""); setProblem(""); reload(); }, (e) => setProblem(e.message)).finally(() => setBusy(false)); };
+  const save = (id: string, body: object) => { setBusy(true); return api<{ evaluators: Opinion[] }>(`/reviews/${id}`, { method: "PUT", body }).then((saved) => { setOpinions(saved.evaluators); setStep(""); setNote(""); setMode(""); setProblem(""); reload(); }, (e) => setProblem(e.message)).finally(() => setBusy(false)); };
   const names = <datalist id="modes">{data.modes.map((m) => <option key={m.name} value={m.name} />)}</datalist>;
   return (
     <div className="quality review">
@@ -27,8 +30,11 @@ export default function Page() {
       <p className="quiet">Read one answer, decide whether it is good, and if not, say what went wrong first. {data.done} read, {data.good} good, {data.waiting} waiting.</p>
       <Problem text={problem || error} />
       {names}
+      {opinions.length > 0 && <section role="status"><h3>What the evaluators said about the answer you just read</h3>
+        <ul>{opinions.map((o) => <li key={o.evaluator}><b>{o.evaluator === "judge" ? "Judge" : "Error analyst"}</b>: {Object.entries(o.verdicts).map(([k, v]) => `${words(k)} ${v}`).join(", ")}{o.step && `. First step that failed: ${o.step}`}{o.failure && `, ${words(o.failure)}`}. <span className="quiet">{o.why}</span></li>)}</ul></section>}
       {r ? <section key={r.id}>
         <h2>{r.question}</h2>
+        {r.chosen && <p className="quiet">{CHOSEN[r.chosen]}</p>}
         <Prose text={r.answer} cite={(n, key) => <span key={key} className="cite">{n}</span>} />
         <details><summary>{r.sources.length} passages it had</summary><ol>{r.sources.map((s) => <li key={s.n} value={s.n}><Link href={readHref(s, "review")} target="_blank">{s.title}, page {s.page}</Link>{s.cited ? "" : <span className="quiet"> not cited</span>}<p className="quiet">{s.text}</p></li>)}</ol></details>
         <details><summary>{r.steps.length} steps it took</summary><ol>{r.steps.map((s, i) => <li key={i}><b>{s.name}</b> {s.text} {s.query && <span className="quiet">{s.query}</span>}</li>)}</ol></details>

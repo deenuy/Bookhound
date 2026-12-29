@@ -223,7 +223,7 @@ The api writes notices and reminders to Postgres and sends them to the browser o
 
 ## What is not done yet
 
-- Answers are checked inside Ask only. A second pipeline that judges finished answers, with people as the measure, is designed in [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md), and the way from a thumb to a test question in [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md). Neither is built.
+- How far the two evaluators of finished answers agree with a person is not known yet. The experiment is in [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md), and the way from a thumb to a test question is a proposal in [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md).
 - No BM25. Decision 2 explains why it is next.
 - The services run on one Mac mini, and the tests run on Linux. The full desktop app has had little testing.
 - No learned ranker. There is not enough click data to train one.
@@ -243,6 +243,7 @@ New to LangGraph or Langfuse? Start with [TRACING-GUIDE.md](TRACING-GUIDE.md).
 | Search | `retrieval/search.py`: words and meaning side by side, then fusion, an optional reranker and the explanation | `search page`, or a step of an answer |
 | Recommendations | `retrieval/recommend.py`: interests, five generators side by side, ranking, diversity | `recommend` |
 | Answers | `agent/graph.py`: plan, act, reflect, write, verify, suggest | `ask_bookhound`. Its id is the run's id in Postgres, and one session holds a conversation |
-| Evaluation | None, it runs the graphs above | `eval: ...`, with every metric as a score. Each graded answer also carries `eval: passed` |
+| Tests | None, it runs the graphs above | `eval: ...`, with every metric as a score. Each graded answer also carries `eval: passed` |
+| Evaluation of finished answers | `evaluate.py`: load, checks by code, an analyst and a judge side by side, each a graph of its own, then compare. Off until `JUDGE_MODEL` is set | `evaluate`. Its scores go on the trace of the answer |
 
 `tracing.step` turns a node into a span and records counts, never content. A run that stops to make room for a question ends early without being marked as an error.

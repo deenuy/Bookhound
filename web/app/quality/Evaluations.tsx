@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DECISION_NAMES, DEFINE, DEV, FAILED_AT_NAME, METHODS, METRIC_NAMES, millis, of, plural, rate, retrievalColumns, suite, when, type Quality, type Suite } from "./model";
+import { atDepth, DECISION_NAMES, DEFINE, DEPTHS, DEV, FAILED_AT_NAME, METHODS, METRIC_NAMES, millis, of, plural, rate, retrievalColumns, suite, when, type Quality, type Suite } from "./model";
 import { Badge, Dev, Empty, Named, Stat } from "./parts";
 
 const COUNTS = new Set(["labels to improve it", "labels held out", "claims in real answers", "labels", "labelled"]);
@@ -79,7 +79,12 @@ function Retrieval({ q }: { q: Quality }) {
         {hurt.length > 0 && <ul className="qp-list">{hurt.map((h) => <li key={h.question}>{h.question} <span className="quiet">from {place(h["keyword rank"])} to {place(h["hybrid rank"])}</span></li>)}</ul>}
         {run.failures.length > 0 && <>
           <h3>Questions hybrid search missed</h3>
-          <ul className="qp-list">{run.failures.map((f) => <li key={f.question}>{f.question}</li>)}</ul>
+          <p className="quiet">How far down the right page was. 1 is found within that many results, and 0 is not.</p>
+          <div className="qp-scroll"><table className="qp-stack">
+            <thead><tr><th scope="col">Question</th>{DEPTHS.map((d) => <th scope="col" key={d} className="qp-num">Hit rate@{d}</th>)}<th scope="col" className="qp-num">Reciprocal rank</th></tr></thead>
+            <tbody>{run.failures.map((f) => { const { hits, reciprocal } = atDepth(f.rank); return <tr key={f.question}><th scope="row">{f.question}</th>
+              {hits.map((h, i) => <td key={DEPTHS[i]} className="qp-num" data-label={`Hit rate@${DEPTHS[i]}`}>{f.rank === undefined ? "none yet" : h}</td>)}<td className="qp-num" data-label="Reciprocal rank">{f.rank === undefined ? "none yet" : reciprocal}</td></tr>; })}</tbody>
+          </table></div>
         </>}
         <Dev><p>Run <code>uv run bookhound eval retrieval</code>. It uses only the questions a person has reviewed.</p></Dev>
       </>}

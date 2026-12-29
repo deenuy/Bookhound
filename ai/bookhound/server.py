@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Match
 
-from . import db, errors, lifecycle, log, tracing
+from . import db, errors, lifecycle, log, measures, tracing
 from .agent import ask, live
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
@@ -163,25 +163,6 @@ def do_diagnose(body: DiagnoseIn, x_user: str = Header()):
         return diagnose.diagnose(body.q, body.looking_for, x_user)
 
 
-@app.post("/reviews/{run}/trace")
-def review_to_trace(run: uuid.UUID, x_user: str = Header()):
-    """Puts a reader's verdict on the trace of that answer: good or not, and the step that failed first. The note stays in Postgres."""
-    if r := db.one("SELECT v.good, v.step FROM reviews v JOIN agent_runs a ON a.id=v.run_id WHERE v.run_id=%s AND a.user_id=%s", (run, x_user)):
-        tracing.score("reader: good", bool(r["good"]), str(run), once=True)
-        tracing.score("reader: failed first", r["step"] or "nothing", str(run), once=True)
-    return {"ok": bool(r)}
-
-
-@app.post("/runs/{run}/feedback/trace")
-def feedback_to_trace(run: uuid.UUID, x_user: str = Header()):
-    """Puts a reader's thumb on the trace of that answer, with the codes of the reasons. The comment stays in Postgres."""
-    if r := db.one("""SELECT f.good, f.reasons FROM agent_runs a LEFT JOIN answer_feedback f ON f.run_id=a.id AND f.user_id=a.user_id
-                      WHERE a.id=%s AND a.user_id=%s""", (run, x_user)):
-        tracing.score("reader: thumb", {True: "up", False: "down", None: "taken back"}[r["good"]], str(run), once=True)
-        tracing.score("reader: reasons", ", ".join(sorted(r["reasons"] or [])) or "nothing", str(run), once=True)
-    return {"ok": bool(r)}
-
-
 @app.post("/ask")
 def do_ask(body: AskIn, x_user: str = Header()):
     """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
@@ -293,6 +274,11 @@ def ingestion(x_user: str = Header()):
 @app.get("/ingestion/flow")
 def ingestion_flow():
     return flow.picture()
+
+
+@app.get("/quality/scorecard")
+def quality_scorecard(x_user: str = Header()):
+    return measures.scorecard(x_user)
 
 
 @app.get("/ingestion/stats")

@@ -1,6 +1,6 @@
 # From a thumb to a test question
 
-**Status: step 1 is approved for the test databases and not built yet. Steps 2 to 4 are proposed.** The live database needs a separate yes for each step. This page says what is there, what is missing, and the smallest thing that closes the loop. The decision itself is number 50 in [DECISIONS.md](DECISIONS.md).
+**Status: of step 1, the outbox for scores is built, and the rest is approved for the test databases. Steps 2 to 4 are proposed.** The live database needs a separate yes for each step. This page says what is there, what is missing, and the smallest thing that closes the loop. The decision itself is number 50 in [DECISIONS.md](DECISIONS.md).
 
 ## The idea
 
@@ -28,7 +28,7 @@ flowchart LR
 | --- | --- |
 | Thumbs, reasons, a comment, changing or taking back | Done. One row for each answer and reader, so a double click or a retry changes nothing |
 | Link to the trace | Done. The trace has the id of the answer |
-| Reader's verdict in Langfuse | Done, with a fixed id for each score, so a later one replaces it. **Gap:** it is tried once, so it is lost while Langfuse is away. The vote itself is safe in Postgres |
+| Reader's verdict in Langfuse | Done, with a fixed id for each score, so a later one replaces it. It waits in `score_outbox` until it has arrived |
 | A page where a person reads answers | Done: **Quality**, then **Review answers**, with the first step that failed |
 | Claims checked against their passages | Done for every answer, not for a sample |
 | Test questions, tuning and held out halves | In part. Questions are in a file in `DATA_DIR`. Only the labels for the checker are split in halves |

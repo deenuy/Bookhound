@@ -20,6 +20,8 @@ CURRENT = {
     "suggest": "v1",       # what to ask next
     "identify": "v1",      # what a file is, from its first pages
     "progress": "v1",      # what the ingestion report means, for the owner
+    "analyse": "v1",       # where an answer went wrong first, read later by the evaluation pipeline
+    "judge": "v1",         # is an answer right, asked of another model than the writer
     "draft_golden": "v1",  # questions for a person to review
 }
 

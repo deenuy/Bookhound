@@ -569,3 +569,38 @@ UPDATE model_calls m SET
 
 -- The browser that signed in, such as "Chrome on Mac", so that a reader can tell their devices apart. Empty for sessions from before this column.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device text NOT NULL DEFAULT '';
+
+-- What two models and the code say about a finished answer, read later by the worker: ai/bookhound/evaluate.py. One row for each of the three and each version,
+-- and the row of the code is also the place in the queue. A verdict that is missing stays missing, so none can be read as a pass.
+CREATE TABLE IF NOT EXISTS evaluations (
+  run_id      uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
+  evaluator   text NOT NULL CHECK (evaluator IN ('code', 'analyst', 'judge')),
+  version     text NOT NULL,                      -- prompt and model together. A new one is a new evaluator
+  model       text NOT NULL DEFAULT '',           -- empty for code
+  status      text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'failed', 'skipped')),
+  verdicts    jsonb NOT NULL DEFAULT '{}',        -- {criterion: pass | fail | unclear}. Codes only
+  failure     text,                               -- the kind of failure, from a fixed list
+  step        text,                               -- the first step that went wrong
+  chosen      text CHECK (chosen IN ('random', 'disagreement', 'unclear', 'author', 'thumb')), -- on the row of the code: why a person should read this answer
+  why         text NOT NULL DEFAULT '',           -- the reason, in words. It can quote a book, so it stays in this table
+  tries       int NOT NULL DEFAULT 1,
+  lease_until timestamptz,
+  latency_ms  int,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, evaluator, version),
+  CHECK ((status = 'done') = (verdicts <> '{}'))
+);
+CREATE INDEX IF NOT EXISTS evaluations_time ON evaluations (created_at DESC);
+-- Why the person was shown this answer. Rates about an evaluator use only the random ones, because the others were picked for being hard.
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS chosen text NOT NULL DEFAULT 'reader' CHECK (chosen IN ('reader', 'random', 'disagreement', 'unclear', 'author', 'thumb'));
+
+-- Scores on their way to Langfuse: ai/bookhound/outbox.py. Written together with what they say, and removed when they arrived. Codes and numbers only.
+CREATE TABLE IF NOT EXISTS score_outbox (
+  run_id   uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
+  name     text NOT NULL,
+  value    text NOT NULL,
+  kind     text NOT NULL CHECK (kind IN ('BOOLEAN', 'NUMERIC', 'CATEGORICAL')),
+  tries    int NOT NULL DEFAULT 0,
+  next_try timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, name)
+);

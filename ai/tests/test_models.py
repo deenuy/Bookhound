@@ -170,7 +170,7 @@ def test_sure_decisions_skip_the_llm(live, monkeypatch):
     NOUL.update({"chunk": 0.97, "chunks": 0.96})
     REPLIES.update(Plan=[plan("large chunk size")], write=["Large chunks blur the vector [1]."])  # no Reflection or Verdicts queued
     r = ask("What about chunk size?", Scope("me"))
-    assert r["checks"] == {"answered": True, "claims": 1, "supported": 1, "unsupported": [], "complete": True}
+    assert r["checks"] == {"answered": True, "claims": 1, "supported": 1, "unsupported": [], "complete": True, "measured": {"arguments_valid": True, "citation_support": 1.0}}
 
 
 def test_unsure_decisions_escalate_and_become_labels(live, monkeypatch):
@@ -311,3 +311,13 @@ def test_a_server_without_structured_output_still_answers(live, monkeypatch):
     SEEN.clear()
     assert models.ask_json("identify", Identity, "s", "u", [b"x"]).title == "Seen Title"  # repaired once, as usual
     assert len(SEEN) == 2 and all("response_format" not in b for b in SEEN)  # the refusal is remembered
+
+
+def test_without_a_grammar_a_flat_answer_is_asked_for_with_a_form_and_not_a_schema(live, monkeypatch):
+    from bookhound.evaluate import Judgement
+    monkeypatch.setattr(models, "_unconstrained", set())
+    monkeypatch.setitem(globals(), "NO_GRAMMAR", {"judge-model"})
+    REPLIES["write"] = [json.dumps(dict.fromkeys(Judgement.model_fields, "pass"))]
+    assert models.ask_json("judge", Judgement, "RULES", "u", model="judge-model").supported == "pass"
+    told = SEEN[-1]["messages"][0]["content"]
+    assert told.startswith("RULES") and '"supported": "pass or fail or unclear"' in told and "properties" not in told  # it sent the schema back otherwise

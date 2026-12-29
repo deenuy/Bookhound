@@ -50,6 +50,7 @@ class State(TypedDict, total=False):
     tried: list[str]
     evidence: list[dict]
     rounds: int
+    first_found: int  # passages after the first round, so that the gain of the later ones can be told
     revisions: int
     answer: str
     draft: str  # the answer as the model wrote it, without the lines that code adds

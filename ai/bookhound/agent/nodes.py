@@ -127,7 +127,7 @@ def act(s: State) -> State:
         who = {r["id"]: r["authors"] for r in db.rows("SELECT id, authors FROM documents WHERE id = ANY(%s)", (new,))}
         evidence = [e if "authors" in e else e | {"authors": who.get(e["document_id"], [])} for e in evidence]
     get_stream_writer()({"type": "sources", "sources": sources_of(evidence)})
-    return {"evidence": evidence, "notes": notes, "rounds": s["rounds"] + 1, "tried": tried + [c.query for c in s["calls"] if c.tool == "search_passages"]}
+    return {"evidence": evidence, "notes": notes, "rounds": s["rounds"] + 1, "first_found": s.get("first_found", len(evidence)), "tried": tried + [c.query for c in s["calls"] if c.tool == "search_passages"]}
 
 
 def reflect(s: State) -> State:

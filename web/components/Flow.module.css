@@ -19,7 +19,7 @@
 
 /* What a step uses. The colour only repeats what the mark and the words say */
 .t_langgraph { --tech: var(--tech-graph); } .t_postgres { --tech: var(--tech-table); } .t_pgvector { --tech: var(--tech-vector); } .t_model { --tech: var(--accent); }
-.t_langfuse { --tech: var(--tech-trace); } .t_library { --tech: var(--tech-library); } .t_code, .t_files { --tech: var(--label-secondary); }
+.t_langfuse { --tech: var(--tech-trace); } .t_library { --tech: var(--tech-library); } .t_code, .t_files, .t_off { --tech: var(--label-secondary); }
 .mark svg { width: 24px; height: 24px; stroke-width: 2.2; }
 .chip { fill: color-mix(in srgb, var(--tech) 14%, var(--surface-raised)); }
 .mark, .badge { color: var(--tech); }
@@ -38,6 +38,19 @@
 .ready > rect { fill: color-mix(in srgb, var(--status-ready) 14%, var(--surface-raised)); stroke: var(--status-ready); }
 .gaps > rect { fill: color-mix(in srgb, var(--status-warn) 14%, var(--surface-raised)); stroke: var(--status-warn); }
 .failed > rect { fill: color-mix(in srgb, var(--status-error) 12%, var(--surface-raised)); stroke: var(--status-error); }
+
+/* Turned off in the settings. The shape keeps its kind, and the broken line says that nothing runs there now */
+.idle > :is(rect, path, ellipse) { stroke-dasharray: 5 4; fill: var(--bg-page); }
+.flow .idle text { fill: var(--label-secondary); }
+.t_off .chip { fill: var(--bg-page); stroke: var(--label-tertiary); stroke-dasharray: 3 3; }
+
+.steps { margin: var(--space-4) 0 0; }
+.scroll table.steps tr > :nth-child(n) { width: auto; padding: var(--space-3) var(--space-4) var(--space-3) 0; vertical-align: top; text-align: left; white-space: normal; }
+.scroll table.steps tbody tr > th { font: var(--type-strong); }
+.scroll table.steps tr > :first-child { width: 20%; } .scroll table.steps tr > :nth-child(2) { width: 42%; }
+.scroll .steps th code { display: table; margin-top: var(--space-1); }
+.steps ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.scroll .steps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); padding: 0; color: var(--label-secondary); font: var(--type-caption); }
 
 .now > rect { stroke: var(--accent); stroke-width: 3; stroke-dasharray: none; }
 @media (prefers-reduced-motion: no-preference) { .now > rect { animation: glow 1.8s ease-in-out infinite alternate; } }
