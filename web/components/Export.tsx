@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { numbered } from "@/answer";
 import { fileName, toMarkdown } from "@/markdown";
 import { Icon } from "./Icon";
 import look from "./Ask.module.css";
 
 /** Saves the conversation as a file. Everything is made on this page. A PDF goes through the print window of the browser, so its text can be searched and copied. */
-export function Export({ turns, pdf }: { turns: Parameters<typeof toMarkdown>[0]; pdf: boolean }) {
+export function Export({ turns, pdf }: { turns: (Parameters<typeof toMarkdown>[0][number] & { blocks?: unknown })[]; pdf: boolean }) {
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -18,7 +19,7 @@ export function Export({ turns, pdf }: { turns: Parameters<typeof toMarkdown>[0]
   const name = fileName(turns[0].question);
   const markdown = () => {
     setOpen(false);
-    const url = URL.createObjectURL(new Blob([toMarkdown(turns)], { type: "text/markdown;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([toMarkdown(turns.map(numbered))], { type: "text/markdown;charset=utf-8" }));
     Object.assign(document.createElement("a"), { href: url, download: `${name}.md` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
