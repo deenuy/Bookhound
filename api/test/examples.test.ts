@@ -33,7 +33,7 @@ before(async () => {
   const port = await new Promise<number>((done) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => done(port)); }); });
   base = `http://127.0.0.1:${port}/api`;
   api = spawn(process.execPath, ["src/server.ts"], { cwd: join(root, "api"), stdio: "ignore",
-    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben}`, API_PORT: String(port), NATS_URL: "", AI_URL: "http://127.0.0.1:9" } }); // the first of ALLOWED_USERS is the owner
+    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", LANGFUSE_LINK: "http://traces.test/project/books/", ALLOWED_USERS: `${ann},${ben}`, API_PORT: String(port), NATS_URL: "", AI_URL: "http://127.0.0.1:9" } }); // the first of ALLOWED_USERS is the owner
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base + "/me", { headers: { "tailscale-user-login": ann } })).ok) return; } catch {} await new Promise((r) => setTimeout(r, 100)); }
   throw new Error("The api did not start");
 });
@@ -100,4 +100,9 @@ test("the same words in another conversation are another question, and other rea
   assert.equal((await call(ben, "/examples")).status, 403);
   assert.equal((await decide(p, { status: "rejected" }, ben)).status, 403);
   assert.equal((await call(ann, "/examples?offset=-1")).status, 400);
+});
+
+test("an answer links to its own trace inside the project, and not to the list of all traces", async () => {
+  const run = await answer("What is a trace?");
+  assert.equal((await call(ann, "/reviews")).data.next.trace, `http://traces.test/project/books/traces/${run.replaceAll("-", "")}`);
 });

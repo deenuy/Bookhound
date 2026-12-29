@@ -15,7 +15,7 @@ const CHOSEN = `coalesce((SELECT e.chosen FROM evaluations e WHERE e.run_id = r.
 
 /** Where a browser opens the trace of an answer. Langfuse has its own sign-in. The address that the services use is often not one that a browser can reach. */
 const LANGFUSE = (process.env.LANGFUSE_LINK ?? "").replace(/\/+$/, "");
-const trace = (run: string) => (/^https?:\/\//.test(LANGFUSE) ? `${LANGFUSE}/trace/${run.replaceAll("-", "")}` : null);
+const trace = (run: string) => (/^https?:\/\//.test(LANGFUSE) ? `${LANGFUSE}/traces/${run.replaceAll("-", "")}` : null);
 
 /** The step that finished before the one that failed. The same step fails for different reasons after different ones. */
 const before = (steps: { name: string }[], failed: string) => { const i = steps.findIndex((s) => s.name === failed); return i > 0 ? steps[i - 1].name : "start"; };
