@@ -136,6 +136,8 @@ def test_parts_are_answered_alone_when_the_whole_is_refused(named):
     r = ask("According to Orla Penhallow, how does fusion work, and what does tea cost?", Scope("me"))
     assert r["answer"] == "Fusion uses ranks because raw scores differ [1].\n\nThe passages I read do not cover this part: the price of tea."
     assert r["checks"]["answered"] and r["checks"]["claims"] == 1  # the line about the gap is not a claim
+    alone = [b["messages"][-1]["content"] for b in SEEN if "Answer only this part" in json.dumps(b)]
+    assert len(alone) == 2 and all(x.startswith("Question: q\nAnswer only this part") for x in alone)  # a bare "techniques recommended" fits any subject
 
 
 def test_a_refusal_says_what_was_searched(named):

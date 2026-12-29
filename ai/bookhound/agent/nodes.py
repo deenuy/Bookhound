@@ -217,8 +217,10 @@ def write(s: State) -> State:
         text = offline.write(s["question"], [e["text"] for e in s["evidence"]])
         return {"answer": _framed(text, [], n) if text else _refusal(s)}
 
-    def prompt(question: str) -> str:
-        return f"Question: {question}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(n)}"
+    def prompt(question: str, part: str = "") -> str:
+        # A part is a short phrase such as "techniques recommended". Without the question it belongs to, passages about anything fit it.
+        only = f"\nAnswer only this part of it, meant as in the question: {part}\nThe other parts are answered elsewhere, so leave them out. If the passages do not answer this part, reply with exactly NOT_FOUND." if part else ""
+        return f"Question: {question}{only}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(n)}"
 
     asked = prompt(s["question"])
     if critique:
@@ -236,7 +238,7 @@ def write(s: State) -> State:
     if not critique and _refuses(text) and len(s["parts"]) > 1:
         # One part without evidence can turn the whole answer into a refusal. Asked alone, the other parts are answered.
         _step("write", "Answering each part by itself")
-        alone = [(p, "".join(models.stream_text("write", prompts.get("write"), prompt(p))).strip()) for p in s["parts"][:4]]
+        alone = [(p, "".join(models.stream_text("write", prompts.get("write"), prompt(s["question"], p))).strip()) for p in s["parts"][:4]]
         good, bad = [a for _, a in alone if not _refuses(a)], [p.rstrip(" .?") for p, a in alone if _refuses(a)]
         if good:
             text, gaps = "\n\n".join(good), bad
