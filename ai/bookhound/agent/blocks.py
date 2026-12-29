@@ -229,14 +229,15 @@ class Maker:
         if said := self.all_said(f.get("summary")):
             out.append(Summary(sentences=said))
         if (d := f.get("definition")) and (s := self.said(d)) and isinstance(d.get("term"), str) and d["term"].strip():
-            out.append(Definition(term=NUMBERS.sub("", d["term"]).strip(), definition=s.text, citations=s.citations))
+            term = NUMBERS.sub("", d["term"]).strip()
+            out.append(Definition(term=term[:1].upper() + term[1:], definition=s.text, citations=s.citations))
         if t := self.table(f.get("table"), list(things)):
             out.append(t)
         if steps := self.all_said(f.get("steps")):
             out.append(Steps(items=steps))
         before = {s.text.lower() for b in out for s in statements(b)}
         if more := [s for s in self.all_said(f.get("details")) if s.text.lower() not in before]:
-            out.append(Markdown(text="\n".join(f"- {_cited(s.text, s.citations)}" for s in more), citations=[c for s in more for c in s.citations]))
+            out.append(Markdown(text="\n".join(f"- {s.text} {_marks(s.citations)}".rstrip() for s in more), citations=[c for s in more for c in s.citations]))
         out += [q for x in (f.get("quotes") or []) if (q := self.quote(x))]
         order = KINDS[kind].allowed
         return sorted(out, key=lambda b: order.index(b.type) if b.type in order else len(order))
@@ -284,9 +285,13 @@ def markdown(text: str, evidence: list[dict], own: bool = False) -> Markdown:
 
 # --- what the rest of the program asks of blocks
 
+def _marks(citations: list[CitationRef]) -> str:
+    return "".join(f"[{c.n}]" for c in citations)
+
+
 def _cited(text: str, citations: list[CitationRef]) -> str:
     """The numbers stand before the full stop, where every answer has them."""
-    if not (marks := "".join(f"[{c.n}]" for c in citations)):
+    if not (marks := _marks(citations)):
         return text
     end = text[-1] if text[-1] in ".!?" else ""
     return f"{text.removesuffix(end)} {marks}{end}"

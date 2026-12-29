@@ -8,7 +8,7 @@ import css from "./Blocks.module.css";
 
 /** Draws one citation. `before` is the number of the one just before it. */
 export type Draw = (n: number, key: string, before?: number) => ReactNode;
-type Of<T extends Block["type"]> = { b: Extract<Block, { type: T }>; cite: Draw; small?: boolean };
+type Of<T extends Block["type"]> = { b: Extract<Block, { type: T }>; cite: Draw; small?: boolean; alone?: boolean };
 
 const Refs = ({ of, cite }: { of?: Ref[]; cite: Draw }) => <>{of?.map((c, i) => cite(c.n, `${c.n}`, of[i - 1]?.n))}</>;
 const Statement = ({ s, cite }: { s: Said; cite: Draw }) => <><Line text={s.text} /><Refs of={s.citations} cite={cite} /></>;
@@ -45,12 +45,12 @@ const DRAWN: { [T in Block["type"]]: ComponentType<Of<T>> } = {
   book_list: ({ b, cite }) => <ul className={css.books}>{b.items.map((d) => <BookCard key={d.document_id} d={d} cite={cite} />)}</ul>,
   steps: ({ b, cite }) => <ol className={css.steps}>{b.items.map((s, i) => <li key={i}><Statement s={s} cite={cite} /></li>)}</ol>,
   abstain: ({ b }) => <div className={css.abstain}><Icon name="search" /><div><b>{b.reason}</b><p>{b.library_boundary}</p></div></div>,
-  markdown: ({ b, cite, small }) => (b.own ? <p className={css.own}>{b.text.split("\n\n").map((t, i) => <span key={i}>{t} </span>)}</p> : <Prose text={b.text} cite={cite} small={small} />),
+  markdown: ({ b, cite, small, alone }) => (b.own ? <p className={alone ? undefined : css.own}>{b.text.split("\n\n").map((t, i) => <span key={i}>{t} </span>)}</p> : <Prose text={b.text} cite={cite} small={small} />),
 };
 
 export function Blocks({ blocks, cite, small }: { blocks: Block[]; cite: Draw; small?: boolean }) {
   return <div className={small ? `${css.blocks} ${css.small}` : css.blocks}>{blocks.map((b, i) => {
-    const One = DRAWN[b.type] as ComponentType<{ b: Block; cite: Draw; small?: boolean }>;
-    return <div key={i} data-block={b.type}><One b={b} cite={cite} small={small} /></div>;
+    const One = DRAWN[b.type] as ComponentType<{ b: Block; cite: Draw; small?: boolean; alone: boolean }>;
+    return <div key={i} data-block={b.type}><One b={b} cite={cite} small={small} alone={blocks.length === 1} /></div>;
   })}</div>;
 }

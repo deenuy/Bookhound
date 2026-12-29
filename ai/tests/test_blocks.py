@@ -151,7 +151,7 @@ def filled(live, monkeypatch):  # noqa: F811
 def test_a_topical_question(filled):
     r, events = filled("Why does fusion use ranks?", form(summary=[say("Fusion adds reciprocal ranks.", 1)], steps=[], details=[say("Raw scores can not be added.", 1)], quotes=[]))
     assert [b["type"] for b in r["answer_blocks"]] == ["summary", "markdown"] and r["checks"]["claims"] == 2
-    assert r["answer"] == "Fusion adds reciprocal ranks [1].\n\n- Raw scores can not be added [1]."
+    assert r["answer"] == "Fusion adds reciprocal ranks [1].\n\n- Raw scores can not be added. [1]"
     assert r["checks"]["measured"]["format_compliance"] is True and r["checks"]["labels"]["answer_kind"] == "topical"
     kept = db.one("SELECT answer, answer_blocks FROM agent_runs WHERE id=%s", (r["id"],))
     assert kept["answer"] == r["answer"] and kept["answer_blocks"] == r["answer_blocks"]
@@ -200,9 +200,11 @@ def test_what_the_library_does_not_hold(filled):
 
 
 @pytest.mark.parametrize("first", ["The provided passages do not contain information on apple trees.", "NOT_FOUND"])
-def test_an_answer_that_opens_with_what_is_missing_is_a_refusal(filled, first):
-    r, _ = filled("How do I prune an apple tree?", form(summary=[say(first, 1), say("Fusion uses ranks.", 1)], steps=[], details=[], quotes=[]), query="search ranking")
-    assert [b["type"] for b in r["answer_blocks"]] == ["abstain"]
+def test_an_answer_that_opens_with_what_is_missing_is_a_refusal(filled, first, monkeypatch):
+    from bookhound.agent import nodes
+    monkeypatch.setattr(nodes, "SHOW_EVERY", 0)
+    r, events = filled("How do I prune an apple tree?", form(summary=[say(first, 1), say("Fusion uses ranks.", 1)], steps=[], details=[], quotes=[]), query="search ranking")
+    assert [b["type"] for b in r["answer_blocks"]] == ["abstain"] and not [e for e in events if e.get("draft")]  # and the reader never saw the sentence
 
 
 def test_a_sentence_about_what_is_missing_is_left_out(filled):

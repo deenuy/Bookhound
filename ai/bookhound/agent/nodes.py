@@ -264,6 +264,7 @@ def write(s: State) -> State:
 
 REFUSED = object()
 NO_ANSWER = re.compile(r'[^\[\]]*(?:\[\s*\{\s*)?[^\[\]]*"text"\s*:\s*"\s*NOT_FOUND')  # as the first text of the form
+MAY_REFUSE = re.compile(r"(?:NOT|based on|the|these|your|none)\b", re.I)
 SHOW_EVERY = 0.12  # seconds between two looks at a form that is being written
 
 
@@ -285,7 +286,11 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
                     return REFUSED
                 if show and (now := time.monotonic()) - looked > SHOW_EVERY:
                     looked = now
-                    if (half := blocks.dump(maker.make(kind, blocks.half(text), things))) and half != shown:
+                    so_far = blocks.half(text)
+                    # A sentence that may still turn out to be a refusal is not shown until it is clear.
+                    if (first := next(blocks.texts(so_far), "")) and (REFUSES.match(first) or (len(first) < 80 and MAY_REFUSE.match(first))):
+                        continue
+                    if (half := blocks.dump(maker.make(kind, so_far, things))) and half != shown:
                         shown = half
                         emit({"type": "blocks", "blocks": half, "draft": True})
             f = form.model_validate_json(text).model_dump()
@@ -385,7 +390,9 @@ def _books(s: State, kind: str) -> State:
     where, params = scope.where()
     pages: dict[int, list[int]] = {}
     for i, e in enumerate(s["evidence"], 1):
-        pages.setdefault(e["document_id"], []).append(i)
+        mine = pages.setdefault(e["document_id"], [])
+        if e["page"] not in {s["evidence"][k - 1]["page"] for k in mine}:
+            mine.append(i)
     ids = list(n.documents) if n and not about else list(dict.fromkeys([*pages, *(d["id"] for d in search.search_library(about or s["question"], scope, k=8))]))[:12]
     rows = {r["id"]: r for r in db.rows(f"SELECT d.id, d.title, d.authors, d.year, d.summary FROM documents d WHERE {where} AND d.id = ANY(%(ids)s)", params | {"ids": ids})}
     found = [rows[i] for i in ids if i in rows]
