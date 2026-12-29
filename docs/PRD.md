@@ -108,7 +108,7 @@ The automated tests are in `api/test/markdown.test.ts` and `ai/tests/`. Whether 
 
 ## Answers that fit the question
 
-**State:** built on a branch, switched with `ANSWER_MODE`. It is released only when it passes the comparison with running text below.
+**State:** released in version 0.7.0. `ANSWER_MODE=prose` gives running text as before. The comparison with running text below says whether it stays the default.
 
 ### The need
 
@@ -149,7 +149,7 @@ A follow-up such as "and for papers?" takes the kind of the question before it.
 
 - `ai/tests/test_blocks.py` has one question of each kind, the broken forms, and the sources and quotations that have to be dropped. `web/test/answer.test.ts` has the page's side.
 - **Format compliance** on the Quality page is the share of answers with the form their question asks for. Running text in its place counts against it. The goal is 95%.
-- The comparison with running text, `make eval-visual-ab`, asks the same questions both ways and compares the screens. Blocks are released when all of this holds: preferred in 60% of the pairs that are no tie, at least 30% fewer words on the screen, the answer in view without scrolling in 90%, running text needed in at most 5%, citations and support no worse than 2 points, no more questions declined, and at most 10% slower.
+- The comparison with running text, `make eval-visual-ab`, asks the same questions both ways and compares the screens. Blocks stay the default when all of this holds: preferred in 60% of the pairs that are no tie, at least 30% fewer words on the screen, the answer in view without scrolling in 90%, running text needed in at most 5%, citations and support no worse than 2 points, no more questions declined, and at most 10% slower.
 
 ### Left out
 
