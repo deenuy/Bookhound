@@ -182,7 +182,8 @@ def test_a_stored_run_holds_codes_and_numbers_only(library, sample_set):
 def test_a_second_run_of_the_same_set_is_compared_with_the_first(library, sample_set):
     first = run.run()
     second = run.run()
-    assert second["config"]["run"]["comparable_with"] == {"first": first["id"], "previous": first["id"]}
+    oldest = first["config"]["run"]["comparable_with"]["first"] or first["id"]  # another test may have measured this set before
+    assert second["config"]["run"]["comparable_with"] == {"first": oldest, "previous": first["id"]}
     paired = second["metrics"]["paired"]
     assert paired["first"]["held_out"]["hybrid"]["ndcg@10"]["verdict"] in {"too few books to judge", "better", "worse", "no clear difference"}
     assert first["metrics"]["held_out"]["hybrid"]["ndcg@10"]["mean"] == second["metrics"]["held_out"]["hybrid"]["ndcg@10"]["mean"], "the same questions give the same scores"
