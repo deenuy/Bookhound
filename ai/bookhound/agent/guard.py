@@ -38,6 +38,8 @@ CHANGES = re.compile(r"\b(?:(?:shares?|stocks?|closing|opening|gold|oil|bitcoin|
 # "Why did share prices fall yesterday, as the book explains it?" is for the model to sort.
 EXPLAINS = re.compile(r"\b(?:why|explain\w*|according to|books?|chapters?|papers?|authors?|how (?:do|does|did|are|can|could|should|to))\b", re.I)
 
+BACK = re.compile(r"\b(?:this|that|these|those|it|them|above|(?:the|your) (?:last |previous )?(?:answer|table|list|summary|passage|paragraph|page|chapter|section))\b", re.I)
+
 
 def by_rule(question: str) -> Outside | None:
     """Only what is plain. A rule that catches more would turn away questions about finance or the climate, which books do answer."""
@@ -60,6 +62,7 @@ def outside(question: str, earlier: list[str] = (), book_open: bool = False) -> 
         _log.warning("guard.failed", exc=e, component="agent", code=errors.classify(e).code)
         return None
     # "Translate that into French" after an answer, or "translate this paragraph" with a book open, asks for the books' text in another form.
-    if about == "task" and (earlier or book_open):
+    # "Book me a flight" does not point back at anything, so it is turned away there too.
+    if about == "task" and (earlier or book_open) and BACK.search(question):
         return None
     return None if about == "books" else about

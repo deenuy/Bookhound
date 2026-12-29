@@ -11,6 +11,13 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 - **Added a friendly line before and after each answer.** Ask tells you at once that it is looking, now and then with your name, and closes with a word that fits the result. If an answer takes long, it says so once, and if it fails, it says sorry. The answer itself, its sources and its checks stay the same. It is off until the owner sets `FEATURE_WARMTH=on`, and it needs `PERSONALISE_ASK=on`.
 - **Added Warmth and Your name to the page Personalise Ask Bookhound.** Choose Off, Light or Warm, and what to call you.
 
+### Bug Fixes
+
+- **Fixed questions that were turned away showing "No fault found" on the Quality page.** They now say "Turned away", and a question back to you says "Asked back". Neither counts as something that needs a look.
+- **Fixed the guardrail turning away requests about the answer you just got.** You can ask to translate or rewrite an answer or a page of the open book.
+- **Fixed an opened conversation being hard to read on a phone.**
+- **Fixed the note about the connection covering the question box for a few seconds.**
+
 ## What's New in Bookhound 0.10.0 - 2026-12-29
 
 ### New Features

@@ -79,3 +79,4 @@ def test_a_task_that_reshapes_the_answer_or_the_open_book_is_not_turned_away(mon
     assert guard.outside("Translate that into French", earlier=["Why does fusion use ranks?"]) is None
     assert guard.outside("Translate this paragraph", book_open=True) is None
     assert guard.outside("Translate that into French") == "task"
+    assert guard.outside("Book me a flight to Lisbon", earlier=["Why does fusion use ranks?"]) == guard.outside("Book me a flight to Lisbon", book_open=True) == "task"
