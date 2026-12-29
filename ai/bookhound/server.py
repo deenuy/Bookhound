@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Match
 
 from . import db, errors, evals, lifecycle, log, measures, tracing
-from .agent import ask, live
+from .agent import ask, authors, live, spelling
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
 from .llm import models
@@ -186,6 +186,17 @@ def do_ask(body: AskIn, x_user: str = Header()):
             (_log.error if err.code == "INTERNAL" else _log.warning)("ask.failed", exc=e, code=err.code)
             run.fail(ask_failure_text(err, rid))
     return _events(live.begin(x_user, work))
+
+
+class NamesIn(BaseModel):
+    text: str = Field(max_length=2000)
+    notebook_id: int | None = None
+
+
+@app.post("/names/check")
+def check_names(body: NamesIn, x_user: str = Header()):
+    """Names and titles in a question that is still being written, and look like ones in the library. Nothing is stored, and the text is not logged."""
+    return {"suggestions": spelling.check(body.text, authors.catalogue(Scope(x_user, for_ai=True, notebook_id=body.notebook_id)))}
 
 
 def _events(run: live.Live) -> StreamingResponse:

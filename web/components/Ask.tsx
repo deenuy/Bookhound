@@ -9,6 +9,7 @@ import { Cite } from "./Cite";
 import { Export } from "./Export";
 import { Feedback } from "./Feedback";
 import { Icon, type IconName } from "./Icon";
+import { NameCheck } from "./NameCheck";
 import { Copy, Prose } from "./Prose";
 import { Problem, Type } from "./ui";
 import look from "./Ask.module.css";
@@ -109,6 +110,7 @@ export function Ask({ initial, run, scope, notebook, page, onCite, onSaved }: { 
       </li>)}</ul>}
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q.query}><button type="button" data-click="follow-up" title={q.query} onClick={() => ask(q.query)}><Icon name="follow" />{q.label}</button></li>)}</ul>}
       <Problem text={error} />
+      {!scope && !busy && <NameCheck text={text} notebook={notebook} onUse={setText} />}
       <form className={look.box} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Question"
           placeholder={turns.length ? "Ask a follow-up" : scope ? "Ask about this document" : "Ask your library a question"}

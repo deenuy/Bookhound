@@ -71,6 +71,7 @@ export async function ai(app: FastifyInstance) {
   app.get<{ Params: { id: string; page: string } }>("/epub/:id/:page", forward((r) => `/epub/${Number(r.params.id) || 0}/${Number(r.params.page) || 0}`));
   app.get<{ Params: { id: string }; Querystring: { name?: string } }>("/epub/:id/image", forward((r) => `/epub/${Number(r.params.id) || 0}/image?name=${encodeURIComponent(r.query.name ?? "")}`));
   app.post("/ask", forward(() => "/ask"));
+  app.post("/names/check", { bodyLimit: 16_000 }, forward(() => "/names/check", { timeout: POLL_TIMEOUT })); // while a question is written
   app.get<{ Params: { id: string } }>("/runs/:id/live", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/live`));
   app.post<{ Params: { id: string } }>("/runs/:id/stop", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/stop`));
   app.get("/health", forward(() => "/health"));
