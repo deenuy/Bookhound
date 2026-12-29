@@ -222,5 +222,22 @@ test("A reader reviews their own answers, and only those", async () => {
   assert.deepEqual([data.next, data.waiting, data.done, data.good, data.paths, data.modes], [null, 0, 1, 0, [{ name: "plan > act", n: 1 }], [{ name: "table not found", n: 1 }]]);
   await call(direct, ann, `/reviews/${run}`, "PUT", { good: true, step: "act" }); // a changed mind leaves no trace of the mistake
   assert.deepEqual((await call(direct, ann, "/reviews")).data.paths, []);
+  // The verdict is on its way to Langfuse in the newest state only, without the note.
+  assert.deepEqual(await q(`SELECT name, value, kind FROM score_outbox WHERE run_id = $1 ORDER BY name`, [run]), [{ name: "reader: failed first", value: "nothing", kind: "CATEGORICAL" }, { name: "reader: good", value: "1", kind: "BOOLEAN" }]);
   await q(`DELETE FROM agent_runs WHERE id = $1`, [run]);
+});
+
+test("What the evaluators said is shown after the person has decided, and says why the answer was picked", async () => {
+  const [plain, picked] = [randomUUID(), randomUUID()];
+  for (const id of [plain, picked]) await q(`INSERT INTO agent_runs (id, user_id, question, answer) VALUES ($1, $2, 'Why?', 'Because.')`, [id, ann]);
+  await q(`INSERT INTO evaluations (run_id, evaluator, version, status, verdicts, chosen, why) VALUES ($1, 'code', '1', 'done', '{"cited":"pass"}', 'disagreement', ''), ($1, 'judge', '1', 'done', '{"acceptable":"fail"}', NULL, 'OPINION')`, [picked]);
+  const before = (await call(direct, ann, "/reviews")).data;
+  assert.deepEqual([before.next.id, before.next.chosen], [picked, "disagreement"]);
+  assert.ok(!JSON.stringify(before).includes("OPINION"), "an opinion seen first would lead the person");
+  const { data } = await call(direct, ann, `/reviews/${picked}`, "PUT", { good: false, step: "write", note: "x" });
+  assert.deepEqual(data.evaluators.map((e: any) => [e.evaluator, e.verdicts.acceptable, e.why]), [["judge", "fail", "OPINION"]]);
+  assert.equal((await q(`SELECT chosen FROM reviews WHERE run_id = $1`, [picked]))[0].chosen, "disagreement");
+  await call(direct, ann, `/reviews/${plain}`, "PUT", { good: true });
+  assert.equal((await q(`SELECT chosen FROM reviews WHERE run_id = $1`, [plain]))[0].chosen, "reader");
+  await q(`DELETE FROM agent_runs WHERE id = ANY($1::uuid[])`, [[plain, picked]]);
 });

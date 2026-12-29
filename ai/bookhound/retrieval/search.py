@@ -27,16 +27,17 @@ class Scope:
     topic: str | None = None
     year_from: int | None = None
     notebook_id: int | None = None
+    documents: tuple[int, ...] = ()  # only these, for example the books of one author
 
     def where(self) -> tuple[str, dict]:
         sql = ["d.collection IN (SELECT name FROM collections WHERE (members='{}' OR %(user)s = ANY(members))" + (" AND ai_enabled)" if self.for_ai else ")")]
         for value, clause in ((self.document_id, "d.id = %(document_id)s"), (self.doc_type, "d.doc_type = %(doc_type)s"),
-                              (self.topic, "%(topic)s = ANY(d.topics)"), (self.year_from, "d.year >= %(year_from)s"),
+                              (self.topic, "%(topic)s = ANY(d.topics)"), (self.year_from, "d.year >= %(year_from)s"), (self.documents, "d.id = ANY(%(documents)s)"),
                               (self.notebook_id, "d.id IN (SELECT n.document_id FROM notebook_documents n JOIN notebooks b ON b.id=n.notebook_id WHERE b.id = %(notebook_id)s AND b.user_id = %(user)s)")):
             if value:
                 sql.append(clause)
         return " AND ".join(sql), {"user": self.user, "document_id": self.document_id, "doc_type": self.doc_type,
-                                   "topic": self.topic, "year_from": self.year_from, "notebook_id": self.notebook_id}
+                                   "topic": self.topic, "year_from": self.year_from, "notebook_id": self.notebook_id, "documents": list(self.documents)}
 
 
 @dataclass

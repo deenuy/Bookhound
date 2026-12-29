@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from ..retrieval.search import Scope
 from ..tools import ToolCall
+from .authors import Named
 
 
 class Plan(BaseModel):
@@ -38,6 +39,8 @@ class State(TypedDict, total=False):
     history: list[dict]
     scope: Scope
     page: int | None
+    earlier: list[str]  # the questions of this conversation, newest first
+    named: Named | None  # whose words the question asks for
     started: float
     checked: float  # when the last check of the answer ended
     simple: bool
@@ -47,7 +50,10 @@ class State(TypedDict, total=False):
     tried: list[str]
     evidence: list[dict]
     rounds: int
+    first_found: int  # passages after the first round, so that the gain of the later ones can be told
     revisions: int
     answer: str
+    draft: str  # the answer as the model wrote it, without the lines that code adds
+    gaps: list[str]  # parts that were asked by themselves and are not covered
     checks: dict
     follow_ups: bool

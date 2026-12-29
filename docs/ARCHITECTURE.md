@@ -54,7 +54,8 @@ Details that matter in use:
 
 ```mermaid
 flowchart LR
-  plan --> act --> reflect
+  author -->|several people fit| reader[question to the reader]
+  author --> plan --> act --> reflect
   reflect -->|gaps| act
   reflect -->|enough| write --> verify
   verify -->|unsupported claims| write
@@ -64,12 +65,26 @@ flowchart LR
 
 | Pattern | Where |
 | --- | --- |
+| Entity resolution | `author` finds whose words are asked for, by comparing names with the catalogue. No model is involved |
 | Planning | `plan` splits the question into parts and chooses tools |
 | Tool use | `act` runs read-only tools inside the reader's permissions |
-| Reflection | `reflect` looks for gaps, `verify` checks each claim against the passage it cites |
+| Reflection | `reflect` looks for gaps, and a new round needs new words or goes through the titles of books. `verify` checks each claim against the passage it cites, and each named person against the authors |
 | Specialised roles | Planner, researcher, writer and checker each have their own prompt and their own eval |
 
-The path is fixed and the model fills in the content. Limits are two extra research rounds, one revision, fourteen passages and three minutes.
+The path is fixed and the model fills in the content. Limits are two extra research rounds, one revision, fourteen passages and three minutes. They are checked in code before each new round.
+
+**When a question names an author** (`agent/authors.py`), such as "According to ..." or "What does ... say":
+
+| The name | What happens |
+| --- | --- |
+| Is written as in the catalogue | Only the books by that person are searched, with the topic as search words |
+| Has a small slip, no middle name or only the surname, and fits one person | The same, and the answer starts by saying how the name was read |
+| Fits several people | A title in the question or an earlier question of the conversation decides. Otherwise the run ends with a question to the reader and a button for each author, before any model is used |
+| Fits nobody | The whole library is searched, the answer says so, and no statement may be credited to that person |
+
+Likeness only makes candidates. Two spellings in the catalogue are never joined, except for accents. Names come through the reader's scope, so an author whose books are closed to a reader is never offered.
+
+**When the evidence covers only a part**, the whole question is tried first. If that ends in a refusal, each part is asked by itself, and the parts without evidence are named. A refusal says what was searched.
 
 **Memory**
 
@@ -208,6 +223,7 @@ The api writes notices and reminders to Postgres and sends them to the browser o
 
 ## What is not done yet
 
+- How far the two evaluators of finished answers agree with a person is not known yet. The experiment is in [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md), and the way from a thumb to a test question is a proposal in [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md).
 - No BM25. Decision 2 explains why it is next.
 - The services run on one Mac mini, and the tests run on Linux. The full desktop app has had little testing.
 - No learned ranker. There is not enough click data to train one.
@@ -227,6 +243,7 @@ New to LangGraph or Langfuse? Start with [TRACING-GUIDE.md](TRACING-GUIDE.md).
 | Search | `retrieval/search.py`: words and meaning side by side, then fusion, an optional reranker and the explanation | `search page`, or a step of an answer |
 | Recommendations | `retrieval/recommend.py`: interests, five generators side by side, ranking, diversity | `recommend` |
 | Answers | `agent/graph.py`: plan, act, reflect, write, verify, suggest | `ask_bookhound`. Its id is the run's id in Postgres, and one session holds a conversation |
-| Evaluation | None, it runs the graphs above | `eval: ...`, with every metric as a score. Each graded answer also carries `eval: passed` |
+| Tests | None, it runs the graphs above | `eval: ...`, with every metric as a score. Each graded answer also carries `eval: passed` |
+| Evaluation of finished answers | `evaluate.py`: load, checks by code, an analyst and a judge side by side, each a graph of its own, then compare. Off until `JUDGE_MODEL` is set | `evaluate`. Its scores go on the trace of the answer |
 
 `tracing.step` turns a node into a span and records counts, never content. A run that stops to make room for a question ends early without being marked as an error.

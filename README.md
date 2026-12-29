@@ -15,7 +15,7 @@ Bookhound is a private search engine and research assistant for your own books a
 
 It is also built for learning. Search, an LLM agent, recommendations and evals work together here in code that is short enough to read, and you can change one part and measure what happened.
 
-**Status:** version 0.5.6, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
+**Status:** version 0.6.0, early. The server side runs on a Mac mini, and the tests run on Linux. The Mac app has had little testing. Reports are welcome.
 
 [What it does](#what-it-does) · [Stack](#the-stack) · [Structure](#project-structure) · [Prerequisites](#prerequisites) · [Clone and start](#clone-and-start) · [Add your files](#add-your-files-and-use-them) · [Learn and practise](#learn-and-practise) · [Other AI tools](#use-your-library-from-other-ai-tools) · [Guides](#guides) · [Security](#security) · [Credits](#credits)
 
@@ -227,7 +227,7 @@ These need a chat model, so use your own library.
 
 | Try this | Where | See the effect |
 | --- | --- | --- |
-| Follow plan, act, reflect, write and verify | `agent/graph.py`, `agent/nodes.py` | `uv run bookhound draw-graphs` draws every graph |
+| Follow author, plan, act, reflect, write and verify | `agent/graph.py`, `agent/nodes.py` | `uv run bookhound draw-graphs` draws every graph |
 | Write a second version of a prompt | Copy `prompts/write/v1.md` to `v2.md` | `uv run bookhound eval answers --prompt write=v2` |
 | Give the agent another read-only tool | `tools/` | Ask a question that needs it |
 | Compare two chat models | `CHAT_MODEL` in `.env` | `uv run bookhound eval answers` |

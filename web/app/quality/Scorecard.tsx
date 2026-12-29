@@ -1,0 +1,94 @@
+"use client";
+import Link from "next/link";
+import { Problem, useApi } from "@/components/ui";
+import { GOAL_STATES, inUnit, of, plural, share, target, type Evaluator, type Scorecard as Card } from "./model";
+import { Badge, Stat } from "./parts";
+
+/** Each measure with its target and its value now. A target is a proposal and never looks like a result, and what nobody measured says what it needs. */
+export function Scorecard() {
+  const { data, error } = useApi<Card>("/quality/scorecard");
+  if (!data) return error ? <Problem text={error} /> : <p className="quiet" role="status">Loading the figures…</p>;
+  const { goals } = data, measured = goals.filter((g) => g.value !== null).length;
+  const has = (s: string) => goals.filter((g) => g.state === s).length;
+  return (
+    <>
+      <section className="qp-card" aria-labelledby="qp-targets">
+        <header className="qp-head"><h2 id="qp-targets">Targets and results</h2><span className="quiet">Your last {data.days} days, or the last test</span></header>
+        <dl className="qp-stats">
+          <Stat name="Measured" value={of(measured, goals.length)} />
+          <Stat name="Target met" value={has("met")} />
+          <Stat name="Target missed" value={has("missed")} />
+          <Stat name="Too few to judge" value={has("few")} note={`Fewer than ${data.enough} cases. The value is shown, but it can still move a lot.`} />
+        </dl>
+        <div className="qp-scroll">
+          <table className="qp-stack">
+            <thead><tr><th scope="col">Area</th><th scope="col">Measure</th><th scope="col" className="qp-num">Now</th><th scope="col" className="qp-num">Proposed target</th><th scope="col">State</th><th scope="col">Where the value comes from</th></tr></thead>
+            <tbody>{goals.map((g, i) => (
+              <tr key={g.name}>
+                <td data-label="Area">{goals[i - 1]?.dimension === g.dimension ? <span className="quiet qp-same">{g.dimension}</span> : g.dimension}</td>
+                <th scope="row">{g.name}</th>
+                <td className="qp-num" data-label="Now">{inUnit(g.value, g.unit)}</td>
+                <td className="qp-num" data-label="Proposed target">{target(g)}</td>
+                <td data-label="State"><Badge tone={GOAL_STATES[g.state].tone}>{GOAL_STATES[g.state].words}</Badge></td>
+                <td className="quiet" data-label="Source">{g.value === null ? <>Needs: {g.needs}</> : `${g.source}, ${plural(g.n, "case")}`}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="quiet">The targets are proposals. What the checking model says about answers is an estimate until it has been compared with a person, which <Link href="/quality?tab=evaluations#checker">Evaluations</Link> shows.</p>
+      </section>
+      <Evaluators card={data} />
+      {data.unsent > 0 && <p className="qp-warn">{plural(data.unsent, "score")} could not be sent to Langfuse yet. They are kept here and tried again.</p>}
+    </>
+  );
+}
+
+const ABOUT = {
+  analyst: { name: "Error analyst", asks: "Where did it go wrong first, if it did?" },
+  judge: { name: "Judge", asks: "Is the answer right, as far as the passages show?" },
+};
+const CRITERIA: Record<string, string> = { acceptable: "Acceptable", right_author: "Right author", supported: "Supported", every_part: "Every part answered", refusal_justified: "Refusal justified" };
+
+/** What two models say about finished answers. A model's verdict is an opinion, so how far it agrees with a person stands beside it. */
+function Evaluators({ card }: { card: Card }) {
+  const e = card.evaluators;
+  return (
+    <section className="qp-card" aria-labelledby="qp-evaluators">
+      <header className="qp-head"><h2 id="qp-evaluators">AI evaluators</h2>{!e ? <Badge tone="none">Off</Badge> : <span className="quiet">{plural(e.answers, "answer")} evaluated</span>}</header>
+      {!e ? <>
+        <p className="quiet">Two models read finished answers when the computer is free, each without seeing the other. They are off, so there are no results. <code>JUDGE_MODEL</code> in the settings file turns them on.</p>
+        <div className="qp-scroll"><table className="qp-stack">
+          <thead><tr><th scope="col">Evaluator</th><th scope="col">Its question</th><th scope="col">What you will see here</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">{ABOUT.analyst.name}</th><td data-label="Its question">{ABOUT.analyst.asks}</td><td data-label="Shows">The first step that failed and the kind of failure, counted</td></tr>
+            <tr><th scope="row">{ABOUT.judge.name}</th><td data-label="Its question">{ABOUT.judge.asks}</td><td data-label="Shows">Pass, fail or unclear for each criterion</td></tr>
+            <tr><th scope="row">Both, against a person</th><td data-label="Its question">Can they be trusted?</td><td data-label="Shows">Good answers accepted, bad answers caught, and how often they differ</td></tr>
+          </tbody>
+        </table></div>
+        <p className="quiet">Your own labels come first, because they are the ruler: <Link href="/review">Review answers</Link>.</p>
+      </> : <>
+        {e.evaluators.map((x) => <Verdict key={x.name} x={x} enough={card.enough} />)}
+        <dl className="qp-stats">
+          <Stat name="They differ" value={share(...e.differ)} sub={`${of(...e.differ)} answers that both read`} note="On the questions that both answer. A person looks at these first." />
+          <Stat name="Fails first, most often" value={e.steps[0]?.[0] ?? "none"} sub={e.steps[0] && plural(e.steps[0][1], "answer")} />
+          <Stat name="Most common failure" value={e.failures[0]?.[0] ?? "none"} sub={e.failures[0] && plural(e.failures[0][1], "answer")} />
+        </dl>
+      </>}
+    </section>
+  );
+}
+
+function Verdict({ x, enough }: { x: Evaluator; enough: number }) {
+  const trust = ([part, whole]: [number, number]) => (whole < enough ? `too few to say (${of(part, whole)})` : `${share(part, whole)} (${of(part, whole)})`);
+  return (
+    <div className="qp-part">
+      <h3>{ABOUT[x.name].name} <span className="quiet">{ABOUT[x.name].asks}</span></h3>
+      <p className="quiet">{x.model ?? "No model yet"}. {plural(x.done, "answer")} read{x.failed > 0 && `, ${x.failed.toLocaleString()} without a verdict because the model failed`}{x.skipped > 0 && `, ${x.skipped.toLocaleString()} left out`}.</p>
+      {x.done > 0 && <div className="qp-scroll"><table className="qp-stack">
+        <thead><tr><th scope="col">Criterion</th><th scope="col" className="qp-num">Pass</th><th scope="col" className="qp-num">Fail</th><th scope="col" className="qp-num">Unclear</th></tr></thead>
+        <tbody>{Object.entries(x.verdicts).map(([k, v]) => <tr key={k}><th scope="row">{CRITERIA[k] ?? k}</th><td className="qp-num" data-label="Pass">{v.pass}</td><td className="qp-num" data-label="Fail">{v.fail}</td><td className="qp-num" data-label="Unclear">{v.unclear}</td></tr>)}</tbody>
+      </table></div>}
+      <p className="quiet">Against a person, on answers chosen at random: good answers accepted {trust(x.accepted)}, bad answers caught {trust(x.caught)}{x.step_right && <>, first step right {trust(x.step_right)}</>}.</p>
+    </div>
+  );
+}

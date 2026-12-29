@@ -24,5 +24,5 @@ infra/services.sh
 
 until curl -sf http://127.0.0.1:11434/api/version >/dev/null; do sleep 1; done
 set -a; . ./.env; set +a
-for m in "$CHAT_MODEL" "$VISION_MODEL" "$EMBED_MODEL" "${DECISION_MODEL:-}" "${OCR_MODEL:-}"; do [ -z "$m" ] || ollama pull "$m"; done
+for m in "$CHAT_MODEL" "$VISION_MODEL" "$EMBED_MODEL" "${DECISION_MODEL:-}" "${OCR_MODEL:-}" "${JUDGE_MODEL:-}"; do [ -z "$m" ] || ollama pull "$m"; done
 echo "Ready. Open the app, choose Add, and point it at your folders."

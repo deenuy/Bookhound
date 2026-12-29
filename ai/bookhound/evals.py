@@ -19,17 +19,18 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from . import db, prompts, tracing
-from .agent import ask, nodes
+from .agent import ask, authors, nodes
 from .config import settings
 from .ingestion.check import check
 from .ingestion.identify import BOILERPLATE, COVER, PEOPLE, from_name
 from .llm import decide, models, offline
 from .retrieval import diagnose, recommend
-from .retrieval.search import Scope, search_passages
+from .retrieval.search import Scope, search_library, search_passages
 
 SAMPLES = Path(__file__).resolve().parents[1] / "evals"
 USER = "eval"
 ENOUGH = 30  # human labels of each kind, below which a rate says little about the checker
+DEEP = 30    # how far down a page is looked for when it is not among the first results
 
 
 def own_file(name: str) -> Path:
@@ -62,7 +63,8 @@ def load_golden(include_unreviewed: bool = False) -> list[dict]:
     return [i for i in _items("golden.jsonl") if i.get("reviewed") or include_unreviewed]
 
 
-def _save(suite: str, metrics: dict, failures: list, **config) -> dict:
+def _save(suite: str, metrics: dict, failures: list, scores: dict | None = None, **config) -> dict:
+    """`scores` are the figures that also have a name in measures.SCORES."""
     s = settings()
     config |= {"embed": s.embed_name, "chat": "offline" if models.is_offline() else s.chat_model, "rerank": s.rerank_model}
     db.rows("INSERT INTO eval_runs (suite, config, metrics, failures) VALUES (%s,%s,%s,%s)", (suite, Jsonb(config), Jsonb(metrics), Jsonb(failures)))
@@ -71,6 +73,8 @@ def _save(suite: str, metrics: dict, failures: list, **config) -> dict:
             for part, v in value.items() if isinstance(value, dict) else [("", value)]:
                 if isinstance(v, bool | int | float):
                     tracing.score(f"{suite}: {name} {part}".strip(), v)
+        for name, value in (scores or {}).items():
+            tracing.score(name, value)
     tracing.flush()
     return {"suite": suite, "config": config, "metrics": metrics, "failures": failures}
 
@@ -84,19 +88,21 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
     golden = [g for g in load_golden(include_unreviewed) if g.get("document")]
     metrics, failures, by_mode = {}, [], {}
     for mode in ("keyword", "meaning", "hybrid"):
-        ranks, ms = [], []
+        ranks, ms, deep = [], [], []
         for g in golden:
             t = time.perf_counter()
             hits = search_passages(g["question"], Scope(USER), k=k, mode=mode)
             ms.append((time.perf_counter() - t) * 1000)
             rank = next((r for r, p in enumerate(hits, 1) if _hit(p, g)), None)
             ranks.append(rank)
+            # A miss is looked for further down, outside the timing: just below the first page and nowhere at all are different faults.
+            deep.append(rank or next((r for r, p in enumerate(search_passages(g["question"], Scope(USER), k=DEEP, mode=mode), 1) if _hit(p, g)), None))
             if rank is None and mode == "hybrid":
-                failures.append({"question": g["question"], "expected": f"{g['document']} p{g['page']}", "got": [f"{p.title} p{p.page}" for p in hits[:3]]})
+                failures.append({"question": g["question"], "rank": deep[-1], "expected": f"{g['document']} p{g['page']}", "got": [f"{p.title} p{p.page}" for p in hits[:3]]})
         by_mode[mode] = ranks
         n = max(len(ranks), 1)
         metrics[mode] = {"recall@1": sum(r == 1 for r in ranks) / n, "recall@5": sum(r is not None and r <= 5 for r in ranks) / n,
-                         f"recall@{k}": sum(r is not None for r in ranks) / n, "mrr": sum(1 / r for r in ranks if r) / n,
+                         f"recall@{k}": sum(r is not None for r in ranks) / n, "recall@20": sum(r is not None and r <= 20 for r in deep) / n, "mrr": sum(1 / r for r in ranks if r) / n,
                          f"ndcg@{k}": sum(1 / math.log2(r + 1) for r in ranks if r) / n,
                          "p50_ms": statistics.median(ms or [0]), "p95_ms": sorted(ms or [0])[int(len(ms) * 0.95) - 1 if len(ms) > 1 else 0]}
         metrics[mode] = {a: round(b, 3) for a, b in metrics[mode].items()}
@@ -105,7 +111,9 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
     helped = [q for q, old, new in moves if new < old]
     hurt = [{"question": q, "keyword rank": old, "hybrid rank": new} for q, old, new in moves if new > old]
     found = sum(r is not None and r <= 5 for r in by_mode["hybrid"])
-    return _save("retrieval", metrics, failures, questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))}, unreviewed=include_unreviewed)
+    h = metrics["hybrid"]
+    named = {"recall_at_20": h["recall@20"], "mrr": h["mrr"]} | ({"ndcg_at_10": h["ndcg@10"]} if k == 10 else {})
+    return _save("retrieval", metrics, failures, scores=named if golden else None, questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))}, unreviewed=include_unreviewed)
 
 
 def answers(include_unreviewed: bool = False) -> dict:
@@ -127,6 +135,9 @@ def answers(include_unreviewed: bool = False) -> dict:
             elif c["unsupported"]:
                 cause = "unsupported statement"
         tracing.score("eval: passed", cause is None, r["id"])  # on the trace of this answer, so a failure can be opened step by step
+        tracing.score("task_success", cause is None, r["id"])
+        if g["answerable"]:
+            tracing.score("false_refusal", not answered, r["id"])
         if cause:
             failures.append({"question": g["question"], "cause": cause, "run": r["id"], "answer": r["answer"][:300]})
         rows.append(row)
@@ -137,9 +148,59 @@ def answers(include_unreviewed: bool = False) -> dict:
         causes[f["cause"]] = causes.get(f["cause"], 0) + 1
     metrics = {"cites the right page": _rate(yes, "cited_right_page"), "statements supported": round(sum(r["supported"] for r in rows) / claims, 3) if claims else None,
                "declines when it should": round(sum(not r["answered"] for r in no) / len(no), 3) if no else None,
+               "refuses when it should not": round(sum(not r["answered"] for r in yes) / len(yes), 3) if yes else None,
                "p50_ms": statistics.median([r["latency"] for r in rows] or [0]), "failure causes": causes}
     ranges = {"cites the right page": interval(sum(bool(r["cited_right_page"]) for r in yes), len(yes)), "declines when it should": interval(sum(not r["answered"] for r in no), len(no))}
-    return _save("answers", metrics, failures, questions=len(rows), range=ranges, unreviewed=include_unreviewed, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+    return _save("answers", metrics, failures, questions=len(rows), answerable=len(yes), range=ranges, unreviewed=include_unreviewed, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+
+
+def _slip(word: str, rng: random.Random) -> str:
+    """One typing mistake at a random place: two letters swapped, one missing, one double or one wrong. The first letter is not spared."""
+    i, kind = rng.randrange(len(word) - 1), rng.choice(("swapped", "missing", "double", "wrong"))
+    if kind == "swapped" and word[i] != word[i + 1]:
+        return word[:i] + word[i + 1] + word[i] + word[i + 2:]
+    if kind == "missing":
+        return word[:i] + word[i + 1:]
+    return word[:i] + (word[i] * 2 if kind == "double" else rng.choice([c for c in "abcdefghijklmnopqrstuvwxyz" if c != word[i].lower()])) + word[i + 1:]
+
+
+def lookups(n: int = 200, seed: int = 1) -> dict:
+    """Names and titles taken from the catalogue, typed as they are and with one slip. The right result is known, so no person and no language model has to judge.
+    It says whether what is in the library can be found by its name. It says nothing about questions on a subject."""
+    scope, rng = Scope(USER, for_ai=True), random.Random(seed)
+    c = authors.catalogue(scope)
+    people = rng.sample(sorted(c.names), min(n, len(c.names)))
+    books = db.rows("""SELECT d.id, d.title FROM documents d JOIN collections k ON k.name = d.collection
+                       WHERE d.stage='ready' AND d.doc_type='book' AND k.ai_enabled AND k.members = '{}' AND length(d.title) > 3 ORDER BY md5(d.id::text || %s) LIMIT %s""", (str(seed), n))
+    failures, right, slips, ranks, titles = [], [], [], [], []
+
+    def leads_to(typed: str, person: str) -> bool:
+        """The person is found, or is one of those that the reader can choose from."""
+        r = authors.resolve(f"According to {typed}, what matters most?", c)
+        return bool(r) and (r.people == [person] if r.status == "known" else person in r.people)
+
+    for key in people:
+        person = c.names[key]
+        right.append(leads_to(person, person))
+        if not right[-1]:
+            failures.append({"typed": person, "cause": "name"})
+        *first, last = person.split()
+        if last.isalpha() and len(last) >= 4:
+            typed = " ".join([*first, _slip(last, rng)])
+            slips.append(leads_to(typed, person))
+            if not slips[-1]:
+                failures.append({"typed": typed, "meant": person, "cause": "slip"})
+        mine = {b["id"] for b in c.books[key]}
+        ranks.append(next((r for r, d in enumerate(search_library(person, scope, k=5), 1) if d["id"] in mine), None))
+    for b in books:
+        typed = b["title"].split(":")[0].strip()
+        titles.append(any(d["title"].split(":")[0].strip().lower() == typed.lower() for d in search_library(typed, scope, k=5)))  # another edition of it is right too
+        if not titles[-1]:
+            failures.append({"typed": typed, "cause": "title"})
+    share = lambda hits: round(sum(hits) / len(hits), 3) if hits else None  # noqa: E731
+    metrics = {"author resolved": share(right), "slip recovered": share(slips), "author search mrr@5": round(sum(1 / r for r in ranks if r) / len(ranks), 3) if ranks else None, "title in top 5": share(titles)}
+    ranges = {k: interval(sum(v), len(v)) for k, v in (("author resolved", right), ("slip recovered", slips), ("title in top 5", titles))}
+    return _save("lookups", metrics, failures, scores={"entity_resolution_correct": metrics["author resolved"], "hit_at_5": metrics["title in top 5"]}, names=len(right), slips=len(slips), titles=len(titles), range=ranges)
 
 
 def _rate(items, key):

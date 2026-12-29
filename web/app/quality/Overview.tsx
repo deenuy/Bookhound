@@ -84,6 +84,7 @@ export function QualityOverview({ q }: { q: Quality }) {
         </ul>
         <div className="qp-actions">
           <Link className="button main" href="/review">Review answers</Link>
+          <Link href="/quality?tab=scorecard">Targets and results</Link>
         </div>
       </section>
 

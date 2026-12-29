@@ -1,7 +1,7 @@
 // The rules behind the Quality page: which problems are listed, how a share is shown, and what each figure is called.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attention, faults, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Quality, type Suite } from "../app/quality/model.ts";
+import { atDepth, attention, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
 
 const run = (suite: string, metrics: object, config: object = {}, failures: Suite["failures"] = []): Suite => ({ suite, created_at: "2026-12-01T10:00:00Z", config, metrics: metrics as Record<string, any>, failures });
 const empty = (over: Partial<Quality> = {}): Quality => ({
@@ -126,4 +126,20 @@ test("retrieval measures take their names from the stored k", () => {
   const cols = retrievalColumns(run("retrieval", { hybrid: { "recall@1": 0.5, "recall@5": 0.7, "recall@3": 0.6, mrr: 0.6, "ndcg@3": 0.62, p50_ms: 4, p95_ms: 9 } }));
   assert.deepEqual(cols.map((c) => c.name), ["Right page first", "Right page in top 5", "Right page in top 3", "MRR", "nDCG@3", "Typical time", "Slowest 5%"]);
   assert.match(cols[2].note, /top 3/);
+});
+
+test("a target reads as a target, and a value keeps the decimal that decides", () => {
+  const goal = (over: Partial<Goal>): Goal => ({ dimension: "", name: "", goal: 0.98, more: true, unit: "share", value: null, n: 0, source: null, at: null, needs: null, state: "missing", ...over });
+  assert.equal(target(goal({})), "at least 98%");
+  assert.equal(target(goal({ goal: 0.02, more: false })), "at most 2%");
+  assert.equal(target(goal({ goal: 1 })), "100%");
+  assert.equal(target(goal({ goal: 3000, more: false, unit: "ms" })), "at most 3 s");
+  assert.equal(target(goal({ goal: null })), "Set from the baseline");
+  assert.equal(inUnit(0.976, "share"), "97.6%");
+  assert.equal(inUnit(null, "share"), "none", "not measured is never a zero");
+});
+
+test("a missed question shows at which depth its page was found", () => {
+  assert.deepEqual(atDepth(30), { hits: [0, 0, 0, 1], reciprocal: "0.033" });
+  assert.deepEqual(atDepth(null), { hits: [0, 0, 0, 0], reciprocal: "0" });
 });

@@ -302,6 +302,17 @@ def draft_claims(n: int = 40):
 
 
 @eval_app.command()
+def lookups(n: int = 200):
+    """Type names and titles from the catalogue, some with a slip, and see whether they are found. No language model is used."""
+    ready()
+    r = evals.lookups(n)
+    for a, b in r["metrics"].items():
+        typer.echo(f"{a}: {b}")
+    for f in r["failures"]:
+        typer.echo(f"not found ({f['cause']}): {f['typed']}")
+
+
+@eval_app.command()
 def identification():
     """Check every catalogue entry for the faults that code can see, and compare types with your corrections."""
     ready()

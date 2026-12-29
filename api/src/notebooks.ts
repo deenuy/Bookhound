@@ -79,7 +79,8 @@ export async function notebooks(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>("/threads/:id", async (req) => {
     if (!/^[\da-f-]{36}$/i.test(req.params.id)) throw missing("conversation");
     const runs = await rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.notebook_id, r.feedback,
-        EXISTS (SELECT 1 FROM jsonb_array_elements(r.sources) s WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = (s->>'document_id')::bigint AND ${VISIBLE})) AS hidden
+        EXISTS (SELECT 1 FROM jsonb_array_elements(r.sources) s WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = (s->>'document_id')::bigint AND ${VISIBLE}))
+        OR EXISTS (SELECT 1 FROM jsonb_path_query(r.steps, '$[*].choices[*].books[*].id') b WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = (b #>> '{}')::bigint AND ${VISIBLE})) AS hidden
       FROM agent_runs r WHERE r.user_id = $1 AND (r.id = $2 OR r.thread_id = $2) ORDER BY r.created_at`, [req.user, req.params.id]);
     if (!runs.length) throw missing("conversation");
     return runs.map(({ hidden, ...r }) => (hidden ? { ...r, answer: "This answer used a document that is no longer in your library, so it can not be shown.", sources: [], steps: [], checks: { answered: false, claims: 0, unsupported: [] } } : r));

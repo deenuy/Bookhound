@@ -7,7 +7,7 @@ export type Suite = {
   config: Record<string, any>;
   metrics: Record<string, any>;
   /** Retrieval: the questions the hybrid search missed. Answers: the questions that failed, with the step that broke first. */
-  failures: { question: string; cause: string | null }[];
+  failures: { question: string; cause: string | null; rank?: number | null }[];
 };
 
 export type Quality = {
@@ -23,9 +23,25 @@ export type Quality = {
   checked_at: string | null;
 };
 
+export type Goal = { dimension: string; name: string; goal: number | null; more: boolean; unit: "share" | "score" | "ms"; value: number | null; n: number; source: string | null; at: string | null; needs: string | null;
+  state: "met" | "missed" | "few" | "baseline" | "missing" };
+type Verdicts = Record<string, { pass: number; fail: number; unclear: number }>;
+export type Evaluator = { name: "analyst" | "judge"; model: string | null; done: number; failed: number; skipped: number; verdicts: Verdicts; accepted: [number, number]; caught: [number, number]; step_right: [number, number] | null };
+export type Scorecard = { goals: Goal[]; days: number; enough: number; evaluators: null | { answers: number; evaluators: Evaluator[]; differ: [number, number]; steps: [string, number][]; failures: [string, number][] }; unsent: number };
+
+/** A value or a target in the unit of its measure. One decimal for a share, because 97.6% and 98% are on different sides of a target. */
+export const inUnit = (x: number | null, unit: Goal["unit"]) => (x === null ? "none" : unit === "ms" ? millis(x) : unit === "score" ? x.toFixed(2) : `${Number((x * 100).toFixed(1))}%`);
+export const target = (g: Goal) => (g.goal === null ? "Set from the baseline" : g.goal === 1 && g.unit === "share" ? "100%" : `${g.more ? "at least" : "at most"} ${g.unit === "ms" ? `${g.goal / 1000} s` : inUnit(g.goal, g.unit)}`);
+export const GOAL_STATES: Record<Goal["state"], { words: string; tone: "ok" | "warn" | "none" }> = {
+  met: { words: "Target met", tone: "ok" }, missed: { words: "Target missed", tone: "warn" }, few: { words: "Too few to judge", tone: "none" }, baseline: { words: "Baseline, no target yet", tone: "none" }, missing: { words: "Not measured", tone: "none" },
+};
+/** Where the right page of one question stood, as hits at several depths. Null is a page that was nowhere in the first 30. */
+export const DEPTHS = [6, 10, 20, 30];
+export const atDepth = (rank: number | null | undefined) => ({ hits: DEPTHS.map((d) => (rank != null && rank <= d ? 1 : 0)), reciprocal: rank ? (1 / rank).toFixed(3) : "0" });
+
 export type Collection = { name: string; ai_enabled: boolean; members: number; documents: number };
 
-export const TABS = [["overview", "Overview"], ["search", "Search"], ["catalogue", "Catalogue"], ["evaluations", "Evaluations"], ["pipeline", "Pipeline"]] as const;
+export const TABS = [["overview", "Overview"], ["scorecard", "Scorecard"], ["search", "Search"], ["catalogue", "Catalogue"], ["evaluations", "Evaluations"], ["pipeline", "Pipeline"]] as const;
 export type Tab = (typeof TABS)[number][0];
 /** Anything that is not a known tab opens the overview, so an old or wrong link never shows an empty page. */
 export const tabOf = (value: string | null): Tab => (TABS.some(([key]) => key === value) ? (value as Tab) : "overview");

@@ -10,12 +10,15 @@ import numpy as np
 from openai import APIStatusError, OpenAI
 from pydantic import BaseModel, ValidationError
 
+from .. import log
 from ..config import EMBED_DIMS, settings
 from ..tracing import model_call
 from . import offline
 
 EMBED_TIMEOUT = 60  # a batch of passages is quick; a model that has not answered in a minute is stuck, so the work is tried again
 CHAT_TIMEOUT = 300  # long answers and reading a page of a scan can take minutes on a Mac
+
+_log = log.get()
 
 # Qwen3 embeddings are instruction aware on the query side only.
 QUERY_INSTRUCTION = "Instruct: Given a question, retrieve passages from technical books and papers that answer it\nQuery: "
@@ -71,7 +74,7 @@ def needed() -> dict[str, str]:
     """Model name to what it is for. One model can serve several purposes."""
     s, out = settings(), {}
     for name, use in ((s.embed_model, "search by meaning"), (s.chat_model, "answers"), (s.vision_model if s.vision_mode != "off" else "", "recognising documents"),
-                      (s.decision_model, "quick checks"), (s.ocr_model, "reading scans")):
+                      (s.decision_model, "quick checks"), (s.ocr_model, "reading scans"), (s.judge_model, "judging answers")):
         if name:
             out[name] = f"{out[name]} and {use}" if name in out else use
     return out
@@ -93,7 +96,7 @@ def status() -> dict:
     except (httpx.HTTPError, KeyError, ValueError):
         have = set()
     items = [{"name": n, "use": u, "installed": n in have or n + ":latest" in have} for n, u in needed().items()]
-    optional = {settings().decision_model, settings().ocr_model}  # there is a way to work without these
+    optional = {settings().decision_model, settings().ocr_model, settings().judge_model} - {settings().chat_model}  # there is a way to work without these
     return {"ready": all(i["installed"] or i["name"] in optional for i in items), "server": True, "can_download": True, "offline": False, "models": items}
 
 
@@ -116,11 +119,21 @@ def download() -> Iterator[dict]:
         yield {"model": name, "installed": True}
 
 
+def unload(name: str) -> None:
+    """Asks Ollama to take a model out of memory now, and not after its usual minutes. Another server keeps its own rules."""
+    if base := _ollama():
+        try:
+            httpx.post(base + "/api/generate", json={"model": name, "keep_alive": 0}, timeout=10)
+        except httpx.HTTPError as e:
+            _log.warning("model.not_unloaded", exc=e, model=name)
+
+
 def _options() -> dict:
     effort = settings().reasoning_effort
     return {"temperature": 0.1, **({"reasoning_effort": effort} if effort else {})}
 
 
+SCHEMA = "\nReply with JSON that matches this schema:\n"
 _unconstrained: set[str] = set()  # models whose server can not hold them to a schema
 
 
@@ -134,7 +147,18 @@ def _create_json(model: str, messages: list, fmt: dict):
             if e.status_code != 501:
                 raise
             _unconstrained.add(model)
-    return create(model=model, messages=messages, **_options())
+    first, *rest = messages
+    if form := _form(fmt["json_schema"]["schema"]):  # without a grammar, a model that is shown a schema sends the schema back
+        first = {"role": "system", "content": first["content"].split(SCHEMA)[0] + "\nReply with one JSON object in this form:\n" + json.dumps(form)}
+    return create(model=model, messages=[first, *rest], **_options())
+
+
+def _form(schema: dict) -> dict | None:
+    """The fields of a flat schema with what goes into each, such as {"acceptable": "pass or fail or unclear"}. None when it is not flat, and then the schema is needed."""
+    fields = schema["properties"]
+    if any("enum" not in p and p.get("type") not in ("string", "integer", "number", "boolean") for p in fields.values()):
+        return None
+    return {k: " or ".join(map(str, p["enum"])) if "enum" in p else p.get("description") or p["type"] for k, p in fields.items()}
 
 
 def json_model(images: list[bytes] = ()) -> str:
@@ -142,14 +166,14 @@ def json_model(images: list[bytes] = ()) -> str:
     return settings().vision_model if images else settings().chat_model
 
 
-def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str, images: list[bytes] = ()) -> T:
+def ask_json[T: BaseModel](purpose: str, schema: type[T], system: str, user: str, images: list[bytes] = (), model: str | None = None) -> T:
     """Structured output validated by Pydantic, with one repair attempt that shows the model its own error."""
-    model = json_model(images)
+    model = model or json_model(images)
     content: list | str = user
     if images:
         content = [{"type": "text", "text": user}] + [
             {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(i).decode()}} for i in images]
-    messages = [{"role": "system", "content": system + "\nReply with JSON that matches this schema:\n" + json.dumps(schema.model_json_schema())},
+    messages = [{"role": "system", "content": system + SCHEMA + json.dumps(schema.model_json_schema())},
                 {"role": "user", "content": content}]
     fmt = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}
     for attempt in (1, 2):

@@ -1,12 +1,15 @@
 // Reading answers one at a time and saying what went wrong first. This is where the evals get their questions from.
 import type { FastifyInstance } from "fastify";
-import { AI_URL } from "./ai.ts";
 import { rows } from "./db.ts";
+import { toLangfuse } from "./outbox.ts";
 
 const STEPS = ["library", "plan", "act", "reflect", "write", "verify"];
 type Review = { good: boolean; step?: string; note?: string; mode?: string };
 const BODY = { type: "object", required: ["good"], additionalProperties: false, properties: {
   good: { type: "boolean" }, step: { enum: STEPS }, note: { type: "string", maxLength: 1000 }, mode: { type: "string", maxLength: 60 } } };
+
+/** Why the evaluators ask for a person, newest version first. A thumb down asks by itself. */
+const CHOSEN = `coalesce((SELECT e.chosen FROM evaluations e WHERE e.run_id = r.id AND e.evaluator = 'code' AND e.status = 'done' ORDER BY e.created_at DESC LIMIT 1), CASE WHEN r.feedback = -1 THEN 'thumb' END)`;
 
 /** The step that finished before the one that failed. The same step fails for different reasons after different ones. */
 const before = (steps: { name: string }[], failed: string) => { const i = steps.findIndex((s) => s.name === failed); return i > 0 ? steps[i - 1].name : "start"; };
@@ -14,11 +17,12 @@ const before = (steps: { name: string }[], failed: string) => { const i = steps.
 export async function reviews(app: FastifyInstance) {
   app.get("/reviews", async (req) => {
     const [[next], [counts], failed] = await Promise.all([
-      // In a fixed random order. Newest first would only show today's subject, and picking by hand would only show the odd ones.
-      rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.created_at FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id
-            WHERE r.user_id = $1 AND r.answer IS NOT NULL AND v.run_id IS NULL ORDER BY md5(r.id::text) LIMIT 1`, [req.user]),
+      // Those that the evaluators or a thumb picked come first. The rest is in a fixed random order: newest first would only show today's subject.
+      // What the evaluators said is not sent with it, because the person's own verdict comes first.
+      rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.created_at, ${CHOSEN} AS chosen FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id
+            WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND v.run_id IS NULL ORDER BY ${CHOSEN} IS NULL, md5(r.id::text) LIMIT 1`, [req.user]),
       rows(`SELECT count(*) FILTER (WHERE v.run_id IS NULL)::int AS waiting, count(v.good)::int AS done, count(*) FILTER (WHERE v.good)::int AS good
-            FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id WHERE r.user_id = $1 AND r.answer IS NOT NULL`, [req.user]),
+            FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL`, [req.user]),
       rows(`SELECT r.id, r.question, r.steps, v.step, v.note, v.mode FROM reviews v JOIN agent_runs r ON r.id = v.run_id WHERE r.user_id = $1 AND NOT v.good ORDER BY v.reviewed_at DESC`, [req.user]),
     ]);
     const paths: Record<string, number> = {}, modes: Record<string, number> = {};
@@ -32,12 +36,14 @@ export async function reviews(app: FastifyInstance) {
 
   app.put<{ Params: { id: string }; Body: Review }>("/reviews/:id", { schema: { params: { type: "object", properties: { id: { type: "string", format: "uuid" } } }, body: BODY } }, async (req, reply) => {
     const { good, step, note, mode } = req.body;
-    const saved = await rows(`INSERT INTO reviews (run_id, good, step, note, mode) SELECT id, $3, $4, $5, $6 FROM agent_runs WHERE id = $1 AND user_id = $2
-      ON CONFLICT (run_id) DO UPDATE SET good = $3, step = $4, note = $5, mode = $6, reviewed_at = now() RETURNING run_id`,
+    const saved = await rows(`WITH mine AS (SELECT r.id, ${CHOSEN} AS chosen FROM agent_runs r WHERE r.id = $1 AND r.user_id = $2),
+        kept AS (INSERT INTO reviews (run_id, good, step, note, mode, chosen) SELECT id, $3::boolean, $4, $5, $6, coalesce(chosen, 'reader') FROM mine
+          ON CONFLICT (run_id) DO UPDATE SET good = excluded.good, step = excluded.step, note = excluded.note, mode = excluded.mode, reviewed_at = now()),
+        ${toLangfuse("(mine.id, 'reader: good', CASE WHEN $3::boolean THEN '1' ELSE '0' END, 'BOOLEAN'), (mine.id, 'reader: failed first', coalesce($4, 'nothing'), 'CATEGORICAL')")}
+      SELECT id FROM mine`,
       [req.params.id, req.user, good, good ? null : step ?? null, note?.trim() ?? "", good ? null : mode?.replace(/\s+/g, " ").trim() || null]);
-    // The verdict also goes on the trace in Langfuse. It is saved either way, so nothing waits for this.
-    if (saved.length) void fetch(`${AI_URL}/reviews/${req.params.id}/trace`, { method: "POST", headers: { "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "" }, signal: AbortSignal.timeout(5000) })
-      .catch((err) => req.log.warn({ event: "review.trace", err }));
-    return saved.length ? { ok: true } : reply.code(404).send({ error: "No such answer" });
+    if (!saved.length) return reply.code(404).send({ error: "No such answer" });
+    // Now that the person has decided, what the evaluators thought of the same answer.
+    return { ok: true, evaluators: await rows(`SELECT DISTINCT ON (evaluator) evaluator, verdicts, step, failure, why FROM evaluations WHERE run_id = $1 AND evaluator <> 'code' AND status = 'done' ORDER BY evaluator, created_at DESC`, [req.params.id]) };
   });
 }

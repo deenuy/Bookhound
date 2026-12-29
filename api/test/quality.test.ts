@@ -59,7 +59,7 @@ before(async () => {
   };
   await run("identification", { documents: { "no author": [open, benDoc, annDoc] }, embed: "x" }, { entries: 3, "without a known fault": 0.333, faults: { "no author": 2 }, labelled: 0 },
     [{ title: secretTitle, actual: "book", predicted: "paper" }]);
-  await run("retrieval", { questions: 1, helped: 0, hurt: [] }, { hybrid: { mrr: 1 } }, [{ question: `Q ${tag}`, expected: secretTitle, got: [secretTitle] }]);
+  await run("retrieval", { questions: 1, helped: 0, hurt: [] }, { hybrid: { mrr: 1 } }, [{ question: `Q ${tag}`, rank: 25, expected: secretTitle, got: [secretTitle] }]);
   await run("answers", { questions: 1 }, { "failure causes": { retrieval: 1 } }, [{ question: `A ${tag}`, cause: "retrieval", run: "r", answer: secretAnswer }]);
 });
 
@@ -112,7 +112,7 @@ test("the run data sent to the browser holds no titles, answers or document list
   assert.ok(!text.includes(secretAnswer), "answer text is not sent");
   for (const run of data.evals) assert.equal("documents" in run.config, false, "the document lists of the check are not sent");
   const retrieval = data.evals.find((e: any) => e.suite === "retrieval");
-  assert.deepEqual(retrieval.failures, [{ question: `Q ${tag}`, cause: null }], "the question is kept, the expected title is not");
+  assert.deepEqual(retrieval.failures, [{ question: `Q ${tag}`, cause: null, rank: 25 }], "the question is kept, the expected title is not");
   const answers = data.evals.find((e: any) => e.suite === "answers");
-  assert.deepEqual(answers.failures, [{ question: `A ${tag}`, cause: "retrieval" }]);
+  assert.deepEqual(answers.failures, [{ question: `A ${tag}`, cause: "retrieval", rank: null }]);
 });

@@ -28,7 +28,7 @@ before(async () => {
   await q(readFileSync(join(root, "db/schema.sql"), "utf8"));
   const port = await new Promise<number>((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
   base = `http://127.0.0.1:${port}/api`;
-  // Port 9 answers nobody, so this also shows that a verdict is saved while the trace can not be reached.
+  // Port 9 answers nobody: a verdict needs neither the AI service nor Langfuse.
   api = spawn(process.execPath, ["src/server.ts"], { cwd: join(root, "api"), stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben}`, API_PORT: String(port), LOG_LEVEL: "info", NATS_URL: "", AI_URL: "http://127.0.0.1:9" } });
   api.stdout!.on("data", (d) => { log += d; }); api.stderr!.on("data", (d) => { log += d; });
@@ -61,7 +61,12 @@ test("reasons and comment are each optional, and a changed mind replaces everyth
   await vote(ann, run, { good: true, reasons: ["too_long"], comment: "left over" });
   assert.deepEqual([await row(run), await onRun(run)], [{ user_id: ann, page: "ask", workflow: "ask", good: true, reasons: [], comment: "" }, 1]);
   assert.equal((await q(`SELECT 1 FROM answer_feedback WHERE run_id = $1`, [run])).length, 1);
+  const outbox = () => q(`SELECT value FROM score_outbox WHERE run_id = $1 ORDER BY name DESC`, [run]).then((r) => r.map((x: any) => x.value));
+  assert.deepEqual(await outbox(), ["up", "nothing"]);
+  await vote(ann, run, { good: false, reasons: ["too_long", "inaccurate"], comment: "marmalade" });
+  assert.deepEqual(await outbox(), ["down", "inaccurate, too_long"], "codes only, never the comment");
   await vote(ann, run, { good: null });
+  assert.deepEqual(await outbox(), ["taken back", "nothing"]);
   assert.deepEqual([await row(run), await onRun(run)], [undefined, null]);
   assert.ok(log.includes("request.done") && !log.includes("marmalade")); // the reader's words are not logged
 });
@@ -82,4 +87,17 @@ test("a verdict stays when the activity is deleted, and goes with the conversati
   assert.deepEqual((await row(run)).reasons, ["wrong_sources"]);
   await call(ann, "/recent/remove", "POST", { kind: "ask", id: run });
   assert.equal(await row(run), undefined);
+});
+
+test("a question back to the reader is not up for review, and hides books that were withdrawn", async () => {
+  const [book] = await q(`INSERT INTO documents (sha256, path, collection, file_ext, file_size, mtime, title) VALUES ($1, $1, (SELECT name FROM collections WHERE members = '{}' LIMIT 1), 'pdf', 1, 0, 'Quiet Machines') RETURNING id`, [`choice-${tag}`]);
+  const run = await answer(), choices = [{ name: "Rohan Velde", question: "q", books: [{ id: Number(book.id), title: "Quiet Machines" }], count: 1 }];
+  const waiting = async () => (await call(ann, "/reviews")).data.waiting;
+  const all = await waiting();
+  await q(`UPDATE agent_runs SET steps = $2, checks = '{"answered": false, "asked_back": true}' WHERE id = $1`, [run, JSON.stringify([{ name: "author", text: "", choices }])]);
+  assert.equal(await waiting(), all - 1);
+  const shown = async () => (await call(ann, `/threads/${run}`)).data[0].steps;
+  assert.equal((await shown())[0].choices[0].books[0].title, "Quiet Machines");
+  await q(`DELETE FROM documents WHERE id = $1`, [book.id]);
+  assert.deepEqual(await shown(), []);
 });

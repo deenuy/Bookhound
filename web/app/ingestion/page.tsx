@@ -6,7 +6,7 @@ import { Fold } from "@/components/Fold";
 import { useMe } from "@/components/Shell";
 import { Age, Tip } from "@/components/Tip";
 import { Problem, useApi } from "@/components/ui";
-import { type Flow, FlowList, FlowPicture } from "@/components/Flow";
+import { type Flow, FlowList, FlowPicture, StepTable } from "@/components/Flow";
 import { FAULTS } from "@/lib";
 import css from "./page.module.css";
 
@@ -105,7 +105,7 @@ export default function Page() {
   const { data, error, reload } = useApi<History>(`/ingestion/books?state=${filter}&q=${encodeURIComponent(q)}&offset=${offset}`);
   useEffect(() => { const t = setTimeout(() => { setQ(typed.trim()); setOffset(0); }, 300); return () => clearTimeout(t); }, [typed]);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) reload(); }, 5000); return () => clearInterval(t); }, [reload]);
-  const called = (id: string) => (id === flow?.inner.id ? flow.inner.words : flow?.nodes.find((n) => n.id === id)?.words ?? id.replaceAll("_", " "));
+  const called = (id: string) => (flow?.inner.find((i) => i.id === id)?.words ?? flow?.nodes.find((n) => n.id === id)?.words ?? id.replaceAll("_", " "));
   const step = data?.step;
   const total = data ? (data.counts[filter || "all"] ?? 0) : 0;
   return (
@@ -117,7 +117,9 @@ export default function Page() {
         <Problem text={flowError} />
         {flow && <div className={css.box}>
           <FlowPicture flow={flow} now={step?.name} counts={data && !q ? { ready: data.counts.ready - data.counts.incomplete, gaps: data.counts.incomplete, failed: data.counts.failed } : undefined} />
-          <p className={css.foot}>Two LangGraph graphs, <code>{flow.files[0]}</code> and <code>{flow.files[1]}</code>. A test compares this picture with the graphs that run, and the tables with the database. Results of the evals are on <Link href="/quality">Quality</Link>, answers to label on <Link href="/review">Review answers</Link>, and tokens on <Link href="/usage">AI usage</Link>.</p>
+          <p className={css.foot}>{flow.files.length} LangGraph graphs: {flow.files.map((f, i) => <span key={f}>{i > 0 && (i === flow.files.length - 1 ? " and " : ", ")}<code>{f}</code></span>)}. A test compares this picture with the graphs that run, and the tables with the database. What is drawn with a broken line is turned off. Targets and results are on <Link href="/quality?tab=scorecard">Quality</Link>, answers to label on <Link href="/review">Review answers</Link>, and tokens on <Link href="/usage">AI usage</Link>.</p>
+          <h3>The steps of an answer, and how each is measured</h3>
+          <StepTable flow={flow} />
           <details><summary>Show the flow in words</summary><FlowList flow={flow} /></details>
         </div>}
       </Fold>

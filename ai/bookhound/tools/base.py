@@ -12,7 +12,7 @@ from ..retrieval.search import Scope
 class Call(BaseModel):
     tool: str
     why: str = Field(description="What this step should find, in under twelve words")
-    query: str = Field("", description="For the search tools and recall_answers. A self-contained phrase, not a question fragment")
+    query: str = Field(description="For the search tools and recall_answers. A self-contained phrase, not a question fragment")
     document_id: int | None = Field(None, description="Required for read_pages and get_outline. Narrows search_passages")
     start_page: int | None = None
     end_page: int | None = None

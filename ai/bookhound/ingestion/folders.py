@@ -4,7 +4,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from .. import db, errors, lifecycle, log
+from .. import db, errors, evaluate, lifecycle, log, outbox
 from ..config import settings
 from ..llm import models
 from . import ingest
@@ -114,6 +114,7 @@ def watch(stop=lambda: False) -> None:
         last = doing
     while not stop():
         try:
+            outbox.send()
             if scan_due_folder():
                 continue
             if get_state("paused", False):
@@ -133,7 +134,8 @@ def watch(stop=lambda: False) -> None:
                 if last != "idle":
                     ingest.build_index_if_needed()
                 report("idle")
-                lifecycle.pause(3)
+                if not evaluate.next_one():  # finished answers are read when no book waits
+                    lifecycle.pause(3)
             if failures:
                 _log.info("worker.recovered", attempt=failures)
                 failures = 0

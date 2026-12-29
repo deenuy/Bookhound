@@ -76,6 +76,7 @@ export async function ai(app: FastifyInstance) {
   app.get("/health", forward(() => "/health"));
   app.get("/ingestion/stats", forward((r) => `/ingestion/stats?storage=${r.owner}`)); // sizes on the disk are the owner's business
   app.get("/ingestion/flow", forward(() => "/ingestion/flow"));
+  app.get("/quality/scorecard", forward(() => "/quality/scorecard")); // the values are the reader's own, or of a test
   app.get<{ Querystring: { state?: string; q?: string; offset?: string } }>("/ingestion/books", forward((r) => `/ingestion/books?${new URLSearchParams({ state: String(r.query.state ?? ""), q: String(r.query.q ?? "").slice(0, 200), offset: String(Math.max(0, Number(r.query.offset) || 0)) })}`));
   app.get("/recommend", forward(() => "/recommend"));
   app.get<{ Params: { id: string } }>("/similar/:id", forward((r) => `/similar/${Number(r.params.id) || 0}`));
@@ -112,7 +113,7 @@ export async function ai(app: FastifyInstance) {
       const kept = { ...(config ?? {}) };
       delete kept.documents;
       // The questions a search or an answer missed, and why. Titles and answer text stay on the server.
-      const misses = (failures ?? []).map((f: any) => ({ question: f.question, cause: f.cause ?? null }));
+      const misses = (failures ?? []).map((f: any) => ({ question: f.question, cause: f.cause ?? null, rank: f.rank ?? null }));
       return { ...rest, config: kept, failures: rest.suite === "retrieval" || rest.suite === "answers" ? misses : [] };
     });
     return { search, evals: safe, stages, missed, queries, decisions, failed, reports, examples, checked_at: check?.created_at ?? null };

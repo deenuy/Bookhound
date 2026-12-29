@@ -1,31 +1,84 @@
-"""The six steps of the graph. Each takes the state and returns what changed."""
+"""The seven steps of the graph. Each takes the state and returns what changed."""
 import re
 import time
+from dataclasses import replace
 
 from langgraph.config import get_stream_writer
 
 from .. import db, errors, log, prompts, tools
 from ..llm import decide, models, offline
+from ..retrieval import search
 from ..tools import ToolCall
+from . import authors
 from .state import FollowUps, Plan, Reflection, State, Verdicts
 
 _log = log.get()
 
 MAX_EVIDENCE = 14
-NOT_FOUND = "Your library does not seem to answer this. I searched and read the closest passages, and none of them cover it."
+NOT_FOUND = "Your library does not seem to answer this."  # every refusal starts with it, and then says what was searched
 TOOL_LIST = "\n".join(f"{t.name}: {t.about}" for t in tools.TOOLS.values())
 
 
-def _passages(evidence: list[dict], limit: int = 2400) -> str:
-    return "\n\n".join(f"[{i}] {e['title']}, page {e['page']}{', ' + e['section'] if e['section'] else ''}\n{e['text'][:limit]}" for i, e in enumerate(evidence, 1))
+def _by(names: list[str]) -> str:
+    return ", by " + ", ".join(names[:4]) + (" and others" if len(names) > 4 else "") if names else ""
+
+
+def _passages(evidence: list[dict], limit: int = 2400, by: bool = False) -> str:
+    return "\n\n".join(f"[{i}] {e['title']}{_by(e.get('authors') or []) if by else ''}, page {e['page']}{', ' + e['section'] if e['section'] else ''}\n{e['text'][:limit]}"
+                       for i, e in enumerate(evidence, 1))
 
 
 def _step(name: str, text: str, **detail) -> None:
     get_stream_writer()({"type": "step", "name": name, "text": text, **detail})
 
 
+def author(s: State) -> State:
+    """Finds the person whose words are asked for, before any model is used. When several people fit, the reader is asked and the run ends here."""
+    # With one book open the question is about that book, whoever is named.
+    n = None if s["scope"].document_id else authors.resolve(s["question"], authors.catalogue(s["scope"]), s.get("earlier", []))
+    if not n:
+        return {"named": None}
+    if n.status == "ask":
+        text = (f"I found no author called “{n.asked}” in your library. Did you mean {'one of these' if len(n.people) > 1 else 'this one'}?" if not n.close else
+                f"I found {len(n.people)} authors in your library who could be “{n.asked}”. Which one did you mean?")
+        if len(n.people) > authors.MAX_CHOICES:
+            text += " These have the most books here. If it is someone else, write the first name too."
+        _step("author", "Asking which author is meant", choices=n.choices)
+        return {"named": n, "answer": text, "evidence": [], "revisions": 0, "checked": time.monotonic(),
+                "checks": {"answered": False, "asked_back": True, "claims": 0, "unsupported": []}}
+    books = f"{len(n.documents)} {'book' if len(n.documents) == 1 else 'books'} by {' and '.join(n.people)}"
+    _step("author", f"I found no book by “{n.asked}”, so I search the whole library" if n.status == "unknown" else f"{n.why} Searching the {books}".strip())
+    return {"named": n, "question": n.question}
+
+
+def _known(s: State) -> authors.Named | None:
+    n = s.get("named")
+    return n if n and n.status == "known" else None
+
+
+def _too_close(query: str, tried: list[str]) -> bool:
+    words = set(offline.terms(query))
+    return any(words and len(words & t) / len(words | t) > 0.8 for t in (set(offline.terms(q)) for q in tried))
+
+
+def _inside(calls: list[ToolCall], n: authors.Named, question: str, parts: list[str]) -> list[ToolCall]:
+    """The same searches inside the books of the author, without the name, and one more for each part that no search covers."""
+    out: list[ToolCall] = []
+    for c in calls:
+        if c.tool in ("search_passages", "search_library"):
+            c = c.model_copy(update={"tool": "search_passages", "query": authors.topic(c.query, n) or authors.topic(question, n) or question, "doc_type": None,
+                                     "document_id": c.document_id if c.document_id in n.documents else None})
+            if _too_close(c.query, [o.query for o in out]):
+                continue
+        out.append(c)
+    for p in parts:
+        if (words := authors.topic(p, n)) and not any(offline.overlap(words, o.query) >= 0.6 for o in out):
+            out.append(ToolCall(tool="search_passages", why=f"find passages on {words}"[:80], query=words))
+    return out[:4]
+
+
 def plan(s: State) -> State:
-    q = s["question"]
+    q, n = s["question"], _known(s)
     fallback = Plan(question=q, simple=True, parts=[q], calls=[ToolCall(tool="search_passages", why="find passages on the question", query=q)])
     if models.is_offline():
         pieces = [p.strip(" ?") for p in re.split(r"\?\s+|;|\band (?=how|what|why|when)", q) if len(p.split()) > 2]
@@ -35,36 +88,46 @@ def plan(s: State) -> State:
         if s["scope"].document_id:
             d = db.one("SELECT title FROM documents WHERE id=%s", (s["scope"].document_id,))
             context += f"\nThe reader has document {s['scope'].document_id} open ({d['title']}) at page {s.get('page') or 1}. Search only that document."
+        if n:
+            context += f"\nThe books by {' and '.join(n.people)} are chosen already, and every search looks only there. Search for the topic, without the name."
         try:
             p = models.ask_json("plan", Plan, prompts.get("plan", tools=TOOL_LIST), f"{context}\n\nQuestion: {q}")
         except Exception as e:  # a failed plan degrades to plain search
             _log.warning("plan.failed", exc=e, component="agent", code=errors.classify(e).code)
             _step("plan", f"Planner failed, searching directly ({type(e).__name__})")
             p = fallback
+    if n:
+        p.calls = _inside(p.calls, n, p.question, p.parts if len(p.parts) > 1 else [])
     _step("plan", "One search should answer this" if p.simple else f"Split into {len(p.parts)} parts", parts=p.parts)
     return {"question": p.question, "simple": p.simple, "parts": p.parts, "calls": p.calls, "evidence": [], "notes": [], "rounds": 0, "revisions": 0}
 
 
 def act(s: State) -> State:
-    evidence, notes = list(s["evidence"]), list(s["notes"])
+    evidence, notes, tried = list(s["evidence"]), list(s["notes"]), list(s.get("tried", []))
+    scope = replace(s["scope"], documents=tuple(n.documents)) if (n := _known(s)) else s["scope"]
     seen = {(e["document_id"], e["page"], e["text"][:80]) for e in evidence}
     share = max(3, (MAX_EVIDENCE - len(evidence)) // max(len(s["calls"]), 1))  # every part gets room
-    tried = [set(offline.terms(q)) for q in s.get("tried", [])]
     for call in s["calls"]:
-        words = set(offline.terms(call.query))
-        if call.tool == "search_passages" and any(len(words & t) / len(words | t) > 0.8 for t in tried):
+        if call.tool == "search_passages" and _too_close(call.query, tried):
             notes.append(f"{call.tool}({call.query}): skipped, too close to an earlier query. Use different words")
             continue
-        found, note = tools.run(call, s["scope"])
+        found, note = tools.run(call, scope)
+        if call.tool == "search_library" and s["rounds"]:  # a second try goes by another way: first the book, then the passages in it
+            if books := tuple(d["id"] for d in search.search_library(call.query, scope, k=3)):
+                found, inside = tools.run(call.model_copy(update={"tool": "search_passages"}), replace(scope, documents=books))
+                note += f"\nInside the first {len(books)}: {inside}"
         fresh = [e for e in found if (e["document_id"], e["page"], e["text"][:80]) not in seen][:share]
         fresh = fresh[: MAX_EVIDENCE - len(evidence)]
         seen |= {(e["document_id"], e["page"], e["text"][:80]) for e in fresh}
         evidence += fresh
-        notes.append(f"{call.tool}({call.query or call.document_id}): {note}")
+        notes.append(f"{call.tool}({call.query if call.tool in tools.NEED_WORDS else call.document_id}): {note}")
         _step("act", call.why, tool=call.tool, query=call.query, found=len(fresh),
               books=[{"id": i, "title": t} for i, t in {e["document_id"]: e["title"] for e in fresh}.items()])
+    if new := list({e["document_id"] for e in evidence if "authors" not in e}):  # the writer must know whose words these are
+        who = {r["id"]: r["authors"] for r in db.rows("SELECT id, authors FROM documents WHERE id = ANY(%s)", (new,))}
+        evidence = [e if "authors" in e else e | {"authors": who.get(e["document_id"], [])} for e in evidence]
     get_stream_writer()({"type": "sources", "sources": sources_of(evidence)})
-    return {"evidence": evidence, "notes": notes, "rounds": s["rounds"] + 1, "tried": s.get("tried", []) + [c.query for c in s["calls"] if c.tool == "search_passages" and c.query]}
+    return {"evidence": evidence, "notes": notes, "rounds": s["rounds"] + 1, "first_found": s.get("first_found", len(evidence)), "tried": tried + [c.query for c in s["calls"] if c.tool == "search_passages"]}
 
 
 def reflect(s: State) -> State:
@@ -83,26 +146,90 @@ def reflect(s: State) -> State:
             _log.warning("reflect.failed", exc=e, component="agent", code=errors.classify(e).code)
             r = Reflection(missing=[])
     _step("reflect", "Enough to write" if not r.missing else "Still missing: " + ", ".join(r.missing))
-    return {"calls": r.calls if r.missing else []}
+    return {"calls": _another_way(r, s) if r.missing else []}
+
+
+def _another_way(r: Reflection, s: State) -> list[ToolCall]:
+    """The same search again finds the same passages. So a new round needs new words, or it goes through the titles and summaries of books.
+    With an author's books chosen there is nowhere else to look, and the reader is told what is missing."""
+    n = _known(s)
+    calls = [c for c in (_inside(r.calls, n, s["question"], []) if n else r.calls) if c.tool != "search_passages" or not _too_close(c.query, s.get("tried", []))]
+    return calls if calls or n else [ToolCall(tool="search_library", why=f"look for a book on {m}"[:80], query=m) for m in r.missing[:2]]
+
+
+# An answer that opens by saying what the passages do not hold is a refusal, whatever follows.
+REFUSES = re.compile(r"^(?:based on [^,.]{0,60}, )?(?:the|these|your|none of the)\s+(?:[\w-]+ ){0,2}(?:passages|text|texts|sources|excerpts|library|documents)\b[^.]{0,80}?\b(?:do|does|did) not\b", re.I)
+# Lines that code adds to an answer. They are true by themselves and are not checked against a passage.
+OWN = re.compile(r"^(?:I read “|I searched the books by |I found no book by “|The passages I read )")
+
+
+def _refuses(text: str) -> bool:
+    return "NOT_FOUND" in text or bool(REFUSES.match(text.strip()))
+
+
+def _count(n: int, one: str) -> str:
+    return f"{n} {one}{'' if n == 1 else 's'}"
+
+
+def _refusal(s: State) -> str:
+    """Says what was searched, so that the reader can tell a gap in the library from a search that went wrong."""
+    n, e = s.get("named"), s["evidence"]
+    read = f"I read {_count(len(e), 'passage')} from {_count(len({x['document_id'] for x in e}), 'book')}" if e else ""
+    if n and n.status == "unknown":
+        return f"{NOT_FOUND} I found no book by “{n.asked}”. " + (f"{read} by other people, and none of them covers it." if e else "The search found no passage in other books either.")
+    if n:
+        return " ".join(filter(None, [NOT_FOUND, n.why, f"{read} by {' and '.join(n.people)}, and none of them covers it." if e else f"The search found no passage in the books by {' and '.join(n.people)}."]))
+    return f"{NOT_FOUND} " + (f"{read}, and none of them covers it." if e else "The search found no passage on it.")
+
+
+def _framed(text: str, gaps: list[str], n: authors.Named | None) -> str:
+    """The answer with what the reader has to know about it: how a name was read, and which parts are not covered."""
+    first = "" if not n else n.why if n.status == "known" else f"I found no book by “{n.asked}” in your library, so this comes from books by other people."
+    return "\n\n".join(filter(None, [first, text, *(f"The passages I read do not cover this part: {g}." for g in gaps)]))
+
+
+def _about_the_author(n: authors.Named | None) -> str:
+    if not n:
+        return ""
+    if n.status == "unknown":
+        return f"\n\nNo book by {n.asked} is in the library. Answer from the passages, and do not say that {n.asked} said it."
+    return f"\n\nThe passages are from books by {' and '.join(n.people)}. When a book has several authors, write what the book says, and not what one of them says."
 
 
 def write(s: State) -> State:
-    emit = get_stream_writer()
+    emit, n = get_stream_writer(), s.get("named")
     critique = s.get("checks", {}).get("unsupported", [])
     _step("write", "Revising unsupported statements" if critique else "Writing from the passages")
     if not s["evidence"]:
-        return {"answer": NOT_FOUND}
+        return {"answer": _refusal(s)}
     if models.is_offline():
-        return {"answer": offline.write(s["question"], [e["text"] for e in s["evidence"]]) or NOT_FOUND}
-    prompt = f"Question: {s['question']}\n\nPassages:\n{_passages(s['evidence'])}"
+        text = offline.write(s["question"], [e["text"] for e in s["evidence"]])
+        return {"answer": _framed(text, [], n) if text else _refusal(s)}
+
+    def prompt(question: str) -> str:
+        return f"Question: {question}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(n)}"
+
+    asked = prompt(s["question"])
     if critique:
-        prompt += f"\n\nYour draft:\n{s['answer']}\n\nThese statements are not supported by their citations. Fix or remove them:\n" + "\n".join(f"- {c['text']} ({c['reason']})" for c in critique)
+        asked += f"\n\nYour draft:\n{s['draft']}\n\nThese statements are not supported by their citations. Fix or remove them:\n" + "\n".join(f"- {c['text']} ({c['reason']})" for c in critique)
     emit({"type": "reset"})
     text = ""
-    for t in models.stream_text("write", prompts.get("write"), prompt):
+    for t in models.stream_text("write", prompts.get("write"), asked):
         text += t
         emit({"type": "token", "text": t})
-    return {"answer": NOT_FOUND if "NOT_FOUND" in text else text.strip()}
+    if critique and _refuses(text) and s["checks"]["supported"]:  # what was supported is worth more than a refusal
+        return {}
+    gaps = s.get("gaps", [])
+    if not critique and _refuses(text) and len(s["parts"]) > 1:
+        # One part without evidence can turn the whole answer into a refusal. Asked alone, the other parts are answered.
+        _step("write", "Answering each part by itself")
+        alone = [(p, "".join(models.stream_text("write", prompts.get("write"), prompt(p))).strip()) for p in s["parts"][:4]]
+        good, bad = [a for _, a in alone if not _refuses(a)], [p.rstrip(" .?") for p, a in alone if _refuses(a)]
+        if good:
+            text, gaps = "\n\n".join(good), bad
+    if "NOT_FOUND" in text:
+        return {"answer": _refusal(s)}
+    return {"answer": _framed(text.strip(), gaps, n), "draft": text.strip(), "gaps": gaps}
 
 
 FENCE = re.compile(r"^[ \t]*```[^\n]*\n(.*?)(?:^[ \t]*```[ \t]*$|\Z)", re.M | re.S)
@@ -127,6 +254,8 @@ def split_claims(answer: str) -> list[dict]:
     for i, line in enumerate(lines):
         table = "|" in line
         if re.match(r"\s*#{1,6}\s", line) or (table and (RULE.fullmatch(line) or (i + 1 < len(lines) and "|" in lines[i + 1] and RULE.fullmatch(lines[i + 1])))):
+            continue
+        if OWN.match(line):
             continue
         line = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line).replace("**", "").strip()
         if table:
@@ -158,9 +287,23 @@ def _check_with_llm(evidence: list[dict], claims: list[tuple[int, dict]]) -> boo
     return all(i in verdicts for i, _ in claims)
 
 
+def _credited_wrongly(c: dict, s: State) -> str:
+    """A name in a statement has to come from the cited books: as an author, or in the passage itself. The question is no proof of it."""
+    n = s.get("named")
+    if not n:
+        return ""
+    said, cited = f" {' '.join(authors.words(c['text']))} ", [s["evidence"][r - 1] for r in c["refs"]]
+    for person in n.people:
+        name = authors.words(person)
+        name = " ".join(name if n.status == "unknown" else name[-1:])
+        if f" {name} " in said and not any(f" {name} " in f" {' '.join(authors.words(' '.join([*e.get('authors', []), e['title'], e['text']])))} " for e in cited):
+            return f"the cited passage is not by {person} and does not name them"
+    return ""
+
+
 def verify(s: State) -> State:
-    """Three checks, cheapest first: citations exist, sentences are cited, cited passages support the claim."""
-    if s["answer"] == NOT_FOUND:
+    """Four checks, cheapest first: citations exist, sentences are cited, a named person is in the cited books, cited passages support the claim."""
+    if s["answer"].startswith(NOT_FOUND):
         return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
     claims, n = split_claims(s["answer"]), len(s["evidence"])
     for c in claims:
@@ -169,6 +312,8 @@ def verify(s: State) -> State:
             c["ok"], c["reason"] = False, "cites a passage that does not exist"
         elif not c["refs"]:
             c["ok"], c["reason"] = False, "has no citation"
+        elif wrong := _credited_wrongly(c, s):
+            c["ok"], c["reason"] = False, wrong
     to_check = [(i, c) for i, c in enumerate(claims) if c["ok"]]
     checked = True
     if to_check and models.is_offline():

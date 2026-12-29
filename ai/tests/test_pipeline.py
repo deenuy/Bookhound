@@ -4,9 +4,12 @@ import io
 import pytest
 from PIL import Image
 
-from bookhound import db
+from bookhound import db, evaluate, measures
+from bookhound.agent import graph as answers
+from bookhound.config import settings
 from bookhound.ingestion import flow, identify, ingest, pipeline
 from bookhound.ingestion.extract import Front
+from bookhound.retrieval import search
 
 
 @pytest.fixture
@@ -33,6 +36,8 @@ def test_the_picture_is_the_graph_that_runs(monkeypatch):
     without = [w for w in flow.WAYS if w[:2] != ("scanned", "split_passages")]
     monkeypatch.setattr(flow, "WAYS", without)
     assert flow.check() == {("read_text_layer", "split_passages")}  # a way that is not drawn is found
+    monkeypatch.setattr(flow, "WAYS", [w for w in flow.WAYS if w[:2] != ("scanned", "split_passages")] + [("scanned", "split_passages", "", []), ("reflect", "verify", "", [])])
+    assert flow.check() == {("reflect", "verify")}  # and so is one that is drawn and does not exist, in the graph of the answers too
 
 
 def test_every_table_and_node_named_in_the_picture_exists():
@@ -42,7 +47,18 @@ def test_every_table_and_node_named_in_the_picture_exists():
     for tech, words in (use for uses in flow.USES.values() for use in uses if use[0] in ("postgres", "pgvector")):
         for name in words.split(", "):
             assert tuple(name.split(".")) in columns if "." in name else name in tables, name
-    assert flow.in_graph() == {n for m in (ingest, identify) for n in m.GRAPH.get_graph().nodes if not n.startswith("__")} - {flow.INNER[0]}
+    assert flow.in_graph() == {n for m in (ingest, identify, answers, search, evaluate) for n in m.GRAPH.get_graph().nodes if not n.startswith("__")} - {flow.INNER[0]}
+
+
+@pytest.mark.parametrize("judge", ["", "another-model"])
+def test_each_step_of_an_answer_shows_its_scores_and_what_is_off(judge, monkeypatch):
+    monkeypatch.setattr(settings(), "judge_model", judge)
+    monkeypatch.setattr(settings(), "model_provider", "openai_compatible")
+    nodes = {n["id"]: n for n in flow.picture()["nodes"]}
+    assert set(measures.STEPS) <= set(nodes) and {step for step, *_ in measures.SCORES.values()} <= {"", *measures.STEPS} and {when for _, when, _ in measures.SCORES.values()} == set(measures.WHEN)
+    for name, (step, when, _) in measures.SCORES.items():
+        assert not step or ("off" if when == "evaluator" and not judge else "langfuse", name) in nodes[step]["uses"]
+    assert {k for k, n in nodes.items() if n["off"]} == (set() if judge else flow.EVALUATORS)
 
 
 def test_the_ways_out_of_each_decision():
