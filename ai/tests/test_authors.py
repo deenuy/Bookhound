@@ -231,6 +231,19 @@ def test_an_author_and_a_book_together_are_both_kept():
     assert (n.people, n.documents) == (["Orla Penhallow"], [3])
 
 
+def test_an_initial_fits_everyone_whose_name_starts_so():
+    n = resolve("What does R. Velde say about change?", BOOKS)
+    assert (n.status, n.people) == ("ask", ["Rohan Velde", "Rohat Velde"])
+    n = resolve("What does O. Penhallow say about deltas?", BOOKS)
+    assert (n.status, n.people, n.why) == ("known", ["Orla Penhallow"], "I read “O. Penhallow” as Orla Penhallow.")
+
+
+def test_an_author_and_a_book_by_somebody_else_are_told_apart():
+    n = resolve("According to Orla Penhallow, what does The Paper Moon Gardener say?", TITLES)
+    assert n.documents == [1, 2, 3] and n.why == "“The Paper Moon Gardener” is not by Orla Penhallow, so I searched the books by Orla Penhallow."
+    assert nodes.OWN.match(n.why)  # a line that code adds is not checked against a passage
+
+
 def test_an_initial_is_a_name():
     assert resolve("What does A. Sample say about pods?", TITLES).people == ["A. Sample"] and resolve("What does a sample say about pods?", TITLES) is None
 

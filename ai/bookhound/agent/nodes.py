@@ -160,7 +160,7 @@ def _another_way(r: Reflection, s: State) -> list[ToolCall]:
 # An answer that opens by saying what the passages do not hold is a refusal, whatever follows.
 REFUSES = re.compile(r"^(?:based on [^,.]{0,60}, )?(?:the|these|your|none of the)\s+(?:[\w-]+ ){0,2}(?:passages|text|texts|sources|excerpts|library|documents)\b[^.]{0,80}?\b(?:do|does|did) not\b", re.I)
 # Lines that code adds to an answer. They are true by themselves and are not checked against a passage.
-OWN = re.compile(r"^(?:I read “|I searched the books by |I found no book by “|The passages I read )")
+OWN = re.compile(r"^(?:I read “|I searched the books by |I found no book by “|“[^”]+” is not by |The passages I read )")
 
 
 def _refuses(text: str) -> bool:

@@ -104,7 +104,9 @@ class Catalogue:
         return {w} if w in self.names else set()
 
     def without_middle(self, w: tuple[str, ...]) -> set:
-        """Robert Martin is Robert C. Martin, unless several people fit."""
+        """Robert Martin is Robert C. Martin, and R. Martin is anyone whose first name starts so, unless several people fit."""
+        if len(w) == 2 and len(w[0]) == 1:
+            return {k for k in self.surnames.get(w[1], ()) if k[0][0] == w[0]}
         return {k for k in self.surnames.get(w[-1], ()) if k[0] == w[0] and set(w) <= set(k)} if len(w) >= 2 else set()
 
     def alike(self, w: tuple[str, ...]) -> set:
@@ -216,6 +218,8 @@ def resolve(question: str, c: Catalogue, earlier: list[str] = ()) -> Named | Non
         known = list(dict.fromkeys(known))
         ids = {b["id"] for k in known for b in c.books[k]}
         why += [f"I found no book by “{u}”." for u in unknown]
+        if titled and not ids & titled.keys():  # an author and a book by somebody else: the reader has to know which of the two was searched
+            why.append(f"“{next(iter(titled.values()))}” is not by {' or '.join(c.names[k] for k in known)}, so I searched the books by {' and '.join(c.names[k] for k in known)}.")
         return Named(" and ".join(asked), "known", [c.names[k] for k in known], sorted(ids & titled.keys() or ids), " ".join(why), question=corrected)
     if titled:
         return Named("", "known", [], sorted(titled), question=question, titles=sorted(set(titled.values())))
