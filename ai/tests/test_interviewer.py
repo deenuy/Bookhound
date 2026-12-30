@@ -332,7 +332,7 @@ def test_a_reply_counts_as_no_answer_anywhere(conversation):
     conversation(REPLY, Marking=[form()])
     assert measures.kinds("me") == before
     after = {g["name"]: g["n"] for g in measures.scorecard("me")["goals"]}
-    assert after["Citation precision"] == {g["name"]: g["n"] for g in card["goals"]}["Citation precision"]
+    assert after[measures.BACKED] == {g["name"]: g["n"] for g in card["goals"]}[measures.BACKED]
     from bookhound.agent.graph import _earlier
     run = db.one("SELECT id, thread_id FROM agent_runs WHERE user_id='me' ORDER BY created_at DESC LIMIT 1")
     assert REPLY not in _earlier(str(uuid.uuid4()), Scope("me"), run["thread_id"])

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Tip } from "@/components/Tip";
+import { shortId } from "./model";
 
 /** A name with its note. The last word and the "i" stay together, so the icon never drops to a line of its own. */
 export function Named({ name, note, label }: { name: string; note?: string; label?: string }) {
@@ -15,11 +16,14 @@ export function Stat({ name, value, sub, note }: { name: string; value: ReactNod
   return (
     <div className="qp-stat">
       <dt><Named name={name} note={note} /></dt>
-      <dd className="qp-value">{value}</dd>
+      <dd className={typeof value === "string" && value.startsWith("none") ? "qp-value qp-none" : "qp-value"}>{value}</dd>
       {sub && <dd className="quiet">{sub}</dd>}
     </div>
   );
 }
+
+/** A question or a search with its id in front, so that two with the same words can be told apart and one can be named exactly. */
+export const Asked = ({ id, text }: { id: string; text: string }) => <><code className="qp-id" title={id}>{shortId(id)}</code>: {text}</>;
 
 /** What to do when a kind of evaluation has never run. The command is folded away: the page never runs one itself. */
 export function Empty({ title, text, command }: { title: string; text: string; command: string }) {

@@ -6,9 +6,13 @@ import { examples } from "./examples.ts";
 import { toLangfuse } from "./outbox.ts";
 
 const STEPS = ["library", "plan", "act", "reflect", "write", "verify"];
-type Review = { good: boolean; step?: string; note?: string; mode?: string };
+// What a question can ask for, from KINDS in ai/bookhound/agent/kinds.py without the length of a spoken answer. The names on the page are in web/app/quality/model.ts.
+export const KINDS = ["topical", "known_item", "author_scoped", "comparison", "definition", "summarize_doc", "navigational", "unanswerable", "chit_chat",
+  "spoken", "spoken_design", "spoken_versus", "brief", "brief_case", "brief_explained", "brief_risks"];
+type Review = { good: boolean; step?: string; note?: string; mode?: string; kind?: string; named?: string };
 const BODY = { type: "object", required: ["good"], additionalProperties: false, properties: {
-  good: { type: "boolean" }, step: { enum: STEPS }, note: { type: "string", maxLength: 1000 }, mode: { type: "string", maxLength: 60 } } };
+  good: { type: "boolean" }, step: { enum: STEPS }, note: { type: "string", maxLength: 1000 }, mode: { type: "string", maxLength: 60 },
+  kind: { enum: KINDS }, named: { type: "string", maxLength: 200 } } };
 
 /** Why a person is asked: what the evaluators said, newest version first. Without them the same is told from the random share, the thumb and the check by code,
  *  so the labels that are collected before the evaluators are turned on can be used to test them. */
@@ -27,7 +31,7 @@ export async function reviews(app: FastifyInstance) {
     const [[next], [counts], failed] = await Promise.all([
       // Those that the evaluators or a thumb picked come first. The rest is in a fixed random order: newest first would only show today's subject.
       // What the evaluators said is not sent with it, because the person's own verdict comes first.
-      rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.created_at, ${CHOSEN} AS chosen, f.reasons, f.comment, f.correction
+      rows(`SELECT r.id, r.question, r.answer, r.sources, r.steps, r.checks, r.latency_ms, r.created_at, r.made_with->>'persona' AS persona, ${CHOSEN} AS chosen, f.reasons, f.comment, f.correction
             FROM agent_runs r LEFT JOIN reviews v ON v.run_id = r.id LEFT JOIN answer_feedback f ON f.run_id = r.id AND f.user_id = r.user_id
             WHERE r.user_id = $1 AND r.answer IS NOT NULL AND r.checks->>'asked_back' IS NULL AND r.made_with->>'persona' IS DISTINCT FROM 'interviewer' AND v.run_id IS NULL ORDER BY ${CHOSEN} IS NULL, md5(r.id::text) LIMIT 1`, [req.user]),
       rows(`SELECT count(*) FILTER (WHERE v.run_id IS NULL)::int AS waiting, count(v.good)::int AS done, count(*) FILTER (WHERE v.good)::int AS good
@@ -44,15 +48,17 @@ export async function reviews(app: FastifyInstance) {
   });
 
   app.put<{ Params: { id: string }; Body: Review }>("/reviews/:id", { schema: { params: { type: "object", properties: { id: { type: "string", format: "uuid" } } }, body: BODY } }, async (req, reply) => {
-    const { good, step, note, mode } = req.body;
+    const { good, step, note, mode, kind, named } = req.body;
     const saved = await rows(`WITH mine AS (SELECT r.id, ${CHOSEN} AS chosen FROM agent_runs r WHERE r.id = $1 AND r.user_id = $2),
-        kept AS (INSERT INTO reviews (run_id, good, step, note, mode, chosen) SELECT id, $3::boolean, $4, $5, $6, coalesce(chosen, 'reader') FROM mine
-          ON CONFLICT (run_id) DO UPDATE SET good = excluded.good, step = excluded.step, note = excluded.note, mode = excluded.mode, reviewed_at = now()),
+        kept AS (INSERT INTO reviews (run_id, good, step, note, mode, chosen, kind, named) SELECT id, $3::boolean, $4, $5, $6, coalesce(chosen, 'reader'), $7, $8 FROM mine
+          ON CONFLICT (run_id) DO UPDATE SET good = excluded.good, step = excluded.step, note = excluded.note, mode = excluded.mode, reviewed_at = now(),
+            kind = coalesce(excluded.kind, reviews.kind), named = coalesce(excluded.named, reviews.named)), -- giving a mistake its name later does not send these again
         ${toLangfuse("(mine.id, 'reader: good', CASE WHEN $3::boolean THEN '1' ELSE '0' END, 'BOOLEAN'), (mine.id, 'reader: failed first', coalesce($4, 'nothing'), 'CATEGORICAL')")}
       SELECT id FROM mine`,
-      [req.params.id, req.user, good, good ? null : step ?? null, note?.trim() ?? "", good ? null : mode?.replace(/\s+/g, " ").trim() || null]);
+      [req.params.id, req.user, good, good ? null : step ?? null, note?.trim() ?? "", good ? null : mode?.replace(/\s+/g, " ").trim() || null, kind ?? null, named?.replace(/\s+/g, " ").trim() ?? null]);
     if (!saved.length) return reply.code(404).send({ error: "No such answer" });
-    // Now that the person has decided, what the evaluators thought of the same answer.
-    return { ok: true, evaluators: await rows(`SELECT DISTINCT ON (evaluator) evaluator, verdicts, step, failure, why FROM evaluations WHERE run_id = $1 AND evaluator <> 'code' AND status = 'done' ORDER BY evaluator, created_at DESC`, [req.params.id]) };
+    // Now that the person has decided, what Bookhound had taken it for, and what the evaluators thought of the same answer.
+    const [taken] = await rows(`SELECT r.checks->'labels'->>'answer_kind' AS kind, coalesce(r.checks->'authors', r.checks->'books', '[]') AS named FROM agent_runs r WHERE r.id = $1`, [req.params.id]);
+    return { ok: true, taken, evaluators: await rows(`SELECT DISTINCT ON (evaluator) evaluator, verdicts, step, failure, why FROM evaluations WHERE run_id = $1 AND evaluator <> 'code' AND status = 'done' ORDER BY evaluator, created_at DESC`, [req.params.id]) };
   });
 }

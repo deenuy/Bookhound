@@ -613,6 +613,10 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS answer_blocks jsonb;
 ALTER TABLE answer_feedback ADD COLUMN IF NOT EXISTS correction text NOT NULL DEFAULT '' CHECK (char_length(correction) <= 4000 AND (NOT good OR correction = ''));
 -- The result of each question, [{question, passed: [..]}], so that two runs of the same questions can be compared one by one.
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS cases jsonb NOT NULL DEFAULT '[]';
+-- What the reader says the question asked for, a name from ai/bookhound/agent/kinds.py, and which authors or books it named, divided by a semicolon.
+-- NULL is not said. An empty `named` is "nobody was named". The Quality page compares both with what Bookhound had decided.
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS kind text;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS named text CHECK (char_length(named) <= 200);
 
 -- One answer in five, always the same ones. A person is shown these and the evaluators read them, whatever they look like, so that rates from them are fair.
 -- Here and not in the code, because the review page and the worker have to choose the same answers.

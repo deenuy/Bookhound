@@ -5,6 +5,7 @@ import { Candidates } from "./Candidates";
 import { Prose } from "@/components/Prose";
 import { Problem, useApi } from "@/components/ui";
 import { api, readHref, type Run } from "@/lib";
+import { kindName, KINDS } from "../quality/model";
 
 type Count = { name: string; n: number };
 type Failed = { id: string; question: string; step: string | null; note: string; mode: string | null };
@@ -15,6 +16,7 @@ type Reviews = { next: Next | null; waiting: number; done: number; good: number;
 // In the order they happen, because only the first thing that went wrong counts. What follows from it is not a second mistake.
 const STEPS: [string, string][] = [["library", "The books do not hold it, or the page was read badly"], ["plan", "It looked for the wrong thing"], ["act", "The right page was not found"],
   ["reflect", "It stopped looking too early"], ["write", "It had the right page and wrote the wrong thing"], ["verify", "It let a wrong statement through"]];
+type Taken = { kind: string | null; named: string[] };
 const ENOUGH = 20;
 const CHOSEN: Record<string, string> = { random: "Chosen at random, so that the figures are fair.", disagreement: "Two evaluators do not agree on this one.", unclear: "An evaluator was not sure.", author: "It may credit the wrong person.", thumb: "You pressed thumbs down." };
 const words = (code: string) => code.replaceAll("_", " ");
@@ -22,9 +24,12 @@ const words = (code: string) => code.replaceAll("_", " ");
 export default function Page() {
   const { data, error, reload } = useApi<Reviews>("/reviews");
   const [step, setStep] = useState(""), [note, setNote] = useState(""), [mode, setMode] = useState(""), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false), [opinions, setOpinions] = useState<Opinion[]>([]);
+  const [kind, setKind] = useState(""), [who, setWho] = useState<"" | "nobody" | "somebody">(""), [name, setName] = useState(""), [taken, setTaken] = useState<Taken | null>(null);
   if (!data) return <Problem text={error} />;
   const r = data.next, bad = data.done - data.good;
-  const save = (id: string, body: object) => { setBusy(true); return api<{ evaluators: Opinion[] }>(`/reviews/${id}`, { method: "PUT", body }).then((saved) => { setOpinions(saved.evaluators); setStep(""); setNote(""); setMode(""); setProblem(""); reload(); }, (e) => setProblem(e.message)).finally(() => setBusy(false)); };
+  const save = (id: string, body: object) => { setBusy(true); return api<{ evaluators: Opinion[]; taken?: Taken }>(`/reviews/${id}`, { method: "PUT", body }).then((saved) => { setOpinions(saved.evaluators); setTaken("kind" in body || "named" in body ? saved.taken ?? null : null); setKind(""); setWho(""); setName(""); setStep(""); setNote(""); setMode(""); setProblem(""); reload(); }, (e) => setProblem(e.message)).finally(() => setBusy(false)); };
+  // Left out when nothing was chosen, so that an answer without a label is not counted as one.
+  const understood = () => ({ ...(kind ? { kind } : {}), ...(who === "nobody" ? { named: "" } : who === "somebody" && name.trim() ? { named: name.trim() } : {}) });
   const names = <datalist id="modes">{data.modes.map((m) => <option key={m.name} value={m.name} />)}</datalist>;
   return (
     <div className="quality review">
@@ -32,6 +37,7 @@ export default function Page() {
       <p className="quiet">Read one answer, decide whether it is good, and if not, say what went wrong first. {data.done} read, {data.good} good, {data.waiting} waiting.</p>
       <Problem text={problem || error} />
       {names}
+      {taken && <section role="status"><h3>What Bookhound had understood</h3><p>It took the question for: <b>{kindName(taken.kind).toLowerCase()}</b>. Author or book: <b>{taken.named.join(", ") || "none"}</b>.</p></section>}
       {opinions.length > 0 && <section role="status"><h3>What the evaluators said about the answer you just read</h3>
         <ul>{opinions.map((o) => <li key={o.evaluator}><b>{o.evaluator === "judge" ? "Judge" : "Error analyst"}</b>: {Object.entries(o.verdicts).map(([k, v]) => `${words(k)} ${v}`).join(", ")}{o.step && `. First step that failed: ${o.step}`}{o.failure && `, ${words(o.failure)}`}. <span className="quiet">{o.why}</span></li>)}</ul></section>}
       {r ? <section key={r.id}>
@@ -43,8 +49,17 @@ export default function Page() {
         {r.trace && <p><a href={r.trace} target="_blank" rel="noreferrer">Open the trace in Langfuse</a></p>}
         <details><summary>{r.sources.length} passages it had</summary><ol>{r.sources.map((s) => <li key={s.n} value={s.n}><Link href={readHref(s, "review")} target="_blank">{s.title}, page {s.page}</Link>{s.cited ? "" : <span className="quiet"> not cited</span>}<p className="quiet">{s.text}</p></li>)}</ol></details>
         <details><summary>{r.steps.length} steps it took</summary><ol>{r.steps.map((s, i) => <li key={i}><b>{s.name}</b> {s.text} {s.query && <span className="quiet">{s.query}</span>}</li>)}</ol></details>
-        <p><button className="primary" disabled={busy} data-click="review.good" onClick={() => save(r.id, { good: true })}>Good answer</button></p>
-        <form onSubmit={(e) => { e.preventDefault(); save(r.id, { good: false, step, note, mode: mode || undefined }); }}>
+        <form onSubmit={(e) => e.preventDefault()}>
+          <h3>What had you asked for?</h3>
+          <p className="quiet">You can leave this open. It shows whether Bookhound understood the question, which is something else than a good answer. You see what it had understood after you decide.</p>
+          <label>The question asked for <select value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Not said</option>{Object.entries(KINDS[r.persona ?? ""] ?? KINDS[""]).map(([code, text]) => <option key={code} value={code}>{text}</option>)}</select></label>
+          <fieldset><legend>Did it name an author or a book?</legend>
+            <label><input type="radio" name="who" checked={who === "nobody"} onChange={() => setWho("nobody")} /> No</label>{" "}
+            <label><input type="radio" name="who" checked={who === "somebody"} onChange={() => setWho("somebody")} /> Yes</label></fieldset>
+          {who === "somebody" && <label>Which one? With several, put a semicolon between them<input maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></label>}
+        </form>
+        <p><button className="primary" disabled={busy} data-click="review.good" onClick={() => save(r.id, { good: true, ...understood() })}>Good answer</button></p>
+        <form onSubmit={(e) => { e.preventDefault(); save(r.id, { good: false, step, note, mode: mode || undefined, ...understood() }); }}>
           <h3>Or: what went wrong first?</h3>
           {STEPS.map(([name, text]) => <label key={name}><input type="radio" name="step" value={name} checked={step === name} onChange={() => setStep(name)} /> {text} <span className="quiet">{name}</span></label>)}
           <label>What you saw, in your own words<textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></label>

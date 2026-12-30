@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { useState } from "react";
-import { attention, DEFINE, millis, mixedMissed, of, plural, readiness, share, type Item, type Quality, type Readiness } from "./model";
-import { Badge, Stat } from "./parts";
+import { attention, DEFINE, ENOUGH, figure, leftOut, millis, mixedMissed, readiness, type Item, type Quality, type Readiness } from "./model";
+import { Asked, Badge, Stat } from "./parts";
 
 /** The four figures that answer "how well is search doing?", each with the count behind it. */
 export function MetricSummary({ q }: { q: Quality }) {
@@ -11,19 +11,19 @@ export function MetricSummary({ q }: { q: Quality }) {
   if (!s.searches) return <p className="quiet">No searches in the last 30 days, so there is nothing to measure yet.</p>;
   return (
     <dl className="qp-stats">
-      <Stat name="Searches" value={s.searches.toLocaleString()} note={DEFINE.searches} />
-      <Stat name="Click-through rate" value={share(s.clicks, s.searches)} sub={`${of(s.clicks, s.searches)} led to a click`} note={DEFINE.clickThrough} />
-      <Stat name="Zero-result rate" value={share(s.zero, s.searches)} sub={`${of(s.zero, s.searches)} found nothing`} note={DEFINE.zeroResults} />
-      <Stat name="Typical response time" value={millis(s.p50)} sub={`Slowest 5%: ${millis(s.p95)}`} note={DEFINE.typical} />
+      <Stat name="Searches" value={s.searches.toLocaleString()} sub={leftOut(s.left_out)} note={DEFINE.searches} />
+      <Stat name="Click-through rate" {...figure(s.clicks, s.searches, "led to a click")} note={DEFINE.clickThrough} />
+      <Stat name="Zero-result rate" {...figure(s.zero, s.searches, "found nothing")} note={DEFINE.zeroResults} />
+      <Stat name="Typical response time" value={millis(s.p50)} sub={s.searches < ENOUGH ? "Too few searches to say how slow the slowest are" : `Slowest 5%: ${millis(s.p95)}`} note={DEFINE.typical} />
     </dl>
   );
 }
 
 /** One unclicked query. A search with no results is marked, and one with results is not called a failure. */
-export function QueryLink({ query, results }: { query: string; results: number }) {
+export function QueryLink({ id, query, results }: { id: string; query: string; results: number }) {
   return (
     <Link href={`/search?q=${encodeURIComponent(query)}`} className="qp-row">
-      <span className="qp-query">{query}</span>
+      <span className="qp-query"><Asked id={id} text={query} /></span>
       <span className="qp-end">{results === 0 ? <Badge tone="warn">No results</Badge> : <span className="qp-num">{results.toLocaleString()} results</span>}<Icon name="next" /></span>
     </Link>
   );
@@ -60,7 +60,7 @@ export function QualityOverview({ q }: { q: Quality }) {
         <section className="qp-card" aria-labelledby="qp-without-clicks">
           <header className="qp-head"><h2 id="qp-without-clicks">Searches without clicks</h2><Link href="/quality?tab=search#searches-without-clicks">View all</Link></header>
           {q.missed.length === 0 ? <p className="quiet">{q.search.searches ? "Every search in the last 30 days was followed by a click." : "No searches in the last 30 days."}</p> :
-            <ul className="qp-list">{mixedMissed(q.missed).map((m) => <li key={m.query}><QueryLink query={m.query} results={m.results} /></li>)}</ul>}
+            <ul className="qp-list">{mixedMissed(q.missed).map((m) => <li key={m.query}><QueryLink id={m.id} query={m.query} results={m.results} /></li>)}</ul>}
         </section>
 
         <section className="qp-card" aria-labelledby="qp-attention">
@@ -73,7 +73,7 @@ export function QualityOverview({ q }: { q: Quality }) {
       </div>
 
       <section className="qp-card" aria-labelledby="qp-readiness">
-        <header className="qp-head"><h2 id="qp-readiness">Evaluation readiness</h2></header>
+        <header className="qp-head"><h2 id="qp-readiness">What has been tested</h2><span className="quiet">{rows.filter((r) => r.ready).length} of {rows.length} have enough behind them to rely on</span></header>
         <ul className="qp-readiness">
           {rows.map((r) => (
             <li key={r.area}>

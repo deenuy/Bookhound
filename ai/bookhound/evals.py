@@ -29,6 +29,7 @@ from .ingestion.identify import BOILERPLATE, COVER, PEOPLE, from_name
 from .llm import decide, models, offline
 from .retrieval import diagnose, recommend
 from .retrieval.search import Scope, search_library, search_passages
+from .stats import interval, of_groups
 
 SAMPLES = Path(__file__).resolve().parents[1] / "evals"
 USER = "eval"
@@ -51,15 +52,6 @@ def _append(name: str, items: list[dict]) -> int:
     with path.open("a") as f:
         f.writelines(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
     return len(items)
-
-
-def interval(hits: int, n: int) -> list[float]:
-    """The 95% range for a rate (Wilson). With twenty questions it is wide, and that is the point of showing it."""
-    if not n:
-        return [0.0, 1.0]
-    z, p = 1.96, hits / n
-    middle, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
-    return [round(max((middle - half) / (1 + z * z / n), 0), 3), round(min((middle + half) / (1 + z * z / n), 1), 3)]
 
 
 def load_golden(include_unreviewed: bool = False) -> list[dict]:
@@ -126,7 +118,7 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
             deep.append(rank or next((r for r, p in enumerate(search_passages(g["question"], scope, k=DEEP, mode=mode), 1) if _hit(p, g)), None))
             if rank is None and mode == "hybrid" and not g.get("held_out"):
                 failures.append({"question": _shown(g), "rank": deep[-1], "expected": f"{g['document']} p{g['page']}", "got": [f"{p.title} p{p.page}" for p in hits[:3]]})
-        by_mode[mode] = ranks
+        by_mode[mode], places = ranks, deep
         n = max(len(ranks), 1)
         metrics[mode] = {"recall@1": sum(r == 1 for r in ranks) / n, "recall@5": sum(r is not None and r <= 5 for r in ranks) / n,
                          f"recall@{k}": sum(r is not None for r in ranks) / n, "recall@20": sum(r is not None and r <= 20 for r in deep) / n, "mrr": sum(1 / r for r in ranks if r) / n,
@@ -138,10 +130,13 @@ def retrieval(k: int = 10, include_unreviewed: bool = False) -> dict:
     helped = [q for q, old, new in moves if new < old]
     hurt = [{"question": q, "keyword rank": old, "hybrid rank": new} for q, old, new in moves if new > old and not q.startswith("Held out question ")]
     found = sum(r is not None and r <= 5 for r in by_mode["hybrid"])
+    first, further = sum(r == 1 for r in by_mode["hybrid"]), sum(r is not None and r <= 20 for r in places)  # hybrid is the last of the three
+    ranges = {"recall@1": interval(first, len(golden)), "recall@5": interval(found, len(golden)), "recall@20": interval(further, len(golden)),
+              "mrr": of_groups([(1 / r if r else 0, 1) for r in by_mode["hybrid"]]), f"ndcg@{k}": of_groups([(1 / math.log2(r + 1) if r else 0, 1) for r in by_mode["hybrid"]])}
     h = metrics["hybrid"]
     named = {"recall_at_20": h["recall@20"], "mrr": h["mrr"]} | ({"ndcg_at_10": h["ndcg@10"]} if k == 10 else {})
     return _save("retrieval", metrics, failures, scores=named if golden else None, cases=[{"question": _shown(g), "passed": [r is not None and r <= 5], "rank": r} for g, r in zip(golden, by_mode["hybrid"])],
-                 set=provenance.questions(golden), questions=len(golden), helped=len(helped), hurt=hurt, range={"recall@5": interval(found, len(golden))}, left_out=approved()[1], unreviewed=include_unreviewed)
+                 set=provenance.questions(golden), questions=len(golden), helped=len(helped), hurt=hurt, range=ranges, left_out=approved()[1], unreviewed=include_unreviewed)
 
 
 def answers(include_unreviewed: bool = False, times: int = 1, notes: Notes = Notes()) -> dict:
@@ -151,7 +146,7 @@ def answers(include_unreviewed: bool = False, times: int = 1, notes: Notes = Not
     for g in golden * times:
         r = ask(g["question"], Scope(USER, document_id=g.get("book")), notes=notes)
         answered, c = r["checks"]["answered"], r["checks"]
-        row = {"answerable": g["answerable"], "answered": answered, "latency": r["latency_ms"], "claims": c["claims"], "supported": c.get("supported", 0), "form": c.get("measured", {}).get("format_compliance")}
+        row = {"question": _shown(g), "answerable": g["answerable"], "answered": answered, "latency": r["latency_ms"], "claims": c["claims"], "supported": c.get("supported", 0), "form": c.get("measured", {}).get("format_compliance")}
         cause = None
         if not g["answerable"]:
             cause = "should have declined" if answered else None
@@ -184,8 +179,14 @@ def answers(include_unreviewed: bool = False, times: int = 1, notes: Notes = Not
                "p50_ms": statistics.median([r["latency"] for r in rows] or [0]), "failure causes": dict(causes)}
     if held := [p for q, p in passed.items() if q.startswith("Held out question ")]:
         metrics["held out questions passed"] = round(sum(map(sum, held)) / sum(map(len, held)), 3)
-    ranges = {"cites the right page": interval(sum(bool(r["cited_right_page"]) for r in yes), len(yes)), "declines when it should": interval(sum(not r["answered"] for r in no), len(no))}
-    return _save("answers", metrics, failures, cases=[{"question": q, "passed": p} for q, p in passed.items()], set=provenance.questions(golden), times=times, left_out=approved()[1], questions=len(golden), answers=len(rows), answerable=len(yes), range=ranges, unreviewed=include_unreviewed, reader=notes.mark, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
+    # A question that is asked three times is still one question, so whole questions are drawn again and the range does not shrink with `times`.
+    def sure(rows: list[dict], good) -> list[float] | None:
+        asked: dict[str, list[bool]] = {}
+        for r in rows:
+            asked.setdefault(r["question"], []).append(bool(good(r)))
+        return of_groups([(sum(a), len(a)) for a in asked.values()]) if times > 1 else interval(sum(map(sum, asked.values())), len(rows))
+    ranges = {"cites the right page": sure(yes, lambda r: r["cited_right_page"]), "declines when it should": sure(no, lambda r: not r["answered"]), "refuses when it should not": sure(yes, lambda r: not r["answered"])}
+    return _save("answers", metrics, failures, cases=[{"question": q, "passed": p} for q, p in passed.items()], set=provenance.questions(golden), times=times, left_out=approved()[1], questions=len(golden), answers=len(rows), answerable=len({r["question"] for r in yes}), range=ranges, unreviewed=include_unreviewed, reader=notes.mark, prompts={n: prompts.label(n) for n in ("plan", "reflect", "write", "verify") if not models.is_offline()})
 
 
 SPOKEN = {False: (15, 50), True: (60, 170)}  # seconds that an answer may take to say, short and long, with some room on both sides
@@ -378,6 +379,7 @@ def lookups(n: int = 200, seed: int = 1) -> dict:
     share = lambda hits: round(sum(hits) / len(hits), 3) if hits else None  # noqa: E731
     metrics = {"author resolved": share(right), "slip recovered": share(slips), "author search mrr@5": round(sum(1 / r for r in ranks if r) / len(ranks), 3) if ranks else None, "title in top 5": share(titles)}
     ranges = {k: interval(sum(v), len(v)) for k, v in (("author resolved", right), ("slip recovered", slips), ("title in top 5", titles))}
+    ranges["author search mrr@5"] = of_groups([(1 / r if r else 0, 1) for r in ranks])
     return _save("lookups", metrics, failures, scores={"entity_resolution_correct": metrics["author resolved"], "hit_at_5": metrics["title in top 5"]}, names=len(right), slips=len(slips), titles=len(titles), range=ranges)
 
 
@@ -474,6 +476,8 @@ def checker() -> dict:
     tune = [(i["supported"], v) for i, v in judged if not held_out(i["claim"])]
     test = [(i["supported"], v) for i, v in judged if held_out(i["claim"])]
     metrics: dict = {"labels to improve it": len(tune), "labels held out": len(test)}
+    # The counts behind the two rates that matter: right verdicts of all good claims, and of all bad ones.
+    counts = {"accepts": [sum(v for y, v in test if y), sum(y for y, _ in test)], "rejects": [sum(not v for y, v in test if not y), sum(not y for y, _ in test)]}
     for name, pairs in (("while improving", tune), ("held out", test)):
         accepts, rejects = agreement(pairs)
         metrics |= {f"accepts good claims, {name}": accepts and round(accepts, 3), f"rejects bad claims, {name}": rejects and round(rejects, 3)}
@@ -490,7 +494,7 @@ def checker() -> dict:
             metrics |= {"supported, corrected": fair["rate"], "likely range": "{:.0%} to {:.0%}".format(*fair["range"])}
     if min(sum(y for y, _ in test), sum(not y for y, _ in test)) < ENOUGH:
         metrics["note"] = f"Too few labels to trust these rates. Aim for {ENOUGH} good and {ENOUGH} bad claims in the held out half."
-    return _save("checker", metrics, [i | {"checker": v} for i, v in judged if v != i["supported"] and not held_out(i["claim"])], prompt=prompts.label("verify"))
+    return _save("checker", metrics, [i | {"checker": v} for i, v in judged if v != i["supported"] and not held_out(i["claim"])], prompt=prompts.label("verify"), counts=counts)
 
 
 def draft_claims(n: int = 40) -> int:

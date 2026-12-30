@@ -1,11 +1,11 @@
 // The rules behind the Quality page: which problems are listed, how a share is shown, and what each figure is called.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { atDepth, attention, backed, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
+import { areas, atDepth, attention, backed, cases, figure, passed, range, shortId, kindName, leftOut, namedAs, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
 
 const run = (suite: string, metrics: object, config: object = {}, failures: Suite["failures"] = []): Suite => ({ suite, created_at: "2026-12-01T10:00:00Z", config, metrics: metrics as Record<string, any>, failures });
 const empty = (over: Partial<Quality> = {}): Quality => ({
-  search: { searches: 0, zero: 0, clicks: 0, zero_rate: null, click_rate: null, click_mrr: null, p50: null, p95: null },
+  search: { searches: 0, zero: 0, clicks: 0, zero_rate: null, click_rate: null, click_mrr: null, p50: null, p95: null, left_out: 0 },
   queries: [], missed: [], evals: [], stages: [], decisions: [], failed: [], reports: [], examples: {}, checked_at: null, ...over,
 });
 
@@ -71,8 +71,8 @@ test("the worst problems come first, and failed documents lead", () => {
 
 test("the searches without clicks mix no-result searches first, then the most repeated with results", () => {
   const missed = [
-    { query: "a", n: 1, results: 0 }, { query: "b", n: 2, results: 0 }, { query: "c", n: 3, results: 0 }, { query: "d", n: 4, results: 0 }, { query: "e", n: 5, results: 0 },
-    { query: "f", n: 2, results: 6 }, { query: "g", n: 9, results: 3 }, { query: "h", n: 4, results: 1 }, { query: "i", n: 1, results: 2 },
+    { id: "x", query: "a", n: 1, results: 0 }, { id: "x", query: "b", n: 2, results: 0 }, { id: "x", query: "c", n: 3, results: 0 }, { id: "x", query: "d", n: 4, results: 0 }, { id: "x", query: "e", n: 5, results: 0 },
+    { id: "x", query: "f", n: 2, results: 6 }, { id: "x", query: "g", n: 9, results: 3 }, { id: "x", query: "h", n: 4, results: 1 }, { id: "x", query: "i", n: 1, results: 2 },
   ];
   const list = mixedMissed(missed).map((m) => m.query);
   assert.deepEqual(list, ["a", "b", "c", "d", "g", "h", "f", "i"], "four with no results, then the most repeated with results, eight in all");
@@ -129,7 +129,11 @@ test("retrieval measures take their names from the stored k", () => {
 });
 
 test("a target reads as a target, and a value keeps the decimal that decides", () => {
-  const goal = (over: Partial<Goal>): Goal => ({ dimension: "", name: "", goal: 0.98, more: true, unit: "share", value: null, n: 0, source: null, at: null, needs: null, state: "missing", ...over });
+  const goal = (over: Partial<Goal>): Goal => ({ dimension: "", name: "", goal: 0.98, more: true, unit: "share", value: null, part: null, range: null, n: 0, source: null, at: null, needs: null, state: "missing", ...over });
+  assert.equal(cases(goal({})), "", "nothing measured has no cases");
+  assert.equal(cases(goal({ value: 0.9, part: 18, n: 20 })), "18 of 20");
+  assert.equal(cases(goal({ value: 0.826, n: 167 })), "over 167");
+  assert.equal(cases(goal({ value: 900, unit: "ms", n: 1 })), "1 case");
   assert.equal(target(goal({})), "at least 98%");
   assert.equal(target(goal({ goal: 0.02, more: false })), "at most 2%");
   assert.equal(target(goal({ goal: 1 })), "100%");
@@ -145,12 +149,47 @@ test("a missed question shows at which depth its page was found", () => {
 });
 
 test("a conversation says what it could not check, and never a share of nothing", () => {
-  assert.equal(backed({ claims: 7, supported: 6 }), "6 of 7");
-  assert.equal(backed({ claims: null, supported: null }), "none to check");
+  assert.equal(backed({ claims: 7, supported: 6, withdrawn: 0 }), "6 of 7");
+  assert.equal(backed({ claims: 7, supported: 7, withdrawn: 3 }), "7 of 10, 3 taken out", "an answer does not look better the more was removed");
+  assert.equal(backed({ claims: null, supported: null, withdrawn: 0 }), "none to check");
   assert.equal(measure(true), "yes");
   assert.equal(measure(8), "8");
-  assert.equal(result("none").tone, "ok");
+  assert.equal(result("none").tone, "none", "that no fault was detected is not a pass, so it is not green");
   assert.equal(result("something_new").words, "something new", "a code that this page does not know is still shown");
   assert.equal(result("outside").words, "Turned away", "a question turned away is not shown as no fault found");
   assert.equal(tabOf("conversations"), "conversations");
+});
+
+test("what was understood is said in words, and an older answer says that it was not recorded", () => {
+  assert.equal(kindName("spoken_long"), "An answer to say aloud");
+  assert.equal(kindName(null), "not recorded");
+  assert.equal(kindName("a_new_kind"), "a new kind");
+  assert.equal(namedAs({ named: "known", names: ["Ann Gardener", "Tom Baker"] }), "Ann Gardener, Tom Baker");
+  assert.equal(namedAs({ named: "none", names: [] }), "nobody named");
+  assert.equal(namedAs({ named: null, names: [] }), "not recorded");
+  assert.equal(leftOut(0), undefined);
+  assert.equal(leftOut(32), "32 test searches left out");
+});
+
+test("with few cases the counts are the figure, and not a percentage of them", () => {
+  assert.deepEqual(figure(3, 21, "led to a click"), { value: "3 of 21", sub: "led to a click" });
+  assert.deepEqual(figure(30, 100, "led to a click"), { value: "30%", sub: "30 of 100 led to a click" });
+  assert.equal(figure(0, 0, "led to a click").value, "none yet");
+});
+
+test("the catalogue shows the share that passed, also for a run that kept no count", () => {
+  assert.equal(passed({ entries: 1060, "without a known fault": 0.642 }).value, "64%", "and not the share that failed");
+  assert.deepEqual(passed({ entries: 1000, "with a known fault": 400, "without a known fault": 0.6 }), { value: "60%", sub: "600 of 1,000 with no fault the checks can see" });
+  const old = attention(empty({ evals: [run("identification", { entries: 1060, faults: { "no author": 53, "summary is not about the subject": 222 }, "without a known fault": 0.642 })] }));
+  assert.equal(old[0].title, "At least 222 catalogue entries to look at", "the largest fault is not the number of entries with one");
+});
+
+test("a value has its 95% range in its own unit, and a run without one says so", () => {
+  const goal = (over: Partial<Goal>) => ({ dimension: "A", name: "", goal: 0.97, more: true, unit: "share", value: 0.99, part: null, range: [0.964, 0.997], n: 200, source: null, at: null, needs: null, state: "open", ...over }) as Goal;
+  assert.equal(range(goal({})), "95% range 96.4% to 99.7%");
+  assert.equal(range(goal({ unit: "score" })), "95% range 0.96 to 1.00");
+  assert.equal(range(goal({ range: null })), "range not kept");
+  assert.equal(range(goal({ value: null })) + range(goal({ unit: "ms" })), "");
+  assert.deepEqual(areas([goal({}), goal({ name: "b" }), goal({ dimension: "B" })]).map(([a, l]) => [a, l.length]), [["A", 2], ["B", 1]]);
+  assert.equal(shortId("db747202-1111-4222-8333-444455556666"), "db747202");
 });

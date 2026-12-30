@@ -29,7 +29,7 @@ before(async () => {
   const port = await new Promise<number>((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
   base = `http://127.0.0.1:${port}/api`;
   api = spawn(process.execPath, ["src/server.ts"], { cwd: join(root, "api"), stdio: "ignore",
-    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben}`, API_PORT: String(port), NATS_URL: "", AI_URL: "http://127.0.0.1:9" } });
+    env: { ...process.env, LOCAL_KEY: "", DEV_USER: "", ALLOWED_USERS: `${ann},${ben}`, API_PORT: String(port), NATS_URL: "", AI_URL: "http://127.0.0.1:9", QUALITY_LEAVE_OUT: "nonsense, 2020-01-01T00:00Z/2020-01-02T00:00Z," + ["26", "24"].map((h) => new Date(Date.now() - Number(h) * 3_600_000).toISOString()).join("/") } });
   for (let i = 0; ; i++) { if ((await call(ann, "/me").catch(() => null))?.status === 200) break; assert.ok(i < 150, "The api took too long"); await new Promise((ok) => setTimeout(ok, 100)); }
 
   await q(`INSERT INTO collections (name, members) VALUES ($1, '{}'), ($2, ARRAY[$3]::text[]), ($4, ARRAY[$5]::text[])`, [openC, annC, ann, benC, ben]);
@@ -50,6 +50,8 @@ before(async () => {
   await search(ann, `found ${tag}`, 3, 1);
   await search(ann, `unclicked ${tag}`, 2, null);
   await search(ben, `ben only ${tag}`, 0, null);
+  await search(ann, `tried ${tag}`, 0, null);
+  await q(`UPDATE searches SET created_at = now() - interval '25 hours' WHERE query = $1`, [`tried ${tag}`]);
   await q(`INSERT INTO search_reports (user_id, query, looking_for, cause) VALUES ($1, $2, 'a book', 'not processed'), ($3, $4, 'a book', 'not in the library')`,
     [ann, `ann report ${tag}`, ben, `ben report ${tag}`]);
 
@@ -77,12 +79,17 @@ test("the reader sees only their own searches and reports, and the rates come wi
   assert.equal(status, 200);
   assert.equal(data.search.searches, 4, "Ben's search is not counted for Ann");
   assert.equal(data.search.zero, 2);
+  assert.equal(data.search.left_out, 1, "a test search is left out and counted");
+  assert.ok(![...data.queries, ...data.missed].some((x: any) => x.query === `tried ${tag}`));
   assert.equal(data.search.clicks, 1);
   assert.equal(data.search.click_rate, 0.25);
   assert.equal(data.search.zero_rate, 0.5);
   assert.deepEqual(data.reports, [{ cause: "not processed", reported: 1, fixed: 0 }], "only Ann's report");
   const mine = data.queries.find((x: any) => x.query === htmlQuery);
   assert.deepEqual(mine && { n: mine.n, clicks: mine.clicks, results: mine.results }, { n: 2, clicks: 0, results: 0 }, "the HTML-like query is kept as typed");
+  const [{ id: last }] = await q(`SELECT id FROM searches WHERE user_id = $1 AND query = $2 ORDER BY created_at DESC LIMIT 1`, [ann, htmlQuery]);
+  assert.equal(mine.id, last, "a query is shown with the id of its last search");
+  assert.equal(data.missed.find((x: any) => x.query === htmlQuery)?.id, last);
 });
 
 test("documents are counted and listed only when the reader may see them", async () => {
@@ -148,5 +155,26 @@ test("a question turned away is named as such and is not in Needs a look, and a 
     assert.ok(past.data.total >= 1, "a page past the end still says how many conversations there are");
   } finally {
     await q("DELETE FROM agent_runs WHERE id = $1", [turned]);
+  }
+});
+
+test("a label is kept, stays when the mistake gets its name later, and is not shown beforehand", async () => {
+  const run = randomUUID(), put = (body: object) => fetch(`${base}/reviews/${run}`, { method: "PUT", headers: { "tailscale-user-login": ann, "content-type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    await q(`INSERT INTO agent_runs (id, user_id, question, answer, checks, latency_ms, made_with) VALUES ($1, $2, $3, 'a', $4, 1000, '{"persona": "coach"}')`, [run, ann, `Label ${tag}`,
+      JSON.stringify({ answered: true, claims: 3, supported: 3, complete: true, unsupported: [], withdrawn: [{ text: secretAnswer }], authors: ["Ann Gardener"], labels: { answer_kind: "spoken_long", named: "known", outcome: "answered", failure: "none" } })]);
+    const { next } = (await call(ann, "/reviews")).data;
+    assert.equal(next.persona, "coach");
+    const saved: any = await (await put({ good: false, step: "write", note: "n", kind: "spoken", named: " Gardener " })).json();
+    assert.deepEqual(saved.taken, { kind: "spoken_long", named: ["Ann Gardener"] });
+    assert.equal((await put({ good: false, step: "write", note: "n", mode: "too long" })).status, 200);
+    assert.deepEqual(await q("SELECT kind, named, mode FROM reviews WHERE run_id = $1", [run]), [{ kind: "spoken", named: "Gardener", mode: "too long" }]);
+    assert.equal((await put({ good: true, kind: "something" })).status, 400);
+    const { data } = await call(ann, `/quality/conversations?run=${run}`), [a] = data.conversations[0].list;
+    assert.deepEqual([a.kind, a.named, a.names, a.withdrawn, a.persona, a.meant, a.follows, data.flow], ["spoken_long", "known", ["Ann Gardener"], 1, "coach", "spoken", "first", null]);
+    assert.ok(!JSON.stringify(data).includes(secretAnswer), "a statement that was taken out is counted, and not sent");
+    assert.ok((await call(ann, "/quality/conversations")).data.flow.questions >= 1);
+  } finally {
+    await q("DELETE FROM agent_runs WHERE id = $1", [run]);
   }
 });
