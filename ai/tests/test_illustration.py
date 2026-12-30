@@ -45,7 +45,7 @@ def test_the_words_of_the_reader_decide_what_belongs_to_what():
     assert illustration.in_each("I have 12,000 rows and 4 shards", [("rows", 12000.0), ("shards", 4.0)]) == ""
 
 
-@pytest.mark.parametrize("change", [{"part": "documents"}, {"part": "250 words"}, {"part": ""}, {"size": 1}, {"size": 1000}, {"other": ""}, {"other": "g1"}, {"belongs": "not_at_all"}])
+@pytest.mark.parametrize("change", [{"part": "documents"}, {"part": "250 words"}, {"part": ""}, {"size": 1}, {"size": 2000}, {"other": ""}, {"other": "g1"}, {"belongs": "not_at_all"}])
 def test_a_form_that_makes_no_sense_gives_no_example_and_says_why(change):
     x, wrong = illustration.work_out(CHUNKS | change, GIVEN)
     assert x is None and wrong
