@@ -48,7 +48,7 @@ def test_ask_bookhound_has_the_steps_and_the_ways_it_had():
 
 def test_the_coach_adds_steps_around_the_writer_and_shares_the_others():
     ways = {(e.source, e.target) for e in graph.COACH.get_graph().edges}
-    assert {("act", "brief"), ("reflect", "brief"), ("brief", "write"), ("write", "draw"), ("draw", "shorten"), ("shorten", "verify"), ("verify", "write")} <= ways and ("write", "verify") not in ways
+    assert {("act", "brief"), ("reflect", "brief"), ("brief", "write"), ("author", "aim"), ("aim", "plan"), ("write", "illustrate"), ("illustrate", "draw"), ("draw", "shorten"), ("shorten", "verify"), ("verify", "write")} <= ways and ("write", "verify") not in ways
 
 
 @pytest.mark.parametrize("question, kind, long, form", [
@@ -259,15 +259,15 @@ def test_which_questions_need_a_picture(question, kind, picture):
     assert coach.needs_picture(question, kind) == picture
 
 
-def drawing(monkeypatch, form, made=None):
+def drawing(monkeypatch, form, picture=True):
     """The step that draws, without a server and without a database."""
     monkeypatch.setattr(coach.models, "is_offline", lambda: False)
     monkeypatch.setattr(coach.nodes, "_step", lambda *a, **k: None)
     monkeypatch.setattr(coach, "get_stream_writer", lambda: lambda e: None)
     calls = []
     monkeypatch.setattr(coach.models, "ask_json", lambda purpose, schema, *a: calls.append(purpose) or schema.model_validate(form))
-    made = made or blocks.Maker(EVIDENCE).make("spoken", json.loads(spoken()))
-    s = {"question": "How does fusion work?", "kind": "spoken", "picture": True, "started": coach.time.monotonic(), "evidence": EVIDENCE, "answer_blocks": blocks.dump(made), "answer": blocks.as_text(made), "draft": blocks.as_text(made)}
+    made = blocks.Maker(EVIDENCE).make("spoken", json.loads(spoken()))
+    s = {"question": "How does fusion work?", "kind": "spoken", "picture": picture, "started": coach.time.monotonic(), "evidence": EVIDENCE, "answer_blocks": blocks.dump(made), "answer": blocks.as_text(made), "draft": blocks.as_text(made)}
     return s | coach.draw(s), calls
 
 

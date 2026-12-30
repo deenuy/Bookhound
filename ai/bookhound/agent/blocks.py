@@ -106,6 +106,20 @@ class Aid(BaseModel):
     mnemonic: str = ""
 
 
+class Sum(BaseModel):
+    text: str             # what is worked out
+    sum: str              # the sum with its result, written by code
+
+
+class Illustration(BaseModel):
+    """An example with the reader's own numbers (illustration.py). Code did the sums. No page backs it, so it says that, has no citation and is never counted as backed."""
+    type: Literal["illustration"] = "illustration"
+    label: str
+    yours: list[str]      # the numbers that the reader gave
+    assumed: list[str] = []
+    sums: list[Sum]
+
+
 class Pick(BaseModel):
     """What the advisor suggests. It is a judgement and no statement of a page, so it has no citation and is never counted as backed."""
     option: str
@@ -202,7 +216,7 @@ class Markdown(BaseModel):
     own: bool = False
 
 
-Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Diagram | Aid | Brief | Marks | Abstain | Markdown, Field(discriminator="type")]
+Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Diagram | Aid | Illustration | Brief | Marks | Abstain | Markdown, Field(discriminator="type")]
 
 
 class AnswerBlocks(BaseModel):
@@ -245,8 +259,11 @@ class Quote(BaseModel):
     text: str
 
 
+TEACHING = ("Intuition", "Example", "Mechanism", "Math", "Trade-offs")  # somebody who sees the idea first can follow the formula later
+
+
 class Beat(BaseModel):
-    title: str
+    title: Literal[TEACHING]
     sentences: list[Sentence] = Field(min_length=2, max_length=5)
 
 
@@ -304,7 +321,7 @@ FIELDS = {
     "books": (list[int], "the numbers of the books that are really about what is asked, best first. Leave out a book that only mentions it"),
     "headline": (Sentence, "the direct answer in one sentence of at most 15 words"),
     "script": (Annotated[list[Sentence], Field(min_length=4, max_length=6)], "what to say aloud in half a minute, in four to six sentences: what it is, why it matters, how it works, and what it costs or where it fails"),
-    "beats": (Annotated[list[Beat], Field(min_length=3, max_length=4)], "what to say aloud in two minutes, in three or four parts with twelve to eighteen sentences in all. `title` names the part in one to three words"),
+    "beats": (Annotated[list[Beat], Field(min_length=3, max_length=len(TEACHING))], "what to say aloud in two minutes, in four or five parts with sixteen to twenty sentences in all, in this order: Intuition is the idea in everyday words, Example is a case that a passage gives, Mechanism is how it works step by step, Math is the formula or the sum in words, and Trade-offs is what it costs or where it fails. Leave out Example or Math when no passage has one"),
     "design": (Annotated[list[DesignBeat], Field(min_length=2, max_length=len(DESIGN))], f"what to say aloud in two minutes about a design, in this order: {', '.join(DESIGN)}. Leave a part out when no passage backs it"),
     "diagram": (Annotated[list[ArrowIn], Field(max_length=10)], f"only when the passages say how something works from part to part: three to ten arrows that hang together in one picture. `source` and `target` name a part in one to three words, and the same part always with the same words. `label` is what the source does to the target, in at most {MAX_LABEL} words, so that source, label and target read as one sentence. Otherwise empty"),
     "analogy": (str, "one everyday picture that makes the idea easy to see, in one sentence of at most 15 words that begins with Think of. It is no fact about the subject, and it names no number, no book and no person. Empty when none fits well"),
@@ -510,10 +527,9 @@ class Maker:
         return CompareTable(columns=["", *found, *ALWAYS_THERE], rows=rows) if found and any(c.citations for r in rows for c in r) else None
 
     def script(self, f: dict) -> Script | None:
-        """One run of sentences, from a short script or from the beats of a long one. The parts of a design get the usual order, whatever the model did."""
-        beats = [b for b in f.get("beats") or f.get("design") or [] if isinstance(b, dict) and isinstance(b.get("title"), str)]
-        if f.get("design"):
-            beats = sorted((b for b in beats if b["title"] in DESIGN), key=lambda b: DESIGN.index(b["title"]))
+        """One run of sentences, from a short script or from the beats of a long one. The parts get their usual order, whatever the model did."""
+        order = DESIGN if f.get("design") else TEACHING
+        beats = sorted((b for b in f.get("beats") or f.get("design") or [] if isinstance(b, dict) and b.get("title") in order), key=lambda b: order.index(b["title"]))
         out, parts = self.all_said(f.get("script")), []
         for b in beats:
             known = {s.text.lower() for s in out}
@@ -770,6 +786,8 @@ def as_text(blocks: list[Block]) -> str:
             out.append("\n".join("- " + ", ".join(filter(None, [b2.title, "by " + " and ".join(b2.authors[:3]) if b2.authors else "", str(b2.year or "")])) + "".join(f" [{c.n}]" for c in b2.citations) for b2 in b.items))
         elif isinstance(b, Diagram):
             out.append("**How it fits together**\n\n" + "\n".join(f"- {_cited(a.text, a.citations)}" for a in b.arrows))
+        elif isinstance(b, Illustration):
+            out.append(f"**{b.label}**\n\n" + "\n".join(f"- {x}" for x in [*(f"{y} (yours)" for y in b.yours), *(f"{a} (assumed)" for a in b.assumed), *(f"{s.text}: {s.sum}" for s in b.sums)]))
         elif isinstance(b, Aid):
             out.append(f"**{REMEMBER}**\n\n" + "\n".join(f"- {x}" for x in (b.analogy, b.mnemonic) if x))
         elif isinstance(b, Brief):

@@ -104,7 +104,7 @@ def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), l
 
 
 GRAPH = build()
-COACH = build(before=(coach.brief,), after=(coach.draw, coach.shorten), last=practice.exercise)
+COACH = build(ahead=(coach.aim,), before=(coach.brief,), after=(coach.illustrate, coach.draw, coach.shorten), last=practice.exercise)
 EXECUTIVE = build(ahead=(executive.aim,), before=(executive.frame,), after=(coach.shorten,), last=executive.board)
 GRAPHS = {"coach": COACH, "exec": EXECUTIVE}  # by the id in personal.AGENTS
 

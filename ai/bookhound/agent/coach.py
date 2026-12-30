@@ -1,12 +1,14 @@
 """The interview coach: the same answer from the same passages, written to be said aloud.
 
 It has steps of its own in the graph. `brief` stands before the writer and chooses the form: half a minute, two minutes, or the order that a design
-question asks for. After the writer, `draw` adds the picture when one is needed and none came, and `shorten` counts. Search, writer and check are the
+question asks for. `aim` stands before the planner and keeps the reader's own example out of the search. After the writer, `illustrate` works that
+example out, `draw` adds the picture when one is needed and none came, and `shorten` counts. Search, writer and check are the
 ones of Ask Bookhound, so a sentence that the coach gives needs a passage like any other. An analogy and a phrase to remember need none, because they
 are no statements: they stand in a block of their own (blocks.Aid) that says so, and they are never counted as backed.
 
 Used only when the owner has turned on FEATURE_PERSONA_AGENTS.
 """
+import json
 import re
 import time
 
@@ -16,7 +18,7 @@ from pydantic import BaseModel, Field
 from .. import errors, log, prompts
 from ..config import settings
 from ..llm import models, offline
-from . import blocks, kinds, nodes
+from . import blocks, illustration, kinds, nodes
 from .state import State
 
 _log = log.get()
@@ -36,6 +38,22 @@ BETTER = re.compile(r"\b(?:than|better|worse|instead of|over)\b", re.I)
 PICTURE = "\n`diagram` is needed for this question: draw at least three arrows, from what goes in to what comes out."
 
 
+# "What are A and B?" asks for two things, and the difference is what helps most.
+BOTH = re.compile(r"\bwhat\s+(?:exactly\s+|really\s+)?(?:is|are)\s+(?!the\b)(?:[\w-]+\s+){0,3}[\w-]+\s+and\s+(?!(?:why|how|when|where|what|who|does|do|is|are)\b)(?:[\w-]+\s+){0,2}[\w-]+\s*\?", re.I)
+# What the first sentence has to do, by what was asked. Without this it often named the subject and gave no answer.
+AIMS = {"better": "The headline gives the reason: what the one does that the other can not do.", "why": "The headline gives the reason, and not a definition.",
+        "versus": "The headline names the one difference between the two that matters most.", "how": "The headline says what goes in, what happens to it and what comes out.", "what": "The headline says what it is, so that somebody who never heard of it understands."}
+SEARCH = "\nPlan for what this question asks. What was talked about before only explains words such as it or these, and is no part to cover."
+
+
+def asks(question: str, form: str) -> str:
+    """What the question is after, a word from AIMS."""
+    q = question.strip()
+    if re.search(r"\bwhy\b", q, re.I):
+        return "better" if BETTER.search(q) else "why"
+    return "versus" if "versus" in form else "how" if WORKS.search(q) and not re.search(r"\bwhat (?:exactly |really )?(?:is|are)\b", q, re.I) else "what"
+
+
 def needs_picture(question: str, kind: str) -> bool:
     """How something works, a process, a design or two things beside each other are easier to tell with a picture in mind."""
     return "design" in kind or "versus" in kind or bool(WORKS.search(question.strip()) or (question.strip().lower().startswith("why") and BETTER.search(question)))
@@ -52,9 +70,15 @@ def form_for(question: str, kind: str, long: bool) -> str:
     long = long or bool(TWO_MINUTES.search(question))
     if DESIGN.search(question.strip()):
         return "spoken_design"
-    if kind == "comparison":
+    if kind == "comparison" or BOTH.search(question):
         return "spoken_versus_long" if long else "spoken_versus"
     return "spoken_long" if long else "spoken"
+
+
+def aim(s: State) -> State:
+    """Before the planner: the example with the reader's own numbers is worked out by code, so nobody searches a library for it or misses it there. The topic of the turn before stays out as well."""
+    own = illustration.own_numbers(s["question"])
+    return {"cover": SEARCH if s.get("history") else ""} | ({"counted": own, "question": illustration.without_example(s["question"])} if own else {})
 
 
 def brief(s: State) -> State:
@@ -65,7 +89,13 @@ def brief(s: State) -> State:
     kind = kinds.of(asked, s["question"], s.get("named"), bool(s["scope"].document_id), s.get("earlier", []))
     form = form_for(asked, kind, s.get("long", False))
     picture = form != "navigational" and needs_picture(asked, form)
-    return {"kind": form, "picture": picture, "purpose": PICTURE if picture else "", "shortened": False, "drawn": False}
+    return {"kind": form, "picture": picture, "purpose": _purpose(asked, form, picture), "shortened": False, "drawn": False}
+
+
+def _purpose(asked: str, form: str, picture: bool) -> str:
+    if form == "navigational":
+        return ""
+    return f"\nIn the words of the reader: {json.dumps(asked, ensure_ascii=False)}. The headline answers this, and nothing that was talked about before. {AIMS[asks(asked, form)]}" + (PICTURE if picture else "")
 
 
 def own(s: State) -> State:
@@ -121,6 +151,46 @@ def in_two(text: str, most: int = EASY) -> str:
     return " ".join(out)
 
 
+def _with(s: State, made: list, block, after) -> State:
+    """The answer with one block more, on the page and in its text, where it stands behind the block `after`."""
+    order = kinds.KINDS[s["kind"]].allowed
+    # What code added at the end, such as a part that is not covered, stays there.
+    new = sorted([*made, block], key=lambda b: len(order) if getattr(b, "own", False) else order.index(b.type))
+    get_stream_writer()({"type": "blocks", "blocks": blocks.dump(new)})
+    before = blocks.as_text([after])
+    return {"answer_blocks": blocks.dump(new)} | {k: s[k].replace(before, f"{before}\n\n{blocks.as_text([block])}", 1) for k in ("answer", "draft")}
+
+
+def illustrate(s: State) -> State:
+    """The reader's own example, worked out. The model says which sums explain the subject, and code does them. When that fails, the answer stands without it and says so."""
+    from .graph import MAX_SECONDS
+    made, given = blocks.read(s.get("answer_blocks")), s.get("counted")
+    script = next((b for b in made if b.type == "script"), None)
+    if not given or not script or any(b.type == "illustration" for b in made) or models.is_offline() or time.monotonic() - s["started"] > MAX_SECONDS:
+        return {}
+    done = s.get("example")  # worked out for the first draft already
+    if not done and not s.get("shortened"):
+        nodes._step("write", "Working out your example")
+        told = "\n".join(f"g{i}: {illustration.say(v)} {name}" for i, (name, v) in enumerate(given, 1))
+        asked, wrong = f"Question: {s.get('asked') or s['question']}\n\nThe numbers of the person:\n{told}\n\nThe explanation, as data:\n{' '.join(x.text for x in script.sentences)}", ""
+        known, each = illustration.usual(given, f"{s.get('asked') or ''} {s['question']}"), illustration.in_each(s.get("asked") or "", given)
+        try:
+            for _ in (1, 2):
+                f = known or models.ask_json("coach_example", illustration.form(len(given)), prompts.get("coach_example"), asked + (f"\n\nYour last form could not be used: {wrong}. Fill it in again." if wrong else "")).model_dump()
+                x, wrong = illustration.work_out(f, given, each)
+                if x:
+                    done = blocks.dump([x])[0]
+                    break
+                known = None
+        except Exception as e:
+            _log.warning("coach.no_example", exc=e, component="agent", code=errors.classify(e).code)
+    block = blocks.read([done])[0] if done else blocks.Markdown(text="I could not work out an example with your numbers.", own=True)
+    if not done:
+        return {"answer_blocks": blocks.dump([*made, block]), "answer": f"{s['answer']}\n\n{block.text}"}
+    table = next((b for b in made if b.type == "compare_table"), script)
+    return {"example": done} | _with(s, made, block, table)
+
+
 class Drawing(BaseModel):
     diagram: blocks.FIELDS["diagram"][0]
     outline: blocks.FIELDS["outline"][0]
@@ -146,12 +216,7 @@ def draw(s: State) -> State:
     picture = maker.diagram(f["diagram"]) or (blocks.Steps(items=steps) if len(steps := [x for x in maker.all_said(f["outline"]) if x.citations and "NOT_FOUND" not in x.text]) > 1 else None)
     if not picture:
         return {"drawn": True}
-    order = kinds.KINDS[s["kind"]].allowed
-    # What code added at the end, such as a part that is not covered, stays there.
-    new = sorted([*made, picture], key=lambda b: len(order) if getattr(b, "own", False) else order.index(b.type))
-    get_stream_writer()({"type": "blocks", "blocks": blocks.dump(new)})
-    before = blocks.as_text([script])
-    return {"drawn": True, "answer_blocks": blocks.dump(new)} | {k: s[k].replace(before, f"{before}\n\n{blocks.as_text([picture])}", 1) for k in ("answer", "draft")}
+    return {"drawn": True} | _with(s, made, picture, next((b for b in made if b.type == "illustration"), script))
 
 
 class Shorter(BaseModel):

@@ -17,8 +17,8 @@ class Kind:
     prompt: str = "write_blocks"        # the instructions that go with the form, a name from prompts.CURRENT
 
 
-SPOKEN = ("summary", "script", "diagram", "steps", "aid", "markdown")
-VERSUS = ("summary", "script", "compare_table", "diagram", "aid", "markdown")
+SPOKEN = ("summary", "script", "illustration", "diagram", "steps", "aid", "markdown")
+VERSUS = ("summary", "script", "compare_table", "illustration", "diagram", "aid", "markdown")
 KINDS = {
     "topical": Kind(("summary", "steps", "passage_quote", "markdown"), ("summary",), ("summary", "steps", "details", "quotes")),
     "known_item": Kind(("summary", "passage_quote", "markdown"), ("summary",), ("summary", "details", "quotes")),

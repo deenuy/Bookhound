@@ -87,6 +87,8 @@ class State(TypedDict, total=False):
     given: list[dict]  # the budget, the people and the time that the reader named (numbers.given)
     typed: str  # the words of the reader in this conversation. When it is there, every number of the answer needs an origin (numbers.py)
     known: list[dict]  # the passages of the same answer in its other length, so that nothing is searched twice
+    counted: list[tuple[str, float]]  # the numbers that the reader brought for an example, such as ("documents", 100)
+    example: dict  # that example, worked out for the first draft (illustration.py)
     picture: bool  # the question asks how something works, so the answer needs a diagram
     drawn: bool  # the one try to draw it after the answer was written is used
     shortened: bool  # the one try to make sentences easier to say is used
