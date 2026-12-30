@@ -1,7 +1,7 @@
 // The question box: when @ opens the list, what stands in it, and what is left of the text. A second agent is made up here, because the page may not assume that there is only one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Agent, agentOf, matching, pressed, typed, without } from "../agents.ts";
+import { type Agent, agentOf, called, matching, pressed, typed, without } from "../agents.ts";
 
 const agent = (id: string, name: string, personas = [id]): Agent => ({ id, handle: id, name, about: "", personas });
 const coach = agent("coach", "Interview coach", ["coach", "interviewer"]), other = agent("scribe", "Meeting scribe"), all = [coach, other];
@@ -37,4 +37,12 @@ test("the keys while a list is open", () => {
 test("a saved conversation goes on with the agent that wrote it", () => {
   assert.equal(agentOf(all, "interviewer"), coach); assert.equal(agentOf(all, "scribe"), other);
   for (const p of [null, undefined, "", "gone"]) assert.equal(agentOf(all, p), undefined);
+});
+
+test("a handle at the start of a text calls its agent", () => {
+  const adviser = { ...agent("exec", "Executive advisor"), also: ["cxo", "cfo"] };
+  assert.deepEqual(called([coach, adviser], "@coach  why does it work? "), { agent: "coach", text: "why does it work?" });
+  assert.deepEqual(called([coach, adviser], "@CFO is it worth it?"), { agent: "exec", text: "is it worth it?" });
+  for (const text of ["zero trust", "@nobody why?", "@coach", "@coach ", "ann@example.org writes", "why @coach?"]) assert.equal(called([coach, adviser], text), null, text);
+  assert.equal(called([], "@coach why?"), null, "without agents it is a search like any other");
 });

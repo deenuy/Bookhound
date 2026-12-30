@@ -1,19 +1,23 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { called } from "@/agents";
 import { searchHref } from "@/lib";
 import { useAgentBox, useAgents } from "./Agents";
 import { Icon } from "./Icon";
 import { NameCheck } from "./NameCheck";
 
-/** The one box for searching and asking. The switch says which, and Enter or the arrow does it. */
+/** The one box for searching and asking. The switch says which, and Enter or the arrow does it. The agents only answer questions, so to call one is to ask. */
 export function Composer({ value = "", asking = false, notebook, mode, type, placeholder, focus }: { value?: string; asking?: boolean; notebook?: number | null; mode?: string; type?: string; placeholder?: string; focus?: boolean }) {
   const router = useRouter(), box = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value), [ask, setAsk] = useState(asking), [agent, setAgent] = useState(""), { agents } = useAgents();
   useEffect(() => setText(value), [value]);
-  const go = () => text.trim() && router.push(searchHref({ [ask ? "ask" : "q"]: text.trim(), nb: notebook, ...(ask ? { agent } : { mode, type }) }));
-  const call = useAgentBox({ agents: ask ? agents : [], text, setText, box, chosen: agent, onChoose: setAgent, below: true });
-  const pick = (a: boolean) => { setAsk(a); box.current?.focus(); };
+  const go = () => {
+    const by = called(agents, text) ?? { agent, text: text.trim() }, question = ask || !!by.agent;  // "@coach why?" can be typed to the end without choosing from the list
+    if (by.text) router.push(searchHref({ [question ? "ask" : "q"]: by.text, nb: notebook, ...(question ? { agent: by.agent } : { mode, type }) }));
+  };
+  const call = useAgentBox({ agents, text, setText, box, chosen: agent, onChoose: (id) => { setAgent(id); if (id) setAsk(true); }, below: true });
+  const pick = (a: boolean) => { setAsk(a); if (!a) setAgent(""); box.current?.focus(); };
   return (
     <>
     <form className="composer" onSubmit={(e) => { e.preventDefault(); go(); }}>

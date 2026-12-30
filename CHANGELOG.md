@@ -4,6 +4,17 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.14.1 - 2026-12-30
+
+### Bug Fixes
+
+- **Fixed credit for things you did not say.** The Executive Advisor marks a reply to your CFO only for what is in it. A saving, or a date to stop, counts when you say it in plain words.
+- **Fixed the marks for "How does it pay back?".** They look at the amount, where the money comes back from, how much each time, and when you check. Side topics no longer count.
+- **Fixed a benefit that was shown as "Not covered".** When the briefing gives a checked reason for the first option, the table shows that reason with its source.
+- **Fixed agents that could not be chosen in a new search.** The **+** is always in the search box, and you can also begin a question with a name such as **@coach**.
+
+There is no change to the database or the settings.
+
 ## What's New in Bookhound 0.14.0 - 2026-12-29
 
 ### New Features
