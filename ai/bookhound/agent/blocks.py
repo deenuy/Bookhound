@@ -97,6 +97,7 @@ class Diagram(BaseModel):
     """How something works, as parts and arrows. The page draws it, and the arrows in words are its outline."""
     type: Literal["diagram"] = "diagram"
     arrows: list[Arrow]
+    own: bool = False  # drawn by code from what is suggested. It is no statement of a page, so nothing checks or counts it
 
 
 class Pick(BaseModel):
@@ -107,6 +108,8 @@ class Pick(BaseModel):
     measures: list[str] = []  # what shows whether it works
     stop: str = ""            # when to stop
     look: str = ""            # written by code: when to decide again, from the time that the reader has
+    opening: str = ""         # written by code: the first and the last line for the meeting
+    closing: str = ""
 
 
 class Number(Said):
@@ -301,7 +304,7 @@ FIELDS = {
     "diagram": (Annotated[list[ArrowIn], Field(max_length=10)], f"only when the passages say how something works from part to part: three to ten arrows that hang together in one picture. `source` and `target` name a part in one to three words, and the same part always with the same words. `label` is what the source does to the target, in at most {MAX_LABEL} words, so that source, label and target read as one sentence. Otherwise empty"),
     "points": (Annotated[list[Sentence], Field(min_length=2, max_length=5)], "three to five short facts to remember under pressure, one short sentence each"),
     "so_what": (Sentence, "what the pages mean for the business, in one sentence of at most 18 words"),
-    "reasons": (Annotated[list[ReasonIn], Field(min_length=1, max_length=5)], "three to five reasons that decide the question. `side` is `for` when it says what doing it brings the business, and `against` when it says what it costs or what can go wrong. Two or three `for` first, the strongest first, and then one or two `against`. One sentence of at most 15 words each, easy to say in a meeting. Write fewer when the passages hold fewer"),
+    "reasons": (Annotated[list[ReasonIn], Field(min_length=1, max_length=5)], "three to five reasons that decide the question. `side` is `against` only when it says what doing it costs or what can go wrong with it. Everything else is `for`, also what goes wrong today without it. Two or three `for` first, the strongest first, and then one or two `against`. One sentence of at most 15 words each, easy to say in a meeting. Write fewer when the passages hold fewer"),
     "gains": (Annotated[list[ReasonIn], Field(min_length=1, max_length=5)], "three to five reasons that win a board over, the strongest first: failures and repairs that are avoided, money saved, time saved, trust. Each says what the spending brings, never how to spend less on it, and its `side` is `for`. The last one is the honest limit or cost, with `side` `against`. One sentence of at most 15 words each"),
     "means": (Annotated[list[Sentence], Field(min_length=1, max_length=4)], "two to four things that somebody in the business has to know about it, the most important first, one sentence of at most 15 words each"),
     "risks": (Annotated[list[Sentence], Field(min_length=1, max_length=4)], "two to four things that can go wrong, the worst first, one sentence of at most 15 words each. Say what it does to the business when a passage says so"),
@@ -387,6 +390,8 @@ ALWAYS_THERE = {SMALL_TRIAL: ("Shows what changes before most of the money is sp
 BECAUSE = re.compile(r",?\s+(?:because|since)\b.*$", re.I | re.S)
 MONTHS = re.compile(r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\b")
 NUMBERS = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
+# "Vector search alone misses product names" is a fault of what is there today, so it speaks for a change. Models put it on the wrong side.
+WITHOUT = re.compile(r"\b(?:alone|by itself|on its own|without (?:it|them|this))\b", re.I)
 ALREADY = re.compile(r"\b(?:nothing|as is|status quo|no change|small trial|pilot)\b", re.I)
 NOTHING = re.compile(r"^(?:not covered|not (?:stated|mentioned|specified|discussed)|none|n/?a|-|)\.?$", re.I)
 
@@ -535,7 +540,7 @@ class Maker:
         mode, field = MODES[kind]
         so_what, line = self.said(f.get("so_what")), lambda x: " ".join(NUMBERS.sub("", x).split()) if isinstance(x, str) else ""
         sides = {" ".join(NUMBERS.sub("", x["text"]).split()).lower(): x.get("side") for x in f.get(field) or [] if isinstance(x, dict) and isinstance(x.get("text"), str)}
-        reasons = [Reason(text=r.text, citations=r.citations, side=side if (side := sides.get(r.text.lower())) in ("for", "against") else "") for r in self.all_said(f.get(field)) if not so_what or r.text.lower() != so_what.text.lower()]
+        reasons = [Reason(text=r.text, citations=r.citations, side="for" if WITHOUT.search(r.text) else side if (side := sides.get(r.text.lower())) in ("for", "against") else "") for r in self.all_said(f.get(field)) if not so_what or r.text.lower() != so_what.text.lower()]
         known = {x.text.lower() for x in [*reasons, *([so_what] if so_what else [])]}
         say = [x for x in self.all_said(f.get("say")) if x.text.lower() not in known]
         if not so_what and not reasons:
@@ -654,7 +659,7 @@ def withdraw(made: list[Block], wrong: set[str]) -> list[Block]:
             if not (rows := [r for r in rows if whole or any(c.citations for c in r)]) or not any(c.citations for r in rows for c in r):
                 continue
             b = CompareTable(columns=b.columns, rows=rows)
-        elif isinstance(b, Diagram) and not (b := _connected([a for a in b.arrows if a.text not in wrong])):
+        elif isinstance(b, Diagram) and not b.own and not (b := _connected([a for a in b.arrows if a.text not in wrong])):
             continue
         out.append(b)
     return out
@@ -704,6 +709,8 @@ SUGGESTED = "Suggested from the pages below. The decision is yours."
 HEADS = {"decision": ("So what", "Why"), "case": ("Bottom line for the business", "What it brings"), "explain": ("Bottom line for the business", "What it means"), "risk": ("So what", "What can go wrong")}
 
 
+PLAN = "The plan as a picture"
+SAID_ALOUD = 12  # words of a line for the meeting
 AGAINST, HAVE, SAY = "What speaks against it", "What you have", "Say it in the meeting"
 UNSURE = "No page can say whether that is enough. A quote or a small trial can."
 
@@ -714,7 +721,7 @@ def _briefed(b: Brief) -> str:
     plan = [f"First: {p.first}" if p.first else "", f"Measure: {', '.join(p.measures)}." if p.measures else "", f"Stop when: {p.stop}" if p.stop else "", p.look] if p else []
     parts = ["\n\n".join(filter(None, [f"**Recommendation**\n\n{p.text}", "\n".join(f"- {x}" for x in plan if x), SUGGESTED])) if p else b.open, f"**{first}**\n\n{_cited(b.so_what.text, b.so_what.citations)}" if b.so_what else ""]
     side = lambda against: [_cited(r.text, r.citations) for r in b.reasons if (r.side == "against") == against]  # noqa: E731
-    for title, lines in ((second, side(False)), (AGAINST, side(True)), (HAVE, [f"{g.text}, {'your input' if g.origin == 'yours' else 'worked out from it'}" for g in b.given] + ([UNSURE] if b.given else [])), ("Inputs needed from you", b.needs), (SAY, [_cited(x.text, x.citations) for x in b.say]), ("Where the numbers come from", [f"{n.text}, your input" if n.origin == "yours" else f"{n.text} {_marks(n.citations)}" for n in b.numbers])):
+    for title, lines in ((second, side(False)), (AGAINST, side(True)), (HAVE, [f"{g.text}, {'your input' if g.origin == 'yours' else 'worked out from it'}" for g in b.given] + ([UNSURE] if b.given else [])), ("Inputs needed from you", b.needs), (SAY, list(filter(None, [p and p.opening, *(_cited(x.text, x.citations) for x in b.say), p and p.closing]))), ("Where the numbers come from", [f"{n.text}, your input" if n.origin == "yours" else f"{n.text} {_marks(n.citations)}" for n in b.numbers])):
         parts.append(f"**{title}**\n\n" + "\n".join(f"- {x}" for x in lines) if lines else "")
     return "\n\n".join(filter(None, parts))
 
@@ -740,7 +747,7 @@ def as_text(blocks: list[Block]) -> str:
         elif isinstance(b, BookList):
             out.append("\n".join("- " + ", ".join(filter(None, [b2.title, "by " + " and ".join(b2.authors[:3]) if b2.authors else "", str(b2.year or "")])) + "".join(f" [{c.n}]" for c in b2.citations) for b2 in b.items))
         elif isinstance(b, Diagram):
-            out.append("**How it fits together**\n\n" + "\n".join(f"- {_cited(a.text, a.citations)}" for a in b.arrows))
+            out.append(f"**{PLAN if b.own else 'How it fits together'}**\n\n" + "\n".join(f"- {_cited(a.text, a.citations)}" for a in b.arrows))
         elif isinstance(b, Brief):
             out.append(_briefed(b))
         elif isinstance(b, Marks):

@@ -133,7 +133,7 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
   const next = busy ? [] : followUps(turns.at(-1)?.steps.find((s) => s.name === "suggest"));
   const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
   const last = agentOf(agents, turns.at(-1)?.persona), more = open && by?.shows ? another(turns.at(-1), open) : undefined;
-  const explain = busy || !agents.length || !turns.length || last?.shows ? [] : plain(turns.at(-1)!);
+  const explain = (busy || !agents.length || !turns.length ? [] : plain(turns.at(-1)!)).filter((q) => q.question !== open);
   return (
     <div ref={whole} className={`ask ${look.ask} ${scope ? look.panel : look.page}`} data-surface={scope ? "read.ask" : "ask"}>
       {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} by={t.persona ? names[t.persona] ?? t.persona : ""} voice={agentOf(agents, t.persona)?.who} open={open} onAnswer={busy || i < turns.length - 1 ? undefined : setPicked} onRead={busy ? undefined : (r) => ask(t.question, r)} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
@@ -145,7 +145,7 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q.query}><button type="button" data-click="follow-up" title={q.query} onClick={() => ask(q.query)}><Icon name="follow" />{q.label}</button></li>)}</ul>}
       {setting && !turns.at(-1)?.steps.some((s) => s.name === "suggest") && <p className={look.setting} role="status">{last?.who ? `A question from ${last.who} follows` : "Setting a question to practise"}</p>}
       {!busy && !printing && agents.length > 0 && !last?.shows && turns.at(-1)?.checks?.marked && turns.at(-1)?.id && <KeepForPractice key={turns.at(-1)!.id} run={turns.at(-1)!.id!} blocks={turns.at(-1)!.blocks} />}
-      {explain.length > 0 && <ul className={look.next} aria-label="Questions to explain">{explain.map((q) => <li key={q.question}><button type="button" data-click="coach.explain" aria-pressed={open === q.question} onClick={() => setPicked(q.question)}><b>Explain this</b>{q.question}</button></li>)}</ul>}
+      {explain.length > 0 && <ul className={look.next} aria-label="Questions to explain">{explain.map((q) => <li key={q.question}><button type="button" data-click="coach.explain" aria-pressed={open === q.question} onClick={() => setPicked(q.question)}><b>{last?.shows ? "Also asked" : "Explain this"}</b>{q.question}</button></li>)}</ul>}
       <Problem text={error} />
       {!scope && !busy && <NameCheck text={text} notebook={notebook} onUse={setText} />}
       {open && !busy && <div className={look.open}>
@@ -177,7 +177,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, voice =
     return <Cite key={key} s={s} no={compact ? undefined : no} onCite={onCite} />;
   };
   const h = heard(t), x = exercise(t);
-  const gone = (of?: "diagram" | "brief") => t.checks?.withdrawn?.filter((w) => w.of === of).length ?? 0, arrows = gone("diagram"), left = gone("brief"), entries = gone();
+  const gone = (of?: "diagram" | "brief") => t.checks?.withdrawn?.filter((w) => w.of === of).length ?? 0, arrows = gone("diagram"), left = gone("brief"), entries = gone(), taken = arrows + left + entries; // the badge says what was taken out too: "8 of 8" beside a note on two empty entries read as a contradiction
   const c = t.checks, fine = !!c?.answered && !!c.complete && !c.unsupported.length;
   const whole = () => { const { answer, sources } = withPractice(numbered(t)); return [answer, sources.length ? `Sources\n${sources.map((s) => `[${s.n}] ${s.title}, page ${s.page}`).join("\n")}` : ""].filter(Boolean).join("\n\n"); };
   return (
@@ -203,7 +203,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, voice =
         {list.length > 0 && !compact && <button type="button" className={look.toggle} data-click="passages" aria-expanded={show === "text"} onClick={() => setShow(show === "text" ? "" : "text")}><Icon name="library" />{list.length === 1 ? "Passage" : "Passages"}</button>}
         {extra}
         {!compact && <Link className={look.toggle} href={`/quality?tab=conversations&run=${t.id}`}><Icon name="quality" />Scores</Link>}
-        {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
+        {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 && !taken ? "Backed by its source" : `${c.supported} of ${c.claims} ${taken ? "shown " : ""}statements backed${taken ? `, ${taken} taken out` : ""}`}</span>}
       </div>}
       {t.done && list.length > 0 && (printing || (show && !compact)) && <section className={look.sources} aria-label="Sources"><h3>Sources</h3><ol>{list.map((s, i) => (
         <li key={s.n}><span className="cite">{i + 1}</span><div>{printing ? <b>{s.title}, page {s.page}</b> : <Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link>} <Type of={s.doc_type} />{(show === "text" || printing) && <p>{shorten(s.text, 220)}</p>}</div></li>

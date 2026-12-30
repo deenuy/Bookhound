@@ -226,14 +226,16 @@ flowchart LR
 | `brief`, `shorten` | Choose the form, and make sentences that are too long for one breath shorter | none, and one at most |
 | `exercise` | After the answer is shown: one question with a small table of made-up data, and two plain ones. Code checks the form, and works out the number when there is one | one or two, in place of the suggestions |
 | `hear` | Decides whether a text explains or asks. Fixed rules first, and in doubt it is a question | none or one |
-| `mark` | Compares the reply with passages that were searched for the interviewer's question, never for the reply. Code makes the marks from the points (`rubric.py`) | one, and one for the check |
+| `mark` | Compares each sentence of the reply with the pages of the answer before it and with those found for the interviewer's question, never with a search for the reply. Code makes the marks from the form (`rubric.py`) | one, and one for the check |
 
 The executive advisor is the same graph once more, and decision 61 has the reasons. `@exec`, `@cxo` and `@cfo` call it.
 
 | Step | What it does | Model calls |
 | --- | --- | --- |
-| `frame`, `shorten` | Choose what the briefing is for (a decision, an explanation or the risks), and make long sentences shorter | none, and one at most |
-| `verify` | One check more: each number stands in a passage that its sentence cites, or in the reader's words. Then code decides whether the suggestion may be shown | as in Ask Bookhound |
+| `aim` | Before the plan: is it for a decision, a case for the board, the risks or an explanation? Code reads the budget, the people and the time from the question and does the sums (`numbers.py`) | none, and one small one when no rule fits |
+| `reflect` | As in Ask Bookhound, with one more round of search at most, and what only the company knows is no gap | one |
+| `frame`, `shorten` | Choose the form, and make long sentences shorter | none, and one at most |
+| `verify` | One check more: each number stands in a passage that its sentence cites, or in the reader's words. Then code decides whether the suggestion may be shown, and adds the plan as a picture, the options that are always there and the first and last line to say | as in Ask Bookhound |
 | `board` | One to three questions that a CFO would ask. Code drops one that breaks the rules | one, in place of the suggestions |
 | `hear`, `mark` | A reply runs through the interviewer. On a decision it has lines of its own, such as the decision first and the cost of a mistake | as above |
 

@@ -4,6 +4,22 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.13.1 - Unreleased
+
+### UX Improvements
+
+- **Improved the briefings of the Executive Advisor.** They use the budget, the people and the time that you name, and show what follows from them. Next to the options from your books stand a small trial and doing nothing. A recommendation says what to do first, what to measure and when to stop, with a picture of the plan and short lines to say in the meeting.
+- **Improved questions that have to win a board over.** Ask it to convince the board, and the briefing begins with what the spending brings, then names its cost and its limits.
+- **Improved the questions of your CFO.** They are about money, risk and the decision, and no longer about technical details. All of them are shown, so you can choose one.
+- **Improved the note on checked statements.** It also says how many entries were taken out.
+
+### Bug Fixes
+
+- **Fixed marks that were too low.** A point counts when you say it in your own words, and one wrong sentence no longer takes away all marks for a reply. The wrong sentence is quoted, also when it claims that something is always so and no page backs it.
+- **Fixed replies that were compared with other pages than the answer before them.**
+
+The agents are still off until the owner sets `FEATURE_PERSONA_AGENTS=on`. There is no change to the database.
+
 ## What's New in Bookhound 0.13.0 - 2026-12-29
 
 ### New Features

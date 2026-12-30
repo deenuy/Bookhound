@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Block, drawable, followUps, notes, numbered, spoken } from "../answer.ts";
+import { type Block, drawable, followUps, notes, numbered, sides, spoken } from "../answer.ts";
 
 const c = [{ n: 1, document_id: 7, page: 3 }], s = { text: "A delta is land.", citations: c };
 const ALL = [
@@ -10,6 +10,8 @@ const ALL = [
   { type: "diagram", arrows: [{ ...s, source: "A", label: "feeds", target: "B" }] },
   { type: "marks", question: "Why?", points: [{ ...s, said: "yes" }], mistakes: [], better: s, worked: [], marks: [{ name: "correct", score: 4, reason: "Fine." }], total: 4, most: 4 },
   { type: "brief", mode: "decision", so_what: s, reasons: [s], pick: { option: "Buy", text: "Buy it." }, needs: ["the price"], numbers: [{ text: "40", citations: c, origin: "page" }], settled: true },
+  { type: "brief", mode: "case", so_what: s, reasons: [{ ...s, side: "for" }], given: [{ text: "$40,000", origin: "yours" }], say: [s], pick: { option: "Small trial", text: "Try it.", first: "Ask.", measures: ["requests"], stop: "", look: "", opening: "I say so.", closing: "" }, needs: [], numbers: [], settled: true },
+  { type: "diagram", own: true, arrows: [{ text: "A gives B.", citations: [], source: "A", label: "gives", target: "B" }] },
   { type: "abstain", reason: "Not here.", library_boundary: "I read 3 passages." }, { type: "markdown", text: "**x**" }];
 
 test("every type of block can be drawn", () => {
@@ -18,7 +20,7 @@ test("every type of block can be drawn", () => {
 });
 
 test("an unknown or broken block sends the whole answer back to text", () => {
-  for (const b of [{ type: "pie_chart", text: "x" }, { type: "toString" }, null, "x", { type: "summary", sentences: [] }, { type: "summary", sentences: [{ text: 4 }] }, { type: "definition", term: "x" }, { type: "brief", mode: "memo", reasons: [], needs: [], numbers: [] },
+  for (const b of [{ type: "pie_chart", text: "x" }, { type: "toString" }, null, "x", { type: "summary", sentences: [] }, { type: "summary", sentences: [{ text: 4 }] }, { type: "definition", term: "x" }, { type: "brief", mode: "memo", reasons: [], needs: [], numbers: [] }, { type: "brief", mode: "case", reasons: [], needs: [], numbers: [], say: ["x"] },
     { type: "compare_table", columns: ["", "A"], rows: [[s]] }, { type: "markdown", text: "x", citations: "no" }].filter((b: any) => b?.text !== "x" || b.type !== "markdown"))
     assert.equal(drawable([...ALL, b]), null, JSON.stringify(b));
   assert.equal(drawable([]), null); assert.equal(drawable(undefined), null); assert.equal(drawable({}), null);
@@ -59,6 +61,11 @@ test("the text of a block in Markdown is read for its notes, and the words of th
 test("the notes of a briefing begin with what it means, and the suggestion has none", () => {
   const b: Block = { type: "brief", mode: "decision", so_what: says(2), reasons: [says(1), says(9)], pick: { option: "Buy", text: "Buy it [7]." }, needs: [], numbers: [], settled: true };
   assert.deepEqual(notes("", [b], FOUND).list.map((x) => x.n), [2, 1, 9]);
+});
+
+test("what speaks against a decision is read after what speaks for it, and the lines for the meeting come last", () => {
+  const b: Block = { type: "brief", mode: "case", reasons: [{ ...says(2), side: "against" }, { ...says(1), side: "for" }], say: [says(9)], needs: [], numbers: [], settled: true };
+  assert.deepEqual(sides(b).map((x) => x.length), [1, 1]); assert.deepEqual(notes("", [b], FOUND).list.map((x) => x.n), [1, 2, 9]);
 });
 
 test("older answers have questions without labels", () => {

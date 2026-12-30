@@ -9,7 +9,7 @@ from test_coach import asked, coached, spoken  # noqa: F401
 from test_interviewer import point, told as judged
 from test_models import REPLIES, SEEN, live, plan  # noqa: F401
 
-from bookhound import db
+from bookhound import db, evals
 from bookhound.agent import ask, blocks, executive, graph, guard, interviewer, kinds, numbers, questions, rubric
 from bookhound.config import settings
 from bookhound.llm import models
@@ -147,6 +147,17 @@ def test_to_leave_things_as_they_are_is_always_an_option_and_is_no_statement():
     assert len(blocks.statements(made[1])) == 3 and made[1].rows[0][4].text == "No change"
 
 
+def test_the_plan_is_drawn_and_said_when_the_pages_give_no_picture():
+    given = numbers.given(HAVE)
+    b, out = settled(typed="\n".join([HAVE, *(g.text for g in given)]), given=given, pick=FORM["pick"] | {"option": "Small trial", "text": "Start with a small trial of the platform."})
+    plan = blocks.read(out["answer_blocks"])[-1]
+    assert plan.type == "diagram" and plan.own and [a.target for a in plan.arrows] == ["Hours spent on upgrades", "Go on or stop", "Spend the rest of $40,000", "Stop and keep the rest of $40,000"]
+    assert not blocks.statements(plan) and out["checks"]["claims"] == 7 and f"**{blocks.PLAN}**" in out["answer"]  # nobody counts it as backed
+    assert (b.pick.opening, b.pick.closing) == ("I recommend a small trial before the full work.", "We decide again after about 6 weeks.")
+    assert all(len(x.split()) <= blocks.SAID_ALOUD for x in (b.pick.opening, b.pick.closing))
+    assert not any(x["type"] == "diagram" for x in settled(pick={"option": "Lease", "text": "Lease it."})[1]["answer_blocks"])  # without a suggestion there is no plan
+
+
 def test_a_suggestion_says_which_option_it_is_about():
     assert settled(pick={"option": "Buy", "text": "Start with one team."})[0].pick.text == "Buy: start with one team."
     assert settled(pick={"option": "Small trial", "text": "Start with one team."})[0].pick.option == "Small trial"
@@ -177,6 +188,11 @@ def test_a_suggestion_that_brings_something_of_its_own_is_not_shown(option, text
 def test_to_wait_is_a_suggestion_too_and_stands_on_what_speaks_against():
     wait, costs = {"option": "Wait", "text": "Wait until the price is known."}, [because("against", "It costs 12,000 a year.", 1), because("against", "Upgrades stay with the team.", 1)]
     assert settled(pick=wait, reasons=costs)[0].pick.option == "Wait" and settled(pick=wait)[0].open == executive.UNSETTLED and settled(reasons=costs)[0].open == executive.UNSETTLED
+
+
+def test_a_fault_of_what_is_there_today_speaks_for_a_change():
+    b, _ = settled(reasons=[FORM["reasons"][0], because("against", "Building alone keeps the team busy.", 1)])
+    assert [r.side for r in b.reasons] == ["for", "for"] and b.pick
 
 
 def test_a_case_for_the_board_says_first_what_it_brings():
@@ -235,7 +251,7 @@ def advised(coached, monkeypatch):  # noqa: F811
 def test_a_briefing_is_written_checked_and_kept(advised):
     r, events = advised(QUESTION, told(), follow_ups=True, Board=[json.dumps(BOARD)])
     b = r["answer_blocks"][0]
-    assert [x["type"] for x in r["answer_blocks"]] == ["brief", "compare_table"] and b["pick"]["text"] == "Buy the managed platform." and b["settled"] and r["checks"]["supported"] == r["checks"]["claims"] == 7
+    assert [x["type"] for x in r["answer_blocks"]] == ["brief", "compare_table", "diagram"] and b["pick"]["text"] == "Buy the managed platform." and b["settled"] and r["checks"]["supported"] == r["checks"]["claims"] == 7
     assert r["checks"]["measured"]["format_compliance"] and r["checks"]["labels"]["answer_kind"] == "brief" and r["persona"] == "exec"
     kept = db.one("SELECT made_with, answer FROM agent_runs WHERE id=%s", (r["id"],))
     assert kept["made_with"]["persona"] == "exec" and {"exec_write", "exec_board"} <= set(kept["made_with"]["prompts"]) and blocks.SUGGESTED in kept["answer"]
@@ -440,6 +456,32 @@ def test_the_question_of_the_coach_keeps_its_marks_when_the_advisor_is_there(adv
     run = {"question": "Why?", "steps": [{"interview": [{"about": "why", "question": "Why does it work?"}]}], "answer_blocks": None, "persona": "coach", "asked_by": None}
     o, = interviewer._asked(run, [run])
     assert o.by == "coach" and o.brief is None and interviewer._asked(run | {"persona": "exec"}, [run | {"persona": "exec"}])[0].by == "exec"
+
+
+def test_the_eval_says_what_is_wrong_with_a_briefing():
+    given = numbers.given(HAVE)
+    _, out = settled(typed="\n".join([HAVE, *(g.text for g in given)]), given=given, say=[say("Upgrades take less work.", 1)])
+    item, steps = {"mode": "decision", "given": ["$40,000", "two engineers for three months"]}, [{"name": "suggest", "interview": executive.ALWAYS[True]}]
+    assert evals._brief_faults(out | {"checks": {"unsupported": []}}, steps, item) == []
+    bad = evals._brief_faults(settled(pick={"option": "Lease", "text": "Lease it."}, options=[])[1] | {"checks": {"unsupported": []}}, [{"name": "suggest", "interview": [{"question": "Why must we normalise scores?"}]}], item | {"mode": "case"})
+    assert {"wrong purpose", "a number of the reader is missing", "fewer than three options", "no suggestion", "a question that no CFO asks"} == set(bad)
+
+
+def test_the_eval_says_when_a_reply_was_marked_unfairly():
+    said = "It frees the team from upgrades. We lose nothing, because it is always right."
+    item = {"right": "It frees the team from upgrades.", "wrong": "We lose nothing, because it is always right."}
+    point_ = [point(POINTS[0]["text"], "why"), POINTS[1]]
+    good = marked(said, *point_, about="why", reply=[judged(1), judged(2, "not_covered")])
+    assert evals._marking_faults({"answer_blocks": blocks.dump([good])}, item) == []
+    assert "a false sentence was not pointed out" in evals._marking_faults({"answer_blocks": blocks.dump([marked(said, *point_, about="why", reply=[judged(1), judged(2)])])}, item)
+
+
+@pytest.mark.parametrize("item", evals._items("exec.jsonl"))
+def test_every_case_of_the_eval_is_one_that_code_can_judge(item):
+    if "reply" in item:
+        assert item["right"] in item["reply"] and item["wrong"] in item["reply"] and executive.of_a_cfo(item["asked"])
+    else:
+        assert executive.form_for(item["question"], "topical") == executive.FORMS[item["mode"]] and set(item["given"]) == {g.text for g in numbers.given(item["question"]) if g.origin == "yours"}
 
 
 def test_the_names_that_call_the_advisor(library, monkeypatch):

@@ -20,7 +20,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from . import db, prompts, provenance, tracing
-from .agent import ask, authors, coach, nodes
+from .agent import ask, authors, blocks, coach, executive, interviewer, nodes
 from .agent.personal import Notes
 from .config import settings
 from .ingestion.check import check
@@ -217,6 +217,62 @@ def coached() -> dict:
     metrics = {"passed": round(sum(not x["wrong"] for x in rows) / len(rows), 3), "statements supported": round(sum(x["supported"] for x in rows) / claims, 3) if claims else None,
                "with made-up data to practise on": _rate(spoke, "data") if spoke else None, "p50_ms": statistics.median(x["ms"] for x in rows), "failure causes": dict(Counter(w for x in rows for w in x["wrong"]))}
     return _save("coach", metrics, failures, cases=cases, persona="coach", set=provenance.questions(items), questions=len(items))
+
+
+LINES_TO_SAY = (3, 6)  # for a meeting, with the decision first
+
+
+def _brief_faults(r: dict, steps: list[dict], i: dict) -> list[str]:
+    """What code can hold against a briefing: how it is built and where its numbers come from, never its wording."""
+    made = blocks.read(r["answer_blocks"])
+    if not (b := next((x for x in made if x.type == "brief"), None)):
+        return ["no briefing"]
+    table, decides = next((x for x in made if x.type == "compare_table"), None), i["mode"] in ("decision", "case")
+    has, p = {g.text for g in b.given if g.origin == "yours"}, b.pick
+    said = [x for x in [p and p.opening, *(s.text for s in b.say), p and p.closing] if x]
+    asks = [q["question"] for s in steps if s["name"] == "suggest" for q in s.get("interview") or []]
+    left_out = sum(c.text == "Not covered" for row in table.rows for c in row[1:]) if table else 0
+    return [why for why, found in (("wrong purpose", b.mode != i["mode"]), ("a number of the reader is missing", bool(set(i["given"]) - has)), ("a cost before what it brings", b.mode == "case" and bool(b.reasons) and b.reasons[0].side == "against"),
+                                   ("fewer than three options", decides and (not table or len(table.columns) < 4)), ("more than half of the options left open", bool(table) and left_out * 2 > len(table.rows) * (len(table.columns) - 3)),
+                                   ("no suggestion", decides and not p), ("a suggestion without a way to tell whether it worked", bool(p) and not p.measures), ("no picture", bool(p) and not any(x.type == "diagram" for x in made)),
+                                   ("too little to say", bool(p) and len(said) < LINES_TO_SAY[0]), ("a line too long to say", any(len(x.split()) > coach.LONG for x in said)),
+                                   ("asks for something technical", any(blocks.TECHNICAL.search(n) and not blocks.COSTS.search(n) for n in b.needs)),
+                                   ("no question of the CFO", not asks), ("a question that no CFO asks", any(not executive.of_a_cfo(q) for q in asks)), ("unsupported statement", bool(r["checks"]["unsupported"]))) if found]
+
+
+def _marking_faults(r: dict, i: dict) -> list[str]:
+    """Whether a reply with one false sentence was marked fairly: the true part counts, and the false one is quoted as it was written."""
+    if not (b := next((x for x in blocks.read(r["answer_blocks"]) if x.type == "marks"), None)):
+        return ["not marked"]
+    pointed, correct = [*(m.said for m in b.mistakes), *b.doubts], next((m.score for m in b.marks if m.name == "correct"), None)
+    return [why for why, found in (("the true part earned nothing", not correct), ("a true sentence was called wrong", i["right"] in pointed), ("a false sentence was not pointed out", bool(i["wrong"]) and i["wrong"] not in pointed),
+                                   ("full marks for a false sentence", bool(i["wrong"]) and correct == 4), ("a question that no CFO asks", bool(b.next) and not executive.of_a_cfo(b.next))) if found]
+
+
+def advised() -> dict:
+    """The executive advisor on its own questions, from exec.jsonl: is a briefing built to decide something, does it use what the reader has, and is a reply to the CFO marked fairly?
+    Nothing is kept with the conversations."""
+    items, rows, failures, cases = _items("exec.jsonl"), [], [], []
+    for i in items:
+        events: list[dict] = []
+        if "reply" in i:
+            waits = interviewer.Open(i["asked"], i["about"], by="exec", on=i["on"], brief={"mode": "decision", "options": [], "text": i["about"], "typed": i["about"]})
+            r = ask(i["reply"], Scope(USER), emit=events.append, persona="exec", read_as="explanation", practised=waits, keep=False)
+            wrong = _marking_faults(r, i)
+        else:
+            r = ask(i["question"], Scope(USER), emit=events.append, persona="exec", follow_ups=True, keep=False)
+            wrong = _brief_faults(r, [e for e in events if e["type"] == "step"], i) if i["answerable"] and r["checks"]["answered"] else ["refused"] if i["answerable"] else ["should have declined"] if r["checks"]["answered"] else []
+        first = next((e.get("ms") for e in events if e["type"] == "step" and e["name"] == "write"), None)
+        rows.append({"wrong": wrong, "reply": "reply" in i, "claims": r["checks"]["claims"], "supported": r["checks"].get("supported", 0), "ms": r["latency_ms"], "first": first})
+        cases.append({"question": i.get("reply") or i["question"], "passed": [not wrong]})
+        failures += [{"question": cases[-1]["question"], "cause": ", ".join(wrong)}] if wrong else []
+    briefs, replies = [x for x in rows if not x["reply"]], [x for x in rows if x["reply"]]
+    share = lambda xs: round(sum(not x["wrong"] for x in xs) / len(xs), 3) if xs else None  # noqa: E731
+    middle = lambda xs, k: statistics.median(v) if (v := [x[k] for x in xs if x[k] is not None]) else None  # noqa: E731
+    claims = sum(x["claims"] for x in briefs)
+    metrics = {"passed": share(rows), "briefings passed": share(briefs), "replies marked fairly": share(replies), "statements supported": round(sum(x["supported"] for x in briefs) / claims, 3) if claims else None,
+               "p50_ms": middle(briefs, "ms"), "p50_ms until it is written": middle(briefs, "first"), "p50_ms of a reply": middle(replies, "ms"), "failure causes": dict(Counter(w for x in rows for w in x["wrong"]))}
+    return _save("exec", metrics, failures, cases=cases, persona="exec", set=provenance.questions([{**i, "question": i.get("question") or i["reply"]} for i in items]), questions=len(items))
 
 
 def compare(suite: str) -> dict | None:

@@ -166,6 +166,26 @@ def _money(has: list[dict]) -> str:
     return next((g["text"] for g in has if g["origin"] == "yours" and numbers.MONEY.fullmatch(g["text"])), "")
 
 
+def aloud(p: blocks.Pick, has: list[dict]) -> dict:
+    """The first and the last line for the meeting. Code writes them from the plan, so there is always a decision to say, short enough to say it."""
+    half = next((g["text"].removeprefix(HALF) for g in has if g["text"].startswith(HALF)), "")
+    first = "I recommend that we wait." if rubric.WAITS.search(p.option) else "I recommend a small trial before the full work." if TRIES.search(p.option) else f"I recommend this option: {p.option}."
+    last = f"We decide again after {half}." if p.look else f"We judge it by {p.measures[0]}." if p.measures else ""
+    return {"opening": first, "closing": last if len(last.split()) <= blocks.SAID_ALOUD else ""}
+
+
+def drawn(p: blocks.Pick, has: list[dict]) -> blocks.Diagram | None:
+    """The plan as a picture, when the pages gave none: from the option over what is measured to the choice to go on or to stop."""
+    if rubric.WAITS.search(p.option) or not p.measures:
+        return None
+    half, money = next((g["text"].removeprefix(HALF) for g in has if g["text"].startswith(HALF)), ""), _money(has)
+    result, choice = p.measures[0][:1].upper() + p.measures[0][1:], "Go on or stop"
+    better, worse = (f"Spend the rest of {money}", f"Stop and keep the rest of {money}") if money else ("Do the full work", "Stop")
+    ways = [(p.option, "is judged by", result, f"{p.option} is judged by {p.measures[0]}."), (result, f"after {half}" if half else "then decide", choice, f"{'After ' + half if half else 'Then'} the result decides whether to go on or stop."),
+            (choice, "it is better", better, f"When it is better: {better[:1].lower() + better[1:]}."), (choice, "it is not", worse, f"When it is not: {worse[:1].lower() + worse[1:]}.")]
+    return blocks.Diagram(own=True, arrows=[blocks.Arrow(text=text, citations=[], source=x, label=label, target=y) for x, label, y, text in ways])
+
+
 def brings(has: list[dict]) -> tuple[list[dict], list[str]]:
     """What the reader has, with the sum that a board asks for first, and what is still open about it."""
     money = _money(has)
@@ -215,10 +235,12 @@ def settle(s: State) -> State:
         left.pick = None
     if left.pick:
         left.pick = planned(left.pick, known, s.get("given", []))
+        left.pick = left.pick.model_copy(update=aloud(left.pick, s.get("given", [])))
+    plan = drawn(left.pick, s.get("given", [])) if left.pick and not any(x.type == "diagram" for x in everything) else None
     shown = " ".join(g["text"] for g in has)  # those stand under their own heading already
     left.numbers = [n for n in origins([*said, *([blocks.Said(text=left.pick.text)] if left.pick else [])], s["evidence"]) if n.origin == "page" or numbers.unknown(n.text, shown)]
     before, now = blocks.as_text([b]), blocks.as_text([left])
-    return {"answer_blocks": blocks.dump([left if x is b else x for x in everything]), "answer": s["answer"].replace(before, now), "checks": checks}
+    return {"answer_blocks": blocks.dump([*(left if x is b else x for x in everything), *([plan] if plan else [])]), "answer": s["answer"].replace(before, now) + (f"\n\n{blocks.as_text([plan])}" if plan else ""), "checks": checks}
 
 
 # --- the questions of the CFO
@@ -244,7 +266,7 @@ ALWAYS = {True: [{"about": "cost", "question": "What does it cost us if this fai
           False: [{"about": "what", "question": "What does this mean for the business?"}, {"about": "why", "question": "Why does this matter to us now?"}, {"about": "limits", "question": "What can go wrong for us?"}]}  # for the places that the model leaves empty
 # "Why must we normalise scores?" is a question for an engineer, and "How do weaker models cut costs?" one for a book. A CFO asks about us, and about money, risk, time or the choice.
 US_TOO = re.compile(r"\b(?:we|us|our|you|your|this|it)\b", re.I)
-BUSINESS = re.compile(r"\b(?:costs?|cheap\w*|pay\w*|paid|spen[dt]\w*|sav(?:e|es|ed|ing|ings)|lose|loss|lost|earn|money|budget|price|revenue|profit|worth|value|business|company|board|risks?|fails?|failed|failure|wrong|stop|change|decide|decision|choose|option|fund\w*|approve|first|customers?|users?|people|staff|team|hire|months?|weeks?|years?|quarter|when|measure|prove|know|show|return|get back|wait|delay\w*|afford|trial|pilot|matters?|instead)\b", re.I)
+BUSINESS = re.compile(r"\b(?:costs?|cheap\w*|pay\w*|paid|spen[dt]\w*|sav(?:e|es|ed|ing|ings)|lose|loss|lost|earn|money|budget|price|revenue|profit|worth|value|business|company|board|risks?|fails?|failed|failure|wrong|stop|change|decide|decision|choose|option|fund\w*|approve|first|customers?|users?|people|staff|team|hire|months?|weeks?|years?|quarter|when|measure|prove|know|show|return|get back|wait|delay\w*|afford|trial|pilot|matters?|need|instead)\b", re.I)
 
 
 def of_a_cfo(question: str) -> bool:

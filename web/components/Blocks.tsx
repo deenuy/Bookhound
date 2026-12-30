@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { type ComponentType, type ReactNode, useState } from "react";
-import { type Block, inMarks, type Ref, type Said, spoken } from "@/answer";
+import { type Block, inMarks, type Ref, type Said, sides, spoken } from "@/answer";
 import { Diagram } from "./Diagram";
 import { Icon } from "./Icon";
 import { Copy, Line, Prose } from "./Prose";
@@ -49,9 +49,10 @@ function Marks({ b, cite }: Of<"marks">) {
     <section className={css.marks} aria-label={b.marks.length ? "Your reply, marked" : "What the pages say"}>
       <header><p>{b.question}</p>{!!b.most && <b>{b.total} of {b.most}</b>}</header>
       {b.marks.length > 0 && <dl>{b.marks.map((m) => <div key={m.name}><dt>{RUBRIC[m.name] ?? m.name}</dt><dd><b>{m.score == null ? "not judged" : `${m.score} of 4`}</b> {m.reason}</dd></div>)}</dl>}
-      {inMarks(b).map((lines, i) => (lines.length > 0 || (i === 4 && b.result)) && <div key={i}>
+      {inMarks(b).map((lines, i) => (lines.length > 0 || (i === 4 && b.result) || (i === 2 && !!b.doubts?.length)) && <div key={i}>
         <h4>{i === 1 && !b.marks.length ? "What the pages say" : PARTS[i]}</h4>
         <ul>{lines.map((s, k) => { const { said, here } = s as Said & { said?: string; here?: string }; return <li key={k}><Statement s={s} cite={cite} />{said === "partly" ? <em> You said a part of it.</em> : i === 2 && said && said !== "opposite" ? <em> You wrote “{said}”.</em> : here ? <em> {here}</em> : null}</li>; })}
+          {i === 2 && b.doubts?.map((d, k) => <li key={`d${k}`}>This allows no exception, and no page that was read backs it. <em>You wrote “{d}”</em></li>)}
           {i === 4 && b.result && <li>{b.result}</li>}</ul>
       </div>)}
       <p className={css.own}>{b.marks.length ? "A model compared your reply with the pages, and it can be wrong. Open the notes to check." : "These points come from the pages. No reply was marked."}</p>
@@ -59,19 +60,24 @@ function Marks({ b, cite }: Of<"marks">) {
   );
 }
 
-const HEADS = { decision: ["So what", "Why"], explain: ["Bottom line for the business", "What it means"], risk: ["So what", "What can go wrong"] };
+const HEADS = { decision: ["So what", "Why"], case: ["Bottom line for the business", "What it brings"], explain: ["Bottom line for the business", "What it means"], risk: ["So what", "What can go wrong"] };
 
 /** A briefing. What is suggested is a judgement, so it says that and has no note, and it is missing until the reasons under it were checked. */
 function Brief({ b, cite }: Of<"brief">) {
-  const pick = b.settled ? b.pick : null, [first, second] = HEADS[b.mode], aloud = [...(pick ? [pick.text] : []), ...b.reasons.map(plain)];
+  const pick = b.settled ? b.pick : null, [first, second] = HEADS[b.mode], [why, against] = sides(b), say = b.say ?? [];
+  const aloud = say.length || pick?.opening ? [pick?.opening, ...say.map(plain), pick?.closing].filter(Boolean) : [...(pick ? [pick.text] : []), ...b.reasons.map(plain)];
+  const plan = [["First", pick?.first], ["Measure", pick?.measures?.join(", ")], ["Stop when", pick?.stop], ["Look again", pick?.look]].filter(([, x]) => x);
   return (
     <section className={css.brief} aria-label="Briefing">
-      {pick ? <div className={css.pick}><h4>Recommendation</h4><p><Line text={pick.text} /></p><small>Suggested from the pages below. The decision is yours.</small></div>
-        : b.settled ? !!b.open && <p className={css.own}>{b.open}</p> : b.mode === "decision" && <p className={css.own}>A recommendation comes when the reasons are checked.</p>}
+      {pick ? <div className={css.pick}><h4>Recommendation</h4><p><Line text={pick.text} /></p>{plan.length > 0 && <dl>{plan.map(([name, x]) => <div key={name}><dt>{name}</dt><dd>{x}</dd></div>)}</dl>}<small>Suggested from the pages below. The decision is yours.</small></div>
+        : b.settled ? !!b.open && <p className={css.own}>{b.open}</p> : (b.mode === "decision" || b.mode === "case") && <p className={css.own}>A recommendation comes when the reasons are checked.</p>}
       {b.so_what && <><h4>{first}</h4><p><Statement s={b.so_what} cite={cite} /></p></>}
-      {b.reasons.length > 0 && <><h4>{second}</h4><ul>{b.reasons.map((r, i) => <li key={i}><Statement s={r} cite={cite} /></li>)}</ul></>}
+      {why.length > 0 && <><h4>{second}</h4><ul>{why.map((r, i) => <li key={i}><Statement s={r} cite={cite} /></li>)}</ul></>}
+      {against.length > 0 && <><h4>What speaks against it</h4><ul>{against.map((r, i) => <li key={i}><Statement s={r} cite={cite} /></li>)}</ul></>}
+      {!!b.given?.length && <><h4>What you have</h4><ul>{b.given.map((g, i) => <li key={i}>{g.text} <em>{g.origin === "yours" ? "your input" : "worked out from it"}</em></li>)}<li>No page can say whether that is enough. A quote or a small trial can.</li></ul></>}
       {b.needs.length > 0 && <><h4>Inputs needed from you</h4><ul>{b.needs.map((n, i) => <li key={i}>{n}</li>)}</ul></>}
       {b.numbers.length > 0 && <><h4>Where the numbers come from</h4><ul>{b.numbers.map((n, i) => <li key={i}>{n.text}{n.origin === "yours" ? ", your input" : <Refs of={n.citations} cite={cite} />}</li>)}</ul></>}
+      {(say.length > 0 || pick?.opening) && <><h4>Say it in the meeting</h4><ul>{pick?.opening && <li>{pick.opening}</li>}{say.map((x, i) => <li key={i}><Statement s={x} cite={cite} /></li>)}{pick?.closing && <li>{pick.closing}</li>}</ul></>}
       {b.settled && aloud.length > 0 && <div className={css.aloud}><Copy text={() => aloud.join("\n")} label="Copy for the meeting" /></div>}
     </section>
   );
@@ -96,7 +102,7 @@ const DRAWN: { [T in Block["type"]]: ComponentType<Of<T>> } = {
   book_list: ({ b, cite }) => <ul className={css.books}>{b.items.map((d) => <BookCard key={d.document_id} d={d} cite={cite} />)}</ul>,
   steps: ({ b, cite }) => <ol className={css.steps}>{b.items.map((s, i) => <li key={i}><Statement s={s} cite={cite} /></li>)}</ol>,
   script: Script,
-  diagram: ({ b, cite }) => <Diagram arrows={b.arrows} outline={<ul>{b.arrows.map((a, i) => <li key={i}><Statement s={a} cite={cite} /></li>)}</ul>} />,
+  diagram: ({ b, cite }) => <Diagram arrows={b.arrows} own={b.own} outline={<ul>{b.arrows.map((a, i) => <li key={i}><Statement s={a} cite={cite} /></li>)}</ul>} />,
   marks: Marks,
   brief: Brief,
   abstain: ({ b }) => <div className={css.abstain}><Icon name="search" /><div><b>{b.reason}</b><p>{b.library_boundary}</p></div></div>,

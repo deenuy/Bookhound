@@ -9,15 +9,16 @@ export type Block =
   | { type: "book_list"; items: { document_id: number; title: string; authors: string[]; year?: number | null; citations: Ref[] }[] }
   | { type: "steps"; items: Said[] }
   | { type: "script"; sentences: Said[]; /** The parts of a long one. `start` is the place of its first sentence */ parts?: { title: string; start: number }[] }
-  | { type: "diagram"; arrows: (Said & { source: string; label: string; target: string })[] }
-  | { type: "marks"; question: string; points: (Said & { said: "yes" | "partly" | "no" | "opposite" })[]; mistakes: (Said & { said: string })[]; better?: Said | null; worked: (Said & { here?: string })[]; result?: string;
+  | { type: "diagram"; /** Drawn from what is suggested, so it is no statement of a page */ own?: boolean; arrows: (Said & { source: string; label: string; target: string })[] }
+  | { type: "marks"; question: string; points: (Said & { said: "yes" | "partly" | "no" | "opposite" })[]; mistakes: (Said & { said: string })[]; /** Sentences of the reply that allow no exception, which no page backs */ doubts?: string[]; better?: Said | null; worked: (Said & { here?: string })[]; result?: string;
       marks: { name: string; score?: number | null; reason: string }[]; total?: number | null; most?: number | null; next?: string | null }
-  | { type: "brief"; mode: "decision" | "explain" | "risk"; so_what?: Said | null; reasons: Said[]; /** A judgement and no statement of a page. It is shown only when `settled`, which says that the reasons were checked */ pick?: { option: string; text: string } | null; /** Why nothing is suggested */ open?: string; needs: string[]; numbers: (Said & { origin: "page" | "yours" })[]; settled?: boolean }
+  | { type: "brief"; mode: "decision" | "case" | "explain" | "risk"; so_what?: Said | null; reasons: (Said & { side?: "for" | "against" | "" })[]; /** What the reader has, and what code worked out from it */ given?: { text: string; origin: "yours" | "derived" }[]; /** Lines for the meeting */ say?: Said[]; /** A judgement and no statement of a page. It is shown only when `settled`, which says that the reasons were checked */ pick?: { option: string; text: string; first?: string; measures?: string[]; stop?: string; look?: string; opening?: string; closing?: string } | null; /** Why nothing is suggested */ open?: string; needs: string[]; numbers: (Said & { origin: "page" | "yours" })[]; settled?: boolean }
   | { type: "abstain"; reason: string; library_boundary: string }
   | { type: "markdown"; text: string; citations?: Ref[]; own?: boolean };
 export type FollowUp = { label: string; query: string };
 
 const text = (x: any) => typeof x === "string", refs = (x: any) => x === undefined || (Array.isArray(x) && x.every((r) => Number.isInteger(r?.n)));
+const texts = (xs: any) => xs === undefined || (Array.isArray(xs) && xs.every(text));
 const said = (x: any) => text(x?.text) && refs(x.citations), all = (xs: any, ok: (x: any) => boolean) => Array.isArray(xs) && xs.length > 0 && xs.every(ok);
 const CHECKS: Record<Block["type"], (b: any) => boolean> = {
   summary: (b) => all(b.sentences, said),
@@ -28,8 +29,8 @@ const CHECKS: Record<Block["type"], (b: any) => boolean> = {
   steps: (b) => all(b.items, said),
   script: (b) => all(b.sentences, said) && (b.parts === undefined || (Array.isArray(b.parts) && b.parts.every((p: any) => text(p?.title) && Number.isInteger(p.start)))),
   diagram: (b) => all(b.arrows, (a) => said(a) && text(a.source) && text(a.label) && text(a.target)),
-  marks: (b) => text(b.question) && [b.points, b.mistakes, b.worked].every((xs) => Array.isArray(xs) && xs.every(said)) && (b.better == null || said(b.better)) && Array.isArray(b.marks) && b.marks.every((m: any) => text(m?.name) && text(m.reason)),
-  brief: (b) => ["decision", "explain", "risk"].includes(b.mode) && (b.so_what == null || said(b.so_what)) && (b.pick == null || text(b.pick.text)) && Array.isArray(b.reasons) && b.reasons.every(said) && Array.isArray(b.needs) && b.needs.every(text) && Array.isArray(b.numbers) && b.numbers.every(said),
+  marks: (b) => text(b.question) && [b.points, b.mistakes, b.worked].every((xs) => Array.isArray(xs) && xs.every(said)) && texts(b.doubts) && (b.better == null || said(b.better)) && Array.isArray(b.marks) && b.marks.every((m: any) => text(m?.name) && text(m.reason)),
+  brief: (b) => ["decision", "case", "explain", "risk"].includes(b.mode) && (b.so_what == null || said(b.so_what)) && (b.pick == null || (text(b.pick.text) && texts(b.pick.measures))) && texts(b.given?.map?.((g: any) => g?.text)) && (b.say === undefined || (Array.isArray(b.say) && b.say.every(said))) && Array.isArray(b.reasons) && b.reasons.every(said) && Array.isArray(b.needs) && b.needs.every(text) && Array.isArray(b.numbers) && b.numbers.every(said),
   abstain: (b) => text(b.reason) && text(b.library_boundary),
   markdown: (b) => text(b.text),
 };
@@ -46,11 +47,14 @@ const inText = (t: string) => t.split(CODE).flatMap((x, i) => (i % 2 ? [] : [...
 /** The statements in the marks of a reply, in the order in which the page shows them: right, missing, to correct, to say next time, worked answer. */
 export const inMarks = (b: Extract<Block, { type: "marks" }>): Said[][] => [b.points.filter((p) => p.said === "yes"), b.points.filter((p) => p.said === "no" || p.said === "partly"), [...b.points.filter((p) => p.said === "opposite"), ...b.mistakes], b.better ? [b.better] : [], b.worked];
 
+/** The reasons of a briefing in the order in which the page shows them: first those that speak for it. A cost is no reason to do something. */
+export const sides = (b: Extract<Block, { type: "brief" }>) => [b.reasons.filter((r) => r.side !== "against"), b.reasons.filter((r) => r.side === "against")];
+
 /** The passages that are cited, in the order in which they are read. */
 function read(answer: string, shown: Block[] | null): number[] {
   const of = (xs?: { citations?: Ref[] }[]) => (xs ?? []).flatMap((x) => (x.citations ?? []).map((c) => c.n));
   return shown?.flatMap((b) => (b.type === "summary" || b.type === "script" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items) : b.type === "diagram" ? of(b.arrows)
-    : b.type === "brief" ? of([...(b.so_what ? [b.so_what] : []), ...b.reasons]) : b.type === "marks" ? of(inMarks(b).flat()) : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
+    : b.type === "brief" ? of([...(b.so_what ? [b.so_what] : []), ...sides(b).flat(), ...(b.say ?? [])]) : b.type === "marks" ? of(inMarks(b).flat()) : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
 }
 
 /** The notes of an answer: 1 is the page that is cited first. A page has one note, also when several of its passages are cited.
