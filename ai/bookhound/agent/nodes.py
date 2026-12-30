@@ -166,7 +166,7 @@ def reflect(s: State) -> State:
         r = Reflection(missing=[])
     else:
         try:
-            r = models.ask_json("reflect", Reflection, prompts.get("reflect", tools=TOOL_LIST), f"Question: {s['question']}\nParts: {s['parts']}\nCalls so far:\n" +
+            r = models.ask_json("reflect", Reflection, prompts.get("reflect", tools=TOOL_LIST) + s.get("leave", ""), f"Question: {s['question']}\nParts: {s['parts']}\nCalls so far:\n" +
                                 "\n".join(s["notes"]) + f"\n\nPassages:\n{_passages(s['evidence'], 700)}")
             decide.settle({p: p not in r.missing for p in s["parts"]}, "sufficient")
         except Exception as e:  # a model that can not reflect leaves the question as it is, which the reader is told about
@@ -257,7 +257,8 @@ def _without_echo(text: str) -> str:
 
 
 def _prompt(s: State, question: str) -> str:
-    return f"Question: {question}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(s.get('named'))}"
+    have = "\n\nWhat the reader has. The page shows it already, so do not repeat it as a reason:\n" + "\n".join(f"- {g['text']}" for g in s["given"]) if s.get("given") else ""
+    return f"Question: {question}{s.get('purpose', '')}{have}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(s.get('named'))}"
 
 
 def _repairs(s: State, critique: list[dict]) -> str:
@@ -350,7 +351,7 @@ def _fill(s: State, kind: str, things: list[str], asked: str, show: bool = True)
 def _in_blocks(s: State, kind: str, critique: list[dict]) -> State | None:
     emit = get_stream_writer()
     emit({"type": "reset"})
-    things = kinds.compared(s["question"], s.get("named"), s.get("asked", "")) if "table" in kinds.KINDS[kind].fields else []
+    things = kinds.compared(s["question"], s.get("named"), s.get("asked", "")) if {"table", "options"} & set(kinds.KINDS[kind].fields) else []
     r = _fill(s, kind, things, _prompt(s, s["question"]) + _repairs(s, critique))
     if r is None:
         return None
@@ -588,8 +589,10 @@ def verify(s: State) -> State:
         return out | interviewer.finish(s, checks)
     from .graph import after_verify
     arrows = {x.text for b in blocks.read(s["answer_blocks"]) if b.type == "diagram" for x in blocks.statements(b)}
-    only_arrows = bad and all(c["text"] in arrows for c in bad)  # a picture without one arrow is still right, and a second draft would cost a minute
-    if bad and not only_arrows and after_verify(s | out) == "write":
+    if any(b["type"] == "brief" for b in s["answer_blocks"] or []):  # a briefing holds without one entry of its table or one line for the meeting
+        arrows |= {x.text for b in blocks.read(s["answer_blocks"]) for x in (b.say if b.type == "brief" else blocks.statements(b) if b.type == "compare_table" else [])}
+    spare = bad and all(c["text"] in arrows for c in bad)  # a picture without one arrow is still right, and a second draft would cost a minute
+    if bad and not spare and after_verify(s | out) == "write":
         return out
     out |= _withdrawn(s, checks) if bad else {}
     if any(b["type"] == "brief" for b in s["answer_blocks"] or []):  # no second draft is left, so now it is known what the reasons carry

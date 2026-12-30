@@ -20,12 +20,13 @@ CURRENT = {
     "write_blocks": "v1",  # the answer as a form, which code turns into blocks. `write` is asked when that fails twice
     "coach_write": "v1",   # the same form for an answer that is said aloud. Only with FEATURE_PERSONA_AGENTS
     "coach_shorten": "v1", # long sentences of such an answer again, easier to say
-    "exec_write": "v1",    # the same form for a briefing on a decision, for the executive advisor
-    "exec_board": "v1",    # the questions that a CFO asks after a briefing
-    "exec_mark": "v1",     # which points of the passages the reply to such a question has
+    "exec_aim": "v1",      # what a briefing is for, when fixed rules can not tell
+    "exec_write": "v2",    # the same form for a briefing on a decision, for the executive advisor
+    "exec_board": "v2",    # the questions that a CFO asks after a briefing
+    "exec_mark": "v2",     # which points of the passages the reply to such a question has
     "exercise": "v1",      # a practical question with made-up data, and three plain ones, after an answer of the coach
     "intent": "v1",        # does the reader explain something to the interviewer, or ask a question
-    "mark": "v1",          # which points of the passages does an explanation have
+    "mark": "v2",          # which points of the passages does an explanation have, and which of its sentences are right
     "pick_books": "v1",    # which of the books found are about what was asked
     "verify": "v2",        # does each passage support its claim
     "suggest": "v2",       # what to ask next

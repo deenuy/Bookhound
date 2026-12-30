@@ -33,6 +33,7 @@ LINES = {
     "more": ("Sure[, {name}], digging into that now.", "Let me follow that up[, {name}].", "On it[, {name}].", "I'll look further into that[, {name}].", "Let me check that too[, {name}].", "Of course[, {name}]. One moment."),
     "plain": ("Let me check {place}[, {name}].", "I'll look that up[, {name}].", "I'll see what {place} has on this[, {name}].", "Let me look for that[, {name}]."),
     "ok": ("That is what I found in {place}.", "I hope that helps.", "You can ask me to go deeper on any part.", "If one part is unclear, ask me about it.", "That is the short tour. Ask on if you want more.", "I can look further if you want more on this."),
+    "exec": ("Say the first line aloud once, and see whether it holds.", "The facts that only you know would make this stronger.", "Change the budget or the time, and I will look again.", "Try the question below before somebody asks it in the meeting."),
     "part": ("That is the part I could find. The rest is named above.", "Part of this is still open, as noted above.", "I found some of it. Other words may find the rest.", "That covers part of your question. You can ask about the rest separately."),
     "none": ("Other words may help. You can also name a book or an author.", "Try asking it another way, or start with a broader question.", "If you know a book that covers this, name it and ask again.", "A related question may lead there."),
     "care": ("Please read the note above before you rely on this.", "Not all of this is confirmed, so check the pages first.", "Take this one with care. The note above says why.", "Open the cited pages before you use this."),
@@ -127,7 +128,8 @@ def fill(line: str, **slots: str) -> str:
 class Wrapper:
     """The lines of one answer. Which line it is follows from the conversation and the turn, so the same one never comes back within three answers."""
 
-    def __init__(self, question: str, scope: Scope, w: Warmth, conversation: uuid.UUID, turn: int):
+    def __init__(self, question: str, scope: Scope, w: Warmth, conversation: uuid.UUID, turn: int, persona: str = ""):
+        self.fine = "exec" if persona == "exec" else "ok"
         self.w, self.at = w, conversation.int + turn
         self.place = "this document" if scope.document_id else "this notebook" if scope.notebook_id else "your library"
         self.pool = _pool(question, turn, bool(scope.document_id))
@@ -151,7 +153,7 @@ class Wrapper:
         """By what came of it. Nothing after a question back to the reader, which has to stay the last word, and nothing after a question for no book."""
         if self.w.level != "warm" or not self.pool or checks.get("asked_back") or checks.get("outside"):
             return None
-        pool = "none" if not checks["answered"] else "care" if checks.get("unsupported") or checks.get("withdrawn") or not checks.get("complete", True) else "part" if gaps else "ok"
+        pool = "none" if not checks["answered"] else "care" if checks.get("unsupported") or checks.get("withdrawn") or not checks.get("complete", True) else "part" if gaps else self.fine
         code, text = self._line(pool)
         return {"id": code, "text": text, "lead": self._line("next")[1]}
 
@@ -163,12 +165,12 @@ def _turn(rid: str, user: str) -> tuple[uuid.UUID, int]:
     return (r["first"], r["before"]) if r and r["first"] else (uuid.UUID(rid), 0)
 
 
-def wrap(question: str, scope: Scope, w: Warmth, rid: str, keep: bool = True) -> Wrapper | None:
+def wrap(question: str, scope: Scope, w: Warmth, rid: str, keep: bool = True, persona: str = "") -> Wrapper | None:
     """The lines for this answer, or None. A failure here costs a friendly word and never the answer."""
     if w.level == "off":
         return None
     try:
-        return Wrapper(question, scope, w, *(_turn(rid, scope.user) if keep else (uuid.UUID(rid), 0)))
+        return Wrapper(question, scope, w, *(_turn(rid, scope.user) if keep else (uuid.UUID(rid), 0)), persona)
     except Exception as e:
         _log.warning("warmth.failed", exc=e, component="agent", code=errors.classify(e).code)
         return None

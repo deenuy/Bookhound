@@ -80,5 +80,10 @@ class State(TypedDict, total=False):
     options: list[dict]  # questions that could come next
     door: str  # one more line for the guard, from a persona
     cover: str  # one more line for the planner, from a persona
+    leave: str  # one more line for `reflect`: what is no gap in the library
+    most_rounds: int  # fewer rounds of research than graph.MAX_ROUNDS, from a persona
+    purpose: str  # one more line for the writer, from a persona
+    aim: str  # what a briefing is for, a word from executive.Aim
+    given: list[dict]  # the budget, the people and the time that the reader named (numbers.given)
     typed: str  # the words of the reader in this conversation. When it is there, every number of the answer needs an origin (numbers.py)
     shortened: bool  # the one try to make sentences easier to say is used

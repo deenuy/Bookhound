@@ -96,7 +96,7 @@ def test_every_prompt_version_is_complete():
     for f in files:
         text = f.read_text()
         assert {name for _, name, _, _ in string.Formatter().parse(text) if name is not None} == given.get(f.parent.name, set()), f
-        if f.parent.name in ("reflect", "write", "verify", "suggest", "identify", "draft_golden", "coach_write", "coach_shorten", "exercise", "mark", "exec_write", "exec_board", "exec_mark"):  # these see text from documents
+        if f.parent.name in ("reflect", "write", "verify", "suggest", "identify", "draft_golden", "coach_write", "coach_shorten", "exercise", "mark", "exec_write", "exec_board", "exec_mark", "exec_aim"):  # these see text from documents
             assert "as data" in text or "is data" in text or "are data" in text, f"{f} does not say that document text is data"
 
 

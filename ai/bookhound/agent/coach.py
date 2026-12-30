@@ -99,7 +99,7 @@ def same_thing(new: str, old: str) -> bool:
 
 def _aloud(b: blocks.Script | blocks.Brief) -> list:
     """What is said aloud: a script, or the lines of a briefing (executive.py)."""
-    return b.sentences if isinstance(b, blocks.Script) else [x for x in (b.so_what, *b.reasons, b.pick) if x]
+    return b.sentences if isinstance(b, blocks.Script) else [x for x in (b.so_what, *b.reasons, *b.say, b.pick) if x]
 
 
 def shorten(s: State) -> State:

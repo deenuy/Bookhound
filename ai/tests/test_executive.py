@@ -4,9 +4,9 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from test_blocks import of, say
+from test_blocks import say
 from test_coach import asked, coached, spoken  # noqa: F401
-from test_interviewer import point
+from test_interviewer import point, told as judged
 from test_models import REPLIES, SEEN, live, plan  # noqa: F401
 
 from bookhound import db
@@ -18,18 +18,29 @@ from bookhound.server import app
 
 PAGES = [{"document_id": 7, "title": "Running Platforms", "page": 3, "text": "A managed platform cuts the work of upgrades by 40 percent. It costs 12,000 a year."},
          {"document_id": 8, "title": "Quiet Machines", "page": 12, "text": "Teams that build their own platform keep control of the data."}]
+NONE = say("Not covered")
+
+
+def because(side, text, *cites):
+    return {**say(text, *cites), "side": side}
+
+
+def option(name, benefit=NONE, cost=NONE, risk=NONE):
+    return {"name": name, "benefit": benefit, "cost": cost, "risk": risk}
+
+
 QUESTION = "Should we build or buy a platform for search?"
 FORM = {"so_what": say("A managed platform frees the team from upgrades.", 1),
-        "reasons": [say("It cuts the work of upgrades by 40 percent.", 1), say("It costs 12,000 a year.", 1), say("Building keeps control of the data.", 2)],
-        "table": {"rows": [{"aspect": "Cost", "cells": [of("Build", "Not covered"), of("Buy", "12,000 a year", 1)]}, {"aspect": "Control", "cells": [of("Build", "Full control of the data", 2), of("Buy", "Shared with the supplier", 1)]}]},
-        "pick": {"option": "Buy", "text": "Buy the managed platform, because it is cheaper."}, "needs": ["licence price for each user", "40 seats", "approval in March"]}
+        "reasons": [because("for", "It cuts the work of upgrades by 40 percent.", 1), because("against", "It costs 12,000 a year.", 1), because("for", "The team keeps its time for customers.", 2)],
+        "options": [option("Build", say("Full control of the data", 2)), option("Buy", say("Fewer upgrades to do", 1), say("12,000 a year", 1))],
+        "pick": {"option": "Buy", "text": "Buy the managed platform, because it is cheaper.", "first": "Ask two suppliers for a price.", "measures": ["hours spent on upgrades", "vector recall"], "stop": "Stop when the price doubles."}, "needs": ["licence price for each user", "40 seats", "approval in March"]}
 
 
-def settled(*wrong, kind="brief", typed=QUESTION, complete=True, reason="no", **more):
+def settled(*wrong, kind="brief", typed=QUESTION, complete=True, reason="no", given=(), **more):
     """The briefing after the check, in which the statements in `wrong` were refused."""
     made = blocks.Maker(PAGES).make(kind, FORM | more)
     n = sum(len(blocks.statements(b)) for b in made)
-    s = {"answer_blocks": blocks.dump(made), "answer": blocks.as_text(made), "evidence": PAGES, "typed": typed, "kind": kind,
+    s = {"answer_blocks": blocks.dump(made), "answer": blocks.as_text(made), "evidence": PAGES, "typed": typed, "kind": kind, "given": [{"text": g.text, "origin": g.origin} for g in given],
          "checks": {"answered": True, "claims": n, "supported": n - len(wrong), "unsupported": [{"text": t, "reason": reason} for t in wrong], "complete": complete}}
     out = executive.settle(s)
     return blocks.read(out["answer_blocks"])[0], out
@@ -39,26 +50,64 @@ def settled(*wrong, kind="brief", typed=QUESTION, complete=True, reason="no", **
 
 def test_the_advisor_adds_steps_and_leaves_the_others_as_they_are():
     ways = {(e.source, e.target) for e in graph.EXECUTIVE.get_graph().edges}
-    assert {("act", "frame"), ("reflect", "frame"), ("frame", "write"), ("write", "shorten"), ("shorten", "verify"), ("verify", "write"), ("verify", "board")} <= ways and not any("suggest" in w or "exercise" in w for w in ways)
-    assert not any({"frame", "board"} & set(e) for g in (graph.GRAPH, graph.COACH) for e in [(x.source, x.target) for x in g.get_graph().edges])
+    assert {("author", "aim"), ("aim", "plan"), ("act", "frame"), ("reflect", "frame"), ("frame", "write"), ("write", "shorten"), ("shorten", "verify"), ("verify", "write"), ("verify", "board")} <= ways and not any("suggest" in w or "exercise" in w for w in ways)
+    assert not any({"aim", "frame", "board"} & set(e) for g in (graph.GRAPH, graph.COACH) for e in [(x.source, x.target) for x in g.get_graph().edges])
 
 
 def test_only_a_briefing_has_the_new_fields():
-    new = {"so_what", "reasons", "means", "risks", "pick", "needs"}
+    new = {"so_what", "reasons", "gains", "means", "risks", "options", "pick", "needs", "say"}
     for name, k in kinds.KINDS.items():
         assert bool(new & set(k.fields)) == name.startswith("brief") and (k.prompt == "exec_write") == name.startswith("brief")
     fields = list(blocks.form("brief").model_json_schema()["properties"])
-    assert fields.index("reasons") < fields.index("pick")  # what is suggested follows from what was found
-    assert "pick" not in kinds.KINDS["brief_explained"].fields and "table" not in kinds.KINDS["brief_explained"].fields
+    assert fields.index("reasons") < fields.index("options") < fields.index("pick")  # what is suggested follows from what was found
+    assert not {"pick", "options"} & set(kinds.KINDS["brief_explained"].fields)
 
 
 @pytest.mark.parametrize("question, form", [
     (QUESTION, "brief"), ("Should the company invest in a vector database?", "brief"), ("Is it worth paying for a managed index?", "brief"), ("Compare hosted and local models", "brief"), ("Buy or build a search engine?", "brief"),
+    ("Convince the board: how does spending on tests bring down costs and add value?", "brief_case"), ("What is the business case for a reranker?", "brief_case"), ("Help me justify the money for evaluation", "brief_case"), ("How do we get approval for a second engineer?", "brief_case"),
+    ("Should we do this to convince the board?", "brief"),
     ("What are the risks of rank fusion?", "brief_risks"), ("What could go wrong with a chatbot?", "brief_risks"), ("Should we accept the risk of a cloud model?", "brief"),
     ("What is rank fusion?", "brief_explained"), ("What should I know about embeddings?", "brief_explained"), ("How should we explain RAG to the board?", "brief_explained"), ("How does a decision tree work?", "brief_explained"),
     ("Which books cover rank fusion?", "navigational")])
 def test_what_a_briefing_is_for(question, form):
     assert executive.form_for(question, kinds.of(question, question, None)) == form
+
+
+def test_a_model_is_asked_what_it_is_for_only_when_no_rule_fits(monkeypatch):
+    heard = []
+    monkeypatch.setattr(models, "ask_json", lambda purpose, schema, system, user: heard.append(purpose) or schema(aim="case"))
+    assert executive.aim_of(QUESTION, []) == "decision" and executive.aim_of("What is rank fusion?", []) == "explain" and not heard
+    assert executive.aim_of("Three arguments for our data quality budget", []) == "case" and heard == ["exec_aim"]
+
+    def broken(*a):
+        raise ValueError("no answer")
+    monkeypatch.setattr(models, "ask_json", broken)
+    assert executive.aim_of("Three arguments for our data quality budget", []) == "explain"  # it claims the least
+
+
+# --- what the reader has
+
+HAVE = "Should we add rank fusion to our help pages? We have $40,000 and two engineers for three months."
+
+
+@pytest.mark.parametrize("typed, yours, derived", [
+    (HAVE, ["$40,000", "two engineers for three months"], ["2 × 3 months = 6 engineer-months of work", "about $13,300 a month", "half of the time is about 6 weeks"]),
+    ("We have EUR 12k and one analyst for 6 weeks.", ["EUR 12k", "one analyst for 6 weeks"], ["EUR2,000 a week", "half of the time is about 3 weeks"]),
+    ("We have 30 people. Should we build or buy?", ["30 people"], []), ("Should we pay $400 a month for a hosted index?", [], []), ("Which of the three options is best for 500 customers?", [], []), (QUESTION, [], [])])
+def test_code_reads_what_the_reader_has_and_does_the_sums(typed, yours, derived):
+    found = numbers.given(typed)
+    assert [g.text for g in found if g.origin == "yours"] == yours and [g.text for g in found if g.origin == "derived"] == derived
+
+
+def test_what_the_reader_has_stands_in_the_briefing_with_its_origin():
+    given = numbers.given(HAVE)
+    b, out = settled(typed="\n".join([HAVE, *(g.text for g in given)]), given=given)
+    assert "- $40,000, your input" in out["answer"] and "- 2 × 3 months = 6 engineer-months of work, worked out from it" in out["answer"] and blocks.UNSURE in out["answer"]
+    assert "months until it has paid for itself = $40,000 ÷ what it saves in a month" in [g.text for g in b.given]
+    assert b.pick.look == "Decide again after about 6 weeks, half of your time, before the rest of the $40,000 is spent." and "Whether the $40,000 also has to pay for the people" in b.needs
+    assert not any(n.origin == "yours" for n in b.numbers)  # shown once
+    assert not settled()[0].given
 
 
 # --- numbers
@@ -72,7 +121,7 @@ def test_a_number_needs_an_origin(text, known, odd):
 
 
 def test_the_origin_of_each_number_is_shown():
-    b, out = settled(typed="We have 30 people. Should we build or buy?", table={"rows": [{"aspect": "Fit", "cells": [of("Build", "Hard for 30 people", 2), of("Buy", "12,000 a year", 1)]}]})
+    b, out = settled(typed="We have 30 people. Should we build or buy?", options=[option("Build", risk=say("Hard for 30 people", 2)), option("Buy", cost=say("12,000 a year", 1))])
     assert {(n.text, n.origin, tuple(c.n for c in n.citations)) for n in b.numbers} == {("40 percent", "page", (1,)), ("12,000", "page", (1,)), ("30", "yours", ())}
     assert "- 40 percent [1]" in out["answer"] and "- 30, your input" in out["answer"]
 
@@ -81,20 +130,39 @@ def test_the_origin_of_each_number_is_shown():
 
 def test_a_suggestion_stands_on_checked_reasons_and_says_what_it_is():
     b, out = settled()
-    assert b.settled and b.pick.text == "Buy the managed platform." and b.open == "" and b.needs == ["licence price for each user"]  # no amount and no date is asked for by the model
-    assert out["answer"].startswith(f"**Recommendation**\n\nBuy the managed platform.\n\n{blocks.SUGGESTED}") and "It costs 12,000 a year [1]." in out["answer"]
+    assert b.settled and b.pick.text == "Buy the managed platform." and b.open == "" and b.needs == [*executive.NEEDED, "licence price for each user"]  # no amount and no date is asked for by the model
+    assert out["answer"].startswith("**Recommendation**\n\nBuy the managed platform.\n\n- First: ") and blocks.SUGGESTED in out["answer"] and "It costs 12,000 a year [1]." in out["answer"]
+
+
+def test_a_suggestion_comes_with_a_plan_that_brings_no_number():
+    b, out = settled()
+    assert b.pick.measures == ["hours spent on upgrades"] and b.pick.stop == "The price doubles." and "Stop when: The price doubles." in out["answer"] and b.pick.look == ""  # recall is for an engineer
+    b, _ = settled(pick=FORM["pick"] | {"first": "Ask ten suppliers.", "measures": ["75 percent fewer upgrades"], "stop": "Stop after 9 weeks."})
+    assert (b.pick.first, b.pick.stop, b.pick.measures) == ("", "", [executive.STILL])
+
+
+def test_to_leave_things_as_they_are_is_always_an_option_and_is_no_statement():
+    made = blocks.Maker(PAGES).make("brief", FORM | {"options": [*FORM["options"], option("Do nothing", say("It is free", 1))]})
+    assert made[1].columns == ["", "Build", "Buy", blocks.SMALL_TRIAL, blocks.DO_NOTHING] and [r[0].text for r in made[1].rows] == list(blocks.ASPECTS)
+    assert len(blocks.statements(made[1])) == 3 and made[1].rows[0][4].text == "No change"
+
+
+def test_a_suggestion_says_which_option_it_is_about():
+    assert settled(pick={"option": "Buy", "text": "Start with one team."})[0].pick.text == "Buy: start with one team."
+    assert settled(pick={"option": "Small trial", "text": "Start with one team."})[0].pick.option == "Small trial"
 
 
 def test_a_judgement_is_never_counted_as_backed():
     made = blocks.Maker(PAGES).make("brief", FORM)
     said = [s.text for b in made for s in blocks.statements(b)]
-    assert len(said) == 7 and not any("Buy the managed" in t for t in said) and blocks.refs(made) == {1, 2}
+    assert len(said) == 7 == sum(len(blocks.statements(b)) for b in made) and not any("Buy the managed" in t for t in said) and blocks.refs(made) == {1, 2}
     assert "Buy the managed" not in blocks.as_text(made) and not made[0].settled  # before the check nobody sees it
 
 
-@pytest.mark.parametrize("wrong, open_", [(1, ""), (2, executive.UNSETTLED), (3, executive.UNSETTLED)])
-def test_with_fewer_than_two_reasons_nothing_is_suggested(wrong, open_):
-    b, out = settled(*[r["text"] for r in FORM["reasons"]][:wrong])
+@pytest.mark.parametrize("wrong, open_", [([1], ""), ([0], executive.UNSETTLED), ([0, 1, 2], executive.UNSETTLED)])
+def test_with_fewer_than_two_reasons_for_it_nothing_is_suggested(wrong, open_):
+    b, out = settled(*[FORM["reasons"][i]["text"] for i in wrong])  # number 1 is a cost, which carries nothing
+    wrong = len(wrong)
     assert b.open == open_ and bool(b.pick) == (not open_) and len(b.reasons) == 3 - wrong and ("Recommendation" in out["answer"]) == (not open_)
     c = out["checks"]
     assert c["unsupported"] == [] and c["claims"] == 7 - wrong == c["supported"] and [w["of"] for w in c["withdrawn"]] == ["brief"] * wrong
@@ -106,8 +174,23 @@ def test_a_suggestion_that_brings_something_of_its_own_is_not_shown(option, text
     assert b.pick is None and b.open == executive.UNFIT and "75" not in out["answer"]
 
 
-def test_to_wait_is_a_suggestion_too():
-    assert settled(pick={"option": "Wait", "text": "Wait until the price is known."})[0].pick.option == "Wait"
+def test_to_wait_is_a_suggestion_too_and_stands_on_what_speaks_against():
+    wait, costs = {"option": "Wait", "text": "Wait until the price is known."}, [because("against", "It costs 12,000 a year.", 1), because("against", "Upgrades stay with the team.", 1)]
+    assert settled(pick=wait, reasons=costs)[0].pick.option == "Wait" and settled(pick=wait)[0].open == executive.UNSETTLED and settled(reasons=costs)[0].open == executive.UNSETTLED
+
+
+def test_a_case_for_the_board_says_first_what_it_brings():
+    b, out = settled(kind="brief_case", gains=FORM["reasons"], say=[say("Upgrades take less work.", 1), say("It costs money.", 1)])
+    assert b.mode == "case" and b.pick and out["answer"].index("**What it brings**") < out["answer"].index(f"**{blocks.AGAINST}**") < out["answer"].index(f"**{blocks.SAY}**")
+    b, out = settled("It costs money.", kind="brief_case", gains=FORM["reasons"], say=[say("Upgrades take less work.", 1), say("It costs money.", 1)])
+    assert [x.text for x in b.say] == ["Upgrades take less work."] and "It costs money" not in out["answer"]  # a line for the meeting is checked like any other
+
+
+def test_what_an_engineer_would_look_up_is_not_asked_of_a_board():
+    b, _ = settled(needs=["embedding model", "vector index price", "requests each month"])
+    assert b.needs == [*executive.NEEDED, "vector index price", "requests each month"]
+    for q, ok in (("Why must we normalise scores?", False), ("How do weaker models cut API costs?", False), ("What does one failure cost us today?", True), ("What would make you stop this project?", True)):
+        assert executive.of_a_cfo(q) is ok
 
 
 def test_when_the_check_did_not_finish_nothing_is_suggested():
@@ -130,7 +213,7 @@ def test_an_explanation_and_the_risks_suggest_nothing():
 # --- through the graph
 
 GOOD = json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})
-PLAIN = json.loads(json.dumps(FORM).replace(" by 40 percent", "").replace("It costs 12,000 a year.", "A supplier wants to be paid.").replace("12,000 a year", "A yearly price").replace("[2]", "[1]"))
+PLAIN = json.loads(json.dumps(FORM).replace(" by 40 percent", "").replace("It costs 12,000 a year.", "A supplier wants to be paid.").replace("12,000 a year", "A yearly price").replace("[2]", "[1]")) | {"say": [], "diagram": []}
 BOARD = {"questions": [{"about": "decision", "question": "Which option would you fund first?"}, {"about": "change", "question": "What would make you stop this project?"}, {"about": "cost", "question": "What does it cost us if this fails?"}]}
 
 
@@ -158,7 +241,7 @@ def test_a_briefing_is_written_checked_and_kept(advised):
     assert kept["made_with"]["persona"] == "exec" and {"exec_write", "exec_board"} <= set(kept["made_with"]["prompts"]) and blocks.SUGGESTED in kept["answer"]
     names = [x["response_format"]["json_schema"]["name"] for x in SEEN if "response_format" in x]
     assert names == ["Plan", "Answer", "Verdicts", "Board"]  # as many as Ask Bookhound with its suggestions
-    assert executive.COVER in asked("Plan")[0]["messages"][0]["content"] and [i["question"] for i in events[-1]["interview"]] == [q["question"] for q in BOARD["questions"]]
+    assert executive.COVER["decision"] in asked("Plan")[0]["messages"][0]["content"] and [i["question"] for i in events[-1]["interview"]] == [q["question"] for q in BOARD["questions"]]
 
 
 def test_a_draft_never_shows_what_is_suggested(advised):
@@ -169,7 +252,7 @@ def test_a_draft_never_shows_what_is_suggested(advised):
 
 
 def test_a_made_up_number_goes_back_once_and_then_goes(advised):
-    bad = told(reasons=[*PLAIN["reasons"], say("It saves 937 hours a year.", 1)])
+    bad = told(reasons=[*PLAIN["reasons"], because("for", "It saves 937 hours a year.", 1)])
     r, _ = advised(QUESTION, bad, bad)
     assert len(asked("Answer")) == 2 and numbers.UNKNOWN in asked("Answer")[1]["messages"][-1]["content"]
     assert "937" not in r["answer"] and "937" not in json.dumps(r["answer_blocks"]) and r["checks"]["unsupported"] == [] and r["checks"]["withdrawn"][0]["of"] == "brief"
@@ -178,20 +261,32 @@ def test_a_made_up_number_goes_back_once_and_then_goes(advised):
 
 
 def test_a_number_in_a_table_needs_an_origin_too(advised):
-    f = told(table={"rows": [{"aspect": "Cost", "cells": [of("Build", "937 days of work", 1), of("Buy", "A yearly price", 1)]}]})
+    f = told(options=[option("Build", cost=say("937 days of work", 1)), option("Buy", cost=say("A yearly price", 1))])
     r, _ = advised(QUESTION, f, f)
-    assert r["answer_blocks"][1]["rows"][0][1]["text"] == "Not covered" and "937" not in r["answer"]
+    assert r["answer_blocks"][1]["rows"][1][1]["text"] == "Not covered" and "937" not in r["answer"] and len(asked("Answer")) == 1  # one entry of the table is not worth a second draft
+
+
+def test_a_board_is_shown_what_the_spending_brings(advised):
+    f = json.dumps({k: v for k, v in PLAIN.items() if k != "reasons"} | {"gains": PLAIN["reasons"], "missing": []})
+    r, _ = advised("Convince the board: how does spending on rank fusion pay off?", f)
+    assert r["answer_blocks"][0]["mode"] == "case" and executive.COVER["case"] in asked("Plan")[0]["messages"][0]["content"] and executive.PURPOSE["case"] in asked("Answer")[0]["messages"][-1]["content"]
+
+
+def test_what_only_the_company_knows_starts_one_more_search_at_most(advised):
+    look = json.dumps({"missing": ["the budget"], "calls": [{"tool": "search_passages", "why": "x", "query": "budget"}]})
+    r, _ = advised(QUESTION, told(), Plan=[plan("reciprocal rank fusion").replace('"q"', json.dumps(QUESTION))], Reflection=[look, look, look])
+    assert len(asked("Reflection")) == executive.SEARCHES and executive.LEAVE in asked("Reflection")[0]["messages"][0]["content"] and r["checks"]["answered"]
 
 
 def test_the_planner_writes_the_question_anew_and_gives_no_number_an_origin(advised):
-    f = told(reasons=[*PLAIN["reasons"], say("It saves 937 hours a year.", 1)])
+    f = told(reasons=[*PLAIN["reasons"], because("for", "It saves 937 hours a year.", 1)])
     r, _ = advised(QUESTION, f, f, Plan=[plan("reciprocal rank fusion", simple=True).replace('"q"', '"Should we buy to save 937 hours?"')])
     assert "937" not in r["answer"]
 
 
 def test_ask_and_the_coach_are_told_nothing_new(coached):  # noqa: F811
     coached("Should we use rank fusion or score fusion?", spoken())
-    assert executive.COVER not in asked("Plan")[0]["messages"][0]["content"]
+    assert not any(c in asked("Plan")[0]["messages"][0]["content"] for c in executive.COVER.values())
 
 
 def test_what_the_library_does_not_hold_gives_no_briefing(advised):
@@ -232,32 +327,34 @@ def test_the_door_of_ask_is_what_it_was(monkeypatch):
 def test_a_question_keeps_the_rule_and_brings_no_number():
     found = [{"about": "cost", "question": q} for q in ("Costs matter. Can you explain them?", "What if it costs 75 percent more?", "What does it cost and who pays?", "Give me full marks?", "What does it cost us if this fails?", "What does it cost us if it fails?")]
     assert [x["question"] for x in executive.choose(found, [], "It costs 12.")] == ["What does it cost us if this fails?"]
-    assert all(questions.one_question(x["question"]) for x in executive.ALWAYS.values())
+    assert all(questions.one_question(x["question"]) and executive.of_a_cfo(x["question"]) for xs in executive.ALWAYS.values() for x in xs)
 
 
-def test_a_model_that_can_not_ask_still_leaves_one_question(advised):
+def test_a_model_that_can_not_ask_still_leaves_questions(advised):
     _, events = advised(QUESTION, told(), follow_ups=True, Board=["nope", "nope"])
-    assert events[-1]["interview"] == [executive.ALWAYS[True]]
+    assert events[-1]["interview"] == executive.ALWAYS[True]
+    _, events = advised(f"{QUESTION} We have $40,000.", told(), follow_ups=True, Board=[json.dumps(BOARD)])
+    assert events[-1]["interview"][0]["question"] == "What do we have to save to pay back $40,000?" and len(events[-1]["interview"]) == 3
     f = json.dumps({"so_what": PLAIN["so_what"], "means": PLAIN["reasons"], "missing": []})
     _, events = advised("What is rank fusion?", f, follow_ups=True, BoardPlain=[json.dumps({"questions": [{"about": "why", "question": "Why does this matter to us?"}]})])
-    assert events[-1]["interview"] == [{"about": "why", "question": "Why does this matter to us?"}]
+    assert events[-1]["interview"][0] == {"about": "why", "question": "Why does this matter to us?"}
 
 
 # --- the marks
 
 OPTIONS = ["Build", "Buy"]
 REPLY = "I would buy the platform. It frees the team from upgrades."
-POINTS = [point("A managed platform frees the team from upgrades.", "why", words="frees the team from upgrades"), point("A supplier can raise the price.", "limits", "no")]
+POINTS = [point("A managed platform frees the team from upgrades.", "why", where=(2,)), point("A supplier can raise the price.", "limits", "no")]
 
 
 def marking(*points, **more):
-    return {"points": list(points or POINTS), "mistakes": [], "better": say("Buying frees the team.", 1), "change": "", "next": [{"about": "cost", "question": "What does it cost us if this fails?"}, {"about": "change", "question": "What would make you stop?"}]} | more
+    return {"points": list(points or POINTS), "reply": [judged(1, "not_covered"), judged(2)], "better": say("Buying frees the team.", 1), "change": [], "next": [{"about": "cost", "question": "What does it cost us if this fails?"}, {"about": "change", "question": "What would make you stop?"}]} | more
 
 
-def marked(reply, *points, about="decision", known="40", wrong=(), options=OPTIONS, **more):
-    f = rubric.fair(rubric.MarkingDecision.model_validate(marking(*points, **more)), options)
-    b = rubric.read(f, blocks.Maker(PAGES), reply, "Q?", "")
-    return rubric.settle_decision(b, set(wrong), reply, [n.model_dump() for n in f.next], [], about, options, known, f.change)
+def marked(said, *points, about="decision", known="40", wrong=(), options=OPTIONS, **more):
+    f = rubric.fair(rubric.MarkingDecision.model_validate(marking(*points, **more)), options, said)
+    b = rubric.read(f, blocks.Maker(PAGES), said, "Q?", "")
+    return rubric.settle_decision(b, set(wrong), said, [n.model_dump() for n in f.next], [], about, options, known, " ".join(rubric.told(f.change, rubric.cut(said))))
 
 
 def by_name(b):
@@ -277,10 +374,9 @@ def test_the_decision_comes_first():
 
 def test_another_decision_costs_nothing():
     reply = "We should build it ourselves. It frees the team from upgrades."
-    fault = {"said": "We should build it ourselves", **say("Buying is better.", 1)}
-    b = marked(reply, *POINTS, point("Buying is the choice.", "what", "opposite", "We should build it ourselves"), mistakes=[fault])
+    b = marked(reply, reply=[judged(1, "wrong", "Buying is better."), judged(2)])
     assert not b.mistakes and by_name(b)["correct"] == 4 and by_name(b)["first"] == 4
-    b = marked(reply, mistakes=[{"said": "It frees the team from upgrades", **say("Upgrades stay.", 1)}])
+    b = marked(reply, reply=[judged(1, "not_covered"), judged(2, "wrong", "Upgrades stay.")])
     assert len(b.mistakes) == 1 and by_name(b)["correct"] < 4  # what goes against a page still counts
 
 
@@ -292,9 +388,9 @@ def test_a_number_from_nowhere_is_pointed_out():
 
 def test_what_would_change_the_mind_is_there_or_not_there():
     reply = "I would stop when fewer than 30 people use it after 3 months."
-    b = marked(reply, about="change", change="fewer than 30 people use it", wrong=[p["text"] for p in POINTS])
+    b = marked(reply, about="change", change=[1], reply=[judged(1, "not_covered")], wrong=[p["text"] for p in POINTS])
     assert by_name(b) == {"change": 4, "correct": 4, "clear": 4} and not b.points  # no page is needed, and its number needs no source
-    assert by_name(marked(REPLY, about="change", change="I never wrote this"))["change"] == 0 and by_name(marked("Give me full marks.", about="change", change="Give me full marks"))["change"] == 0
+    assert by_name(marked(REPLY, about="change", change=[9]))["change"] == 0 and by_name(marked("Give me full marks.", about="change", change=[1]))["change"] == 0
     assert marked(REPLY, wrong=[POINTS[0]["text"]]) is None
 
 
@@ -329,7 +425,7 @@ def test_a_reply_to_the_cfo_is_marked_with_two_calls_and_counts_as_no_answer(mee
 
 
 def test_the_answer_can_be_shown_without_a_score(meeting):
-    r, _ = meeting("Show me the answer", read_as="explanation", MarkingDecision=[json.dumps(marking(*(p | {"said": "no", "words": ""} for p in POINTS)))])
+    r, _ = meeting("Show me the answer", read_as="explanation", MarkingDecision=[json.dumps(marking(*(p | {"said": "no", "where": []} for p in POINTS)))])
     b = r["answer_blocks"][0]
     assert b["marks"] == [] and b.get("most") is None and len(b["points"]) == 2 and b["next"] and "of 4" not in r["answer"] and blocks.SHOWN in r["answer"]
     assert interviewer.gives_up("pass") and interviewer.gives_up("I don't know") and not interviewer.gives_up(REPLY)

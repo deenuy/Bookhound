@@ -157,3 +157,60 @@ def unknown(text: str, known: str) -> list[str]:
     """The numbers of a text that stand nowhere in what is known. "40 million" is not backed by "40 billion". Numbers in words, such as half, are not seen here."""
     have = amounts(known).keys() | {_worth(m[1]) for m in WRITTEN.finditer(GLUED.sub(r"\1 ", known))}
     return [written for n, written in amounts(text).items() if n not in have]
+
+
+# --- what the reader says they have, for the executive advisor. Code reads it and does the sums, so no model can drop a number or work one out
+
+IN_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+_N = rf"(?:\d+(?:[.,]\d+)*|{'|'.join(IN_WORDS)})"
+MONEY = re.compile(r"(?:(?:US|CA|C|A)?[$€£]\s?\d+(?:[.,]\d+)*(?:\s?(?:thousand|million|billion|bn|k|m)\b)?|\b(?:USD|EUR|GBP|CAD|CHF|INR)\s?\d+(?:[.,]\d+)*(?:\s?(?:thousand|million|billion|bn|k|m)\b)?"
+                   r"|\b\d+(?:[.,]\d+)*(?:\s?(?:thousand|million|billion|bn|k|m))?\s(?:dollars|euros|pounds|USD|EUR|GBP|CAD|CHF|INR)\b)", re.I)
+RATE = re.compile(r"^\s*(?:(?:an?|per|each|every)\s|/)", re.I)  # "$400 a month" is a price and no budget
+ROLE = r"(?:engineers?|developers?|people|persons?|analysts?|designers?|scientists?|consultants?|specialists?|librarians?|employees|colleagues|staff)"
+SPAN = r"(?P<unit>day|week|month|quarter|year)s?"
+PEOPLE = re.compile(rf"\b(?P<n>{_N})\s+(?P<who>(?:[a-z-]+\s+)?{ROLE})\b(?:\s+(?:for|over|during)\s+(?P<t>{_N})\s+{SPAN}\b)?", re.I)
+TIME = re.compile(rf"\b(?:for|in|within|over|have|has|got|and)\s+(?P<t>{_N})\s+{SPAN}\b", re.I)
+WEEKS = {"week": 1, "month": 52 / 12, "quarter": 13, "year": 52}
+
+
+@dataclass(frozen=True)
+class Given:
+    text: str                      # as the page shows it
+    origin: str                    # yours: the reader typed it. derived: code worked it out from that
+
+
+def _count(written: str) -> float:
+    n = IN_WORDS.get(written.lower(), 0) or _worth(written)
+    return n if isinstance(n, float | int) else 0
+
+
+def _many(n: float, one: str) -> str:
+    return f"{_say(n)} {one if n == 1 else one + 's'}"
+
+
+def given(typed: str) -> list[Given]:
+    """The money, the people and the time that the reader named, and the few sums that follow. Nothing is assumed: without people and a time in one phrase there is no capacity."""
+    money = next((m for m in MONEY.finditer(typed) if not RATE.match(typed[m.end():])), None)
+    people, time = PEOPLE.search(typed), None
+    if people and people["t"]:
+        time = people
+    else:
+        time = TIME.search(typed)
+    out = [Given(money[0], "yours")] if money else []
+    n, t = _count(people["n"]) if people else 0, _count(time["t"]) if time else 0
+    unit = time["unit"].lower() if time else ""
+    if n:
+        out.append(Given(" ".join(people[0].split()), "yours"))
+    if t and time is not people:
+        out.append(Given(f"{' '.join(time['t'].split())} {unit}{'' if t == 1 else 's'}", "yours"))
+    if n > 1 and t and time is people:
+        who = people["who"].split()[-1].lower()
+        who = "person" if who in ("people", "persons", "employees", "colleagues", "staff") else who.removesuffix("s")
+        out.append(Given(f"{_say(n)} × {_many(t, unit)} = {_many(n * t, f'{who}-{unit}')} of work", "derived"))
+    if money and t > 1 and (sum_ := next((x for x in amounts(money[0]) if isinstance(x, float)), 0)):
+        each = float(f"{sum_ / t:.3g}")
+        sign = re.match(r"[^\d\s]*", money[0])[0]
+        out.append(Given(f"{'' if math.isclose(each * t, sum_) else 'about '}{sign}{each:,.0f}{'' if sign else ' ' + money[0].split()[-1]} a {unit}", "derived"))
+    if t and (half := t * WEEKS.get(unit, 0) / 2) >= 2:
+        out.append(Given(f"half of the time is about {_many(round(half), 'week')}", "derived"))
+    return out
