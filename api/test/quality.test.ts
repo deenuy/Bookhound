@@ -159,12 +159,14 @@ test("a question turned away is named as such and is not in Needs a look, and a 
 });
 
 test("a label is kept, stays when the mistake gets its name later, and is not shown beforehand", async () => {
-  const run = randomUUID(), put = (body: object) => fetch(`${base}/reviews/${run}`, { method: "PUT", headers: { "tailscale-user-login": ann, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const run = randomUUID(), reply = randomUUID(), put = (body: object) => fetch(`${base}/reviews/${run}`, { method: "PUT", headers: { "tailscale-user-login": ann, "content-type": "application/json" }, body: JSON.stringify(body) });
   try {
     await q(`INSERT INTO agent_runs (id, user_id, question, answer, checks, latency_ms, made_with) VALUES ($1, $2, $3, 'a', $4, 1000, '{"persona": "coach"}')`, [run, ann, `Label ${tag}`,
       JSON.stringify({ answered: true, claims: 3, supported: 3, complete: true, unsupported: [], withdrawn: [{ text: secretAnswer }], authors: ["Ann Gardener"], labels: { answer_kind: "spoken_long", named: "known", outcome: "answered", failure: "none" } })]);
     const { next } = (await call(ann, "/reviews")).data;
     assert.equal(next.persona, "coach");
+    await q(`INSERT INTO agent_runs (id, user_id, question, answer, thread_id, checks, latency_ms, made_with) VALUES ($1, $2, $3, 'a', $4, $5, 1000, '{"persona": "interviewer"}')`, [reply, ann, `Reply ${tag}`, run,
+      JSON.stringify({ answered: true, marked: "mark", claims: 2, supported: 2, complete: true, unsupported: [], withdrawn: [{ text: "x" }], labels: { outcome: "marked", failure: "none" } })]);
     const saved: any = await (await put({ good: false, step: "write", note: "n", kind: "spoken", named: " Gardener " })).json();
     assert.deepEqual(saved.taken, { kind: "spoken_long", named: ["Ann Gardener"] });
     assert.equal((await put({ good: false, step: "write", note: "n", mode: "too long" })).status, 200);
@@ -172,9 +174,11 @@ test("a label is kept, stays when the mistake gets its name later, and is not sh
     assert.equal((await put({ good: true, kind: "something" })).status, 400);
     const { data } = await call(ann, `/quality/conversations?run=${run}`), [a] = data.conversations[0].list;
     assert.deepEqual([a.kind, a.named, a.names, a.withdrawn, a.persona, a.meant, a.follows, data.flow], ["spoken_long", "known", ["Ann Gardener"], 1, "coach", "spoken", "first", null]);
+    const [row] = data.conversations;
+    assert.deepEqual([row.answers, row.claims, row.supported, row.withdrawn, row.list[1].withdrawn], [2, 3, 3, 1, 0], "what was taken out of the marks for a reply is no statement of an answer");
     assert.ok(!JSON.stringify(data).includes(secretAnswer), "a statement that was taken out is counted, and not sent");
     assert.ok((await call(ann, "/quality/conversations")).data.flow.questions >= 1);
   } finally {
-    await q("DELETE FROM agent_runs WHERE id = $1", [run]);
+    await q("DELETE FROM agent_runs WHERE id = ANY($1::uuid[])", [[reply, run]]);
   }
 });

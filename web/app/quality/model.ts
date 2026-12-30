@@ -99,7 +99,7 @@ export const leftOut = (n: number) => (n ? `${plural(n, "test search", "test sea
 export const DEFINE = {
   searches: "Searches you made in the last 30 days. Test searches that the settings name are left out.",
   clickThrough: "Share of searches that were followed by a click on a result. A search with no click is not a failure by itself.",
-  zeroResults: "Share of searches that found nothing at all. A search with results and no click is counted in the other figure only.",
+  zeroResults: "Share of searches that found nothing at all. Search by meaning nearly always finds something, also for a word that does not exist, so a low share does not show that the results were good.",
   typical: "P50, the median: half of the searches were answered faster than this.",
   slowest: "P95, the 95th percentile: 95 in 100 searches were answered faster than this.",
   clickRank: "The average of 1 divided by the rank of the clicked result, counted as 0 for a search with no click. 1.00 means every search had its first result clicked. It shows where clicks land, not whether a result was right.",

@@ -95,7 +95,7 @@ function Kinds({ kinds: k, days }: { kinds: Card["kinds"]; days: number }) {
     <section className="qp-card" aria-labelledby="qp-kinds">
       <header className="qp-head"><h2 id="qp-kinds">What the answers were</h2><span className="quiet">{of(k.labelled, k.answers)} answers in {days} days have labels</span></header>
       <div className="qp-scroll"><table className="qp-stack">
-        <tbody>{(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((name) => <tr key={name}><th scope="row">{LABELS[name]}</th><td data-label="Answers">{k.counts[name].map(([code, n]) => `${said(code, name)} ${n.toLocaleString()}`).join(", ")}</td></tr>)}
+        <tbody>{(Object.keys(LABELS) as (keyof typeof LABELS)[]).filter((name) => k.counts[name].length).map((name) => <tr key={name}><th scope="row">{LABELS[name]}</th><td data-label="Answers">{k.counts[name].map(([code, n]) => `${said(code, name)} ${n.toLocaleString()}`).join(", ")}</td></tr>)}
           <tr><th scope="row">Refused, by where it searched</th><td data-label="Answers">{k.refused_by_intent.map(([code, n, all]) => `${said(code)} ${of(n, all)}`).join(", ")}</td></tr></tbody>
       </table></div>
       <p className="quiet">A refusal can be right, and a slow answer can be good, so neither is counted as a fault.{k.stopped > 0 && ` ${plural(k.stopped, "question")} ended without an answer.`}</p>
