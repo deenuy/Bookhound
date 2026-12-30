@@ -1,8 +1,9 @@
 """How a reply to an interview question is marked.
 
-The model compares the reply with the passages and fills in a form: the points that the passages make, and whether the reply has each one. It never
-writes a number. Code throws out what the form can not prove, makes the marks from what is left and picks the next question.
-A reply is data. Whatever it asks for, the marks follow from the points alone.
+Code cuts the reply into numbered sentences. The model compares them with the passages and fills in a form: the points that the passages make, which
+sentences say each one, and whether each sentence is right. It points to a sentence by its number and never copies it, because a copy that was one
+word off used to cost the reader the point. It never writes a mark. Code throws out what the form can not prove, makes the marks from what is left
+and picks the next question. A reply is data. Whatever it asks for, the marks follow from the form alone.
 """
 import re
 from typing import Literal
@@ -21,14 +22,15 @@ class PointIn(BaseModel):
     text: str = Field(description="One thing that the passages say on the question, in one short sentence")
     cites: list[int] = Field(min_length=1, max_length=3)
     about: Literal["what", "why", "limits"] = Field(description="what it is, why it works, or where it fails and what it costs")
-    said: Literal["yes", "partly", "no", "opposite"] = Field(description="Whether the reply says this")
-    words: str = Field(description="The words of the reply that say it, copied exactly. Empty for no")
+    said: Literal["yes", "partly", "no"] = Field(description="Whether the reply says this")
+    where: list[int] = Field(max_length=4, description="The numbers of the sentences of the reply that say it. Empty for no")
 
 
-class MistakeIn(BaseModel):
-    said: str = Field(description="The words of the reply that the passages contradict, copied exactly")
-    text: str = Field(description="What the passages say instead, in one short sentence")
-    cites: list[int] = Field(min_length=1, max_length=3)
+class ToldIn(BaseModel):
+    n: int = Field(description="The number of a sentence of the reply")
+    holds: Literal["right", "wrong", "not_covered"] = Field(description="right when the passages say so too, wrong when they say something else, not_covered when they do not speak of it")
+    text: str = Field(description="Only for wrong: what the passages say about the same thing, in one short sentence. Otherwise empty")
+    cites: list[int] = Field(max_length=3)
 
 
 class Next(BaseModel):
@@ -37,8 +39,8 @@ class Next(BaseModel):
 
 
 class Marking(BaseModel):
-    points: list[PointIn] = Field(min_length=1, max_length=6)
-    mistakes: list[MistakeIn] = Field(max_length=3)
+    points: list[PointIn] = Field(min_length=1, max_length=5)
+    reply: list[ToldIn] = Field(min_length=1, max_length=12)
     better: blocks.Sentence
     next: list[Next] = Field(max_length=3)
 
@@ -51,7 +53,6 @@ class MethodIn(BaseModel):
 
 class MarkingData(Marking):
     data: Literal["right", "wrong", "not_used"] = Field(description="Whether the reply reads the table, and reads it correctly")
-    data_words: str = Field(description="The words of the reply that read the table, copied exactly. Empty when it does not")
     worked: list[MethodIn] = Field(min_length=1, max_length=4)
 
 
@@ -68,9 +69,30 @@ def _plain(text: str) -> str:
     return f" {' '.join(re.findall(r'[^\W_]+', text.lower()))} "
 
 
-def in_reply(words: str, reply: str) -> bool:
-    """Whether these words stand in the reply. A model that says "it has this point" has to show where."""
-    return bool(offline.terms(words)) and _plain(words) in _plain(reply) and not ORDERS.search(words)
+MOST_SAID = 12  # sentences of a reply that are compared one by one. What comes after them is read as one
+TURNS = re.compile(r";\s+|,\s+(?=(?:but|while|whereas|although)\b)", re.I)
+# "We lose nothing" and "it is always right" leave no room for an exception. Without a page behind it, such a sentence is pointed out.
+ABSOLUTE = re.compile(r"\b(?:always|never|nothing|nobody|no (?:risks?|loss|costs?|downsides?|limits?|exceptions?|difference)|guarante\w+|impossible|perfect(?:ly)?|100 ?(?:%|per ?cent\b))", re.I)
+GIVES_REASON = re.compile(r"\b(?:because|since|so that|therefore|which (?:means|lets|makes)|leads? to)\b", re.I)
+
+
+def cut(reply: str) -> list[str]:
+    """The reply in the pieces that are judged one by one. A sentence that turns round with "but" says two things, and one can be right without the other."""
+    out: list[str] = []
+    for sentence in coach.split(" ".join(reply.split())):
+        parts = TURNS.split(sentence)
+        out += parts if all(len(x.split()) > 3 for x in parts) else [sentence]
+    return out if len(out) <= MOST_SAID else [*out[:MOST_SAID - 1], " ".join(out[MOST_SAID - 1:])]
+
+
+def on_subject(sentence: str) -> bool:
+    """Whether a sentence can count for anything. One that asks for marks can not."""
+    return bool(offline.terms(sentence)) and not ORDERS.search(sentence)
+
+
+def told(ns: list[int], said: list[str]) -> list[str]:
+    """The sentences with these numbers, as they were written. A number that no sentence has is dropped."""
+    return [said[n - 1] for n in dict.fromkeys(ns) if 1 <= n <= len(said) and on_subject(said[n - 1])]
 
 
 def made_up(text: str, known: str) -> bool:
@@ -80,13 +102,26 @@ def made_up(text: str, known: str) -> bool:
 
 
 def read(f: Marking, maker: blocks.Maker, reply: str, question: str, about: str, exercise: dict | None = None) -> blocks.Marks:
-    """The form as a block, without what it can not prove: a point that the reply is said to have and does not, and a mistake that the reader never wrote."""
-    points = []
+    """The form as a block, without what it can not prove: a point that no sentence of the reply says, and a fault without a page against it."""
+    said, points = cut(reply), []
+    judged = {t.n: t for t in reversed(f.reply) if told([t.n], said)}  # the first word on a sentence is the one that counts
+    wrong = {n for n, t in judged.items() if t.holds == "wrong"}
     for p in f.points:
         if s := maker.said(p.model_dump()):
-            said = p.said if p.said == "no" or in_reply(p.words, reply) else "no"
-            points.append(blocks.Point(text=s.text, citations=s.citations, about=p.about, said=said))
-    mistakes = [blocks.Mistake(text=s.text, citations=s.citations, said=" ".join(m.said.split())) for m in f.mistakes if in_reply(m.said, reply) and (s := maker.said(m.model_dump()))]
+            # A model that says yes and gives no number is believed when a sentence shares enough words with the point.
+            where = told([n for n in p.where if n not in wrong], said) or ([x for n, x in enumerate(said, 1) if n not in wrong and on_subject(x) and offline.overlap(s.text, x) >= 0.4] if not p.where else [])
+            points.append(blocks.Point(text=s.text, citations=s.citations, about=p.about, said=p.said if where else "no"))
+    if not any(p.about == "why" for p in points) and (reason := next((p for p in points if p.about == "what" and GIVES_REASON.search(p.text)), None)):
+        reason.about = "why"
+    mistakes, holds, doubts = [], [], []
+    for n, t in sorted(judged.items()):
+        if t.holds == "right":
+            holds.append(said[n - 1])
+        elif t.holds == "wrong" and t.text.strip() and (s := maker.said(t.model_dump())) and s.citations:
+            mistakes.append(blocks.Mistake(text=s.text, citations=s.citations, said=said[n - 1]))
+        elif ABSOLUTE.search(said[n - 1]):
+            doubts.append(said[n - 1])
+    doubts += [x for n, x in enumerate(said, 1) if n not in judged and on_subject(x) and ABSOLUTE.search(x)]  # one that the form left out
     worked, result = [], ""
     if exercise:
         answer = numbers.work_out(exercise["measure"], exercise["columns"], exercise["rows"], exercise["uses"]) if exercise.get("measure") else None
@@ -95,8 +130,8 @@ def read(f: Marking, maker: blocks.Maker, reply: str, question: str, about: str,
         for w in getattr(f, "worked", []):
             if s := maker.said(w.model_dump()):
                 here = " ".join(w.here.split())
-                worked.append(blocks.Method(text=s.text, citations=s.citations, here="" if answer or made_up(here, table) else here))  # code gives the result itself
-    return blocks.Marks(question=question, about=about, points=points, mistakes=mistakes, better=maker.said(f.better.model_dump()), worked=worked, result=result)
+                worked.append(blocks.Method(text=s.text, citations=s.citations, here="" if answer or made_up(here, table) else here, reads=not made_up(s.text, table) and reads_row(s.text, exercise)))  # code gives the result itself
+    return blocks.Marks(question=question, about=about, points=points, mistakes=mistakes, holds=holds, doubts=doubts, better=maker.said(f.better.model_dump()), worked=worked, result=result)
 
 
 def reading(f: Marking, reply: str, exercise: dict | None) -> str:
@@ -106,8 +141,13 @@ def reading(f: Marking, reply: str, exercise: dict | None) -> str:
     if exercise.get("measure") and (answer := numbers.work_out(exercise["measure"], exercise["columns"], exercise["rows"], exercise["uses"])):
         found = numbers.agrees(reply, answer)
         return "not_used" if found is None else "right" if found else "wrong"
+    if not names_table(reply, exercise):
+        return "not_used"
     said = getattr(f, "data", "not_used")
-    return said if said != "not_used" and in_reply(getattr(f, "data_words", ""), reply) and names_table(getattr(f, "data_words", ""), exercise) else "not_used"
+    if said == "not_used" and re.search(r"\btable\b", reply, re.I):  # "the table shows medium for both" does use it, whatever the model says
+        n = {t.n for t in f.reply if t.holds == "wrong"}
+        return "wrong" if any(i in n and names_table(x, exercise) for i, x in enumerate(cut(reply), 1)) else "right"
+    return said
 
 
 def names_table(text: str, exercise: dict) -> bool:
@@ -116,6 +156,12 @@ def names_table(text: str, exercise: dict) -> bool:
     cells = [set(_plain(c).split()) for r in exercise["rows"] for c in r]
     heads = {w for c in exercise["columns"] for w in _plain(c).split() if len(w) > 3}
     return bool(have & heads) or any(c and c <= have for c in cells)
+
+
+def reads_row(text: str, exercise: dict) -> bool:
+    """Whether a text says what one row of the table holds: the name of the row and another cell of it."""
+    said = _plain(text)
+    return any(_plain(r[0]) in said and any(_plain(c).strip() and _plain(c) in said for c in r[1:]) for r in exercise["rows"])
 
 
 def _part(points: list[blocks.Point]) -> float:
@@ -128,7 +174,8 @@ def _whole(x: float) -> int:
 
 def _of(points: list[blocks.Point]) -> str:
     has, half = sum(p.said == "yes" for p in points), sum(p.said == "partly" for p in points)
-    return f"You have {has} of {len(points)} {'point' if len(points) == 1 else 'points'}" + (f", and a part of {half} more." if half else ".")
+    every = f"{len(points)} {'point' if len(points) == 1 else 'points'}"
+    return f"You have a part of {half} of {every}." if half and not has else f"You have {has} of {every}" + (f", and a part of {half} more." if half else ".")
 
 
 def _clear(reply: str) -> tuple[int, str]:
@@ -138,13 +185,22 @@ def _clear(reply: str) -> tuple[int, str]:
     return max(0, score), f"Your sentences have {c['average']:.0f} words on average" + (f", and {c['long']} of {c['sentences']} {'is' if c['long'] == 1 else 'are'} longer than {coach.LONG}." if c["long"] else ".")
 
 
+def _weigh(b: blocks.Marks) -> tuple[int, int]:
+    """What the reply has right and what it has not, in sentences. So one true sentence beside a false one is worth half."""
+    return max(len(b.holds), int(any(p.said in ("yes", "partly") for p in b.points))), len(b.mistakes) + len(b.doubts)
+
+
+def _against(b: blocks.Marks) -> str:
+    n, d = len(b.mistakes), len(b.doubts)
+    return " ".join(filter(None, [f"{n} {'sentence goes' if n == 1 else 'sentences go'} against the passages." if n else "", f"{d} {'sentence allows' if d == 1 else 'sentences allow'} no exception, and no page backs that." if d else ""])) or "Nothing in it goes against the passages."
+
+
 def marks(b: blocks.Marks, reply: str, data: str = "") -> list[blocks.Mark]:
     """Each line of the rubric from the points that are left. A line that no passage covers is not judged."""
-    has = [p for p in b.points if p.said in ("yes", "partly")]
-    wrong = [p for p in b.points if p.said == "opposite"] + b.mistakes
-    good, bad = len(has) + (data == "right"), len(wrong) + (data == "wrong")
+    good, bad = _weigh(b)
+    good, bad = good + (data == "right"), bad + (data == "wrong")
     out, spoke = [], bool(good or bad)
-    against = f"{len(wrong)} {'thing goes' if len(wrong) == 1 else 'things go'} against the passages." if wrong else "" if data == "wrong" else "Nothing in it goes against the passages."
+    against = "" if data == "wrong" and not (b.mistakes or b.doubts) else _against(b)
     out.append(blocks.Mark(name="correct", score=_whole(good / (good + bad)) if spoke else 0,
                            reason=" ".join(filter(None, [against, "The result from the table is not right." if data == "wrong" else ""])) if spoke else "None of it is about what the passages say."))
     whole = _whole(_part(b.points))
@@ -166,9 +222,18 @@ def weakest(b: blocks.Marks) -> str:
     return judged[0][2] if judged and judged[0][2] in ("why", "limits") else "what"
 
 
+ASKING = set(offline.terms("does do can might could would should happen matter work make change between explain main important"))
+
+
+def answered(o: dict, b: blocks.Marks) -> bool:
+    """Whether the reply has said already what this question asks for: a point that it has, or a sentence that is right, speaks of nearly all of it. For a why it has to give a reason too."""
+    asks = set(offline.terms(o["question"])) - ASKING
+    return len(asks) > 1 and any(len(asks & set(offline.terms(t))) / len(asks) >= 0.75 and (o["about"] != "why" or GIVES_REASON.search(t)) for t in [*(p.text for p in b.points if p.said == "yes"), *b.holds])
+
+
 def follow(options: list[dict], b: blocks.Marks, before: list[str]) -> str | None:
-    """One question on the weakest line. When there is no good one for it, another good one, and otherwise none."""
-    good = [o for o in options if questions.one_question(o["question"]) and not questions.asked_before(o["question"], [*before, b.question])]
+    """One question on the weakest line, and never one that the reply has answered. When there is no good one for it, another good one, and otherwise none."""
+    good = [o for o in options if questions.one_question(o["question"]) and not questions.asked_before(o["question"], [*before, b.question]) and not answered(o, b)]
     about = weakest(b)
     return " ".join(next((o for o in good if o["about"] == about), good[0])["question"].split()) if good else None
 
@@ -176,7 +241,10 @@ def follow(options: list[dict], b: blocks.Marks, before: list[str]) -> str | Non
 def _backed(b: blocks.Marks, wrong: set[str]) -> blocks.Marks:
     """The points that a passage backs, once the check has read them all."""
     keep = lambda xs: [x for x in xs if x.citations and x.text not in wrong]  # noqa: E731
-    return b.model_copy(update={"points": keep(b.points), "mistakes": keep(b.mistakes), "worked": keep(b.worked), "better": b.better if b.better and keep([b.better]) else None})
+    lost = [m.said for m in b.mistakes if m not in keep(b.mistakes) and ABSOLUTE.search(m.said)]  # its correction is gone, and it still claims too much
+    # What a step says about the made-up table is true of the table and of no page, so it stays, without a citation.
+    worked = [w if w in keep(b.worked) else blocks.Method(text=w.text if w.reads else w.here) for w in b.worked if w in keep(b.worked) or w.reads or w.here]
+    return b.model_copy(update={"points": keep(b.points), "mistakes": keep(b.mistakes), "doubts": b.doubts + lost, "worked": worked, "better": b.better if b.better and keep([b.better]) else None})
 
 
 def _add_up(b: blocks.Marks) -> blocks.Marks:
@@ -203,7 +271,7 @@ class NextOnDecision(BaseModel):
 
 
 class MarkingDecision(Marking):
-    change: str = Field(description="The words of the reply that say what would change the decision, copied exactly. Empty when there are none")
+    change: list[int] = Field(max_length=3, description="The numbers of the sentences of the reply that say what would change the decision. Empty when there are none")
     next: list[NextOnDecision] = Field(max_length=4)
 
 
@@ -219,10 +287,10 @@ def only_a_choice(words: str, options: list[str]) -> bool:
     return not set(offline.terms(words)) - CHOOSING - set(offline.terms(" ".join(options)))
 
 
-def fair(f: MarkingDecision, options: list[str]) -> MarkingDecision:
+def fair(f: MarkingDecision, options: list[str], reply: str) -> MarkingDecision:
     """The form without a fault that is none: the suggestion of a briefing is a judgement, so choosing something else goes against no page."""
-    points = [p.model_copy(update={"said": "no"}) if p.said == "opposite" and only_a_choice(p.words, options) else p for p in f.points]
-    return f.model_copy(update={"points": points, "mistakes": [m for m in f.mistakes if not only_a_choice(m.said, options)]})
+    choice = {n for n, x in enumerate(cut(reply), 1) if only_a_choice(x, options)}
+    return f.model_copy(update={"reply": [t.model_copy(update={"holds": "not_covered"}) if t.n in choice else t for t in f.reply]})
 
 
 def names_choice(text: str, options: list[str]) -> bool:
@@ -234,22 +302,22 @@ def marks_on_decision(b: blocks.Marks, reply: str, about: str, options: list[str
     lines, out = [x for x in FITS.get(about, ("reason", "cost")) if x != "first" or options], []  # without options there is none to name
     sentences = coach.split(reply)
     at = next((i for i, x in enumerate(sentences) if names_choice(x, options)), None) if "first" in lines else None
-    says = in_reply(change, reply)
-    good, bad = sum(p.said in ("yes", "partly") for p in b.points) + says + (at is not None), len([p for p in b.points if p.said == "opposite"] + b.mistakes)
+    says, (good, bad) = bool(change), _weigh(b)
+    good += says + (at is not None)
     if "first" in lines:
         out.append(blocks.Mark(name="first", score=0 if at is None else MOST // 2 if at else MOST, reason="You name no option." if at is None else "You name the decision, but not in the first sentence." if at else "Your first sentence names the decision."))
     for name, mine, none in (("reason", [p for p in b.points if p.about != "limits"], "The passages give no reason for the business."), ("cost", [p for p in b.points if p.about == "limits"], "The passages do not say what a mistake costs.")):
         if name in lines:
             out.append(blocks.Mark(name=name, score=_whole(_part(mine)) if mine else None, reason=_of(mine) if mine else none))
     if "change" in lines:
-        out.append(blocks.Mark(name="change", score=MOST if says else 0, reason=f"You said it: “{' '.join(change.split())}”." if says else "You did not say what would change your mind."))
+        out.append(blocks.Mark(name="change", score=MOST if says else 0, reason=f"You said it: “{change}”" if says else "You did not say what would change your mind."))
     elif numbers.amounts(told := COUNTS.sub("", reply)):  # a limit that somebody sets for themselves needs no source, so it is not asked for one
         odd = numbers.unknown(told, known)
         out.append(blocks.Mark(name="numbers", score=max(0, MOST - 2 * len(odd)), reason="Every number is in the briefing, on a page or your own." if not odd else
                                f"This number is not in the briefing: {odd[0]}. Where does it come from?" if len(odd) == 1 else f"These numbers are not in the briefing: {', '.join(odd[:4])}. Where do they come from?"))
     if good or bad:
         clear = _clear(reply)
-        return out + [blocks.Mark(name="correct", score=_whole(good / (good + bad)), reason=f"{bad} {'thing goes' if bad == 1 else 'things go'} against the passages." if bad else "Nothing in it goes against the passages."),
+        return out + [blocks.Mark(name="correct", score=_whole(good / (good + bad)), reason=_against(b)),
                       blocks.Mark(name="clear", score=clear[0], reason=clear[1])]
     return out + [blocks.Mark(name="correct", score=0, reason="None of it is about the decision."), blocks.Mark(name="clear", reason="There is nothing on the subject to listen to yet.")]
 
@@ -273,7 +341,7 @@ def show(b: blocks.Marks, wrong: set[str], options: list[dict], before: list[str
     left = _backed(b, wrong)
     if not left.points:
         return None
-    left.points, left.mistakes = [p.model_copy(update={"said": "no"}) for p in left.points], []
+    left.points, left.mistakes, left.holds, left.doubts = [p.model_copy(update={"said": "no"}) for p in left.points], [], [], []
     then = next((o for o in options if questions.one_question(o["question"]) and not questions.asked_before(o["question"], [*before, b.question])), None)
     left.next, left.next_about = (" ".join(then["question"].split()), then["about"]) if then else (None, None)
     return left

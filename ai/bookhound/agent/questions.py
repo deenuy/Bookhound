@@ -13,8 +13,12 @@ STARTS = re.compile(rf"^{ASKS}\b", re.I)
 AND_WHY = re.compile(r",? and why\?$", re.I)          # "Which size would you ship, and why?" is one decision with its reason
 DECIDES = re.compile(r"^(?:which|would you|should)\b|^what\b.*\b(?:would|should|do) (?:you|we|i)\b", re.I)
 TWO = re.compile(rf"\b(?:and|or|but|then)\s+(?:also\s+)?{ASKS}\b", re.I)
-INSIDE = re.compile(r"[,;:!()\"“”\[\]|\u2013\u2014\n]|\.(?!\d)|\s-\s")  # a comma begins a second thought, and brackets hold an explanation
+INSIDE = re.compile(r",(?!\d{3}(?!\d))|[;:!()\"“”\[\]|\u2013\u2014\n]|\.(?!\d)|\s-\s")  # a comma begins a second thought, but not in 40,000, and brackets hold an explanation
 WANTS_NUMBER = re.compile(r"\bhow (?:many|much)\b|\b(?:calculate|compute|work out|sum|total|average|mean|median|percentage)\b|\bwhat (?:is|are) the (?:\w+ ){0,3}(?:precision|recall|ndcg|score|rate|value|number|reciprocal rank)\b", re.I)
+
+
+# "Which has the highest recall?" is answered by one cell, and "the best balance" by one row.
+READ_OFF = re.compile(r"\b(?:highest|lowest|most|least|fastest|slowest|largest|smallest|biggest|greatest|fewest|cheapest|best (?:balance|overall|mix|combination)|most balanced|overall best|balances? (?:both|best))\b", re.I)
 
 
 DIAGRAM = "Can you explain this diagram in your own words?"  # always the same words, so that a reply to it is known to be about the picture

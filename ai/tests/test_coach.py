@@ -1,5 +1,6 @@
 """The interview coach: the same passages and the same check, in a form that can be said aloud. All names and questions are invented."""
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -14,11 +15,13 @@ from bookhound.retrieval.search import Scope
 from bookhound.server import app
 
 LINES = ["Fusion adds the ranks of two lists.", "It matters because raw scores do not compare.", "Each list gives a result one over its rank.", "It costs you the size of the gap."]
+NO_FAULT = json.dumps({"rows": [{"n": 1, "fits": "agrees", "why": "", "cites": []}]})
+NO_PICTURE = json.dumps({"parts": [], "diagram": [], "outline": []})
 LONG = "Fusion uses ranks because the raw scores of a keyword list and of a vector list differ so much that nobody can add them up."
 
 
 def spoken(*lines, **more):
-    return json.dumps({"headline": say("Fusion joins two lists by rank.", 1), "script": [say(x, 1) for x in lines or LINES], "points": [say("A rank can always be compared.", 1), say("A raw score can not be.", 1)], "diagram": [], "missing": []} | more)
+    return json.dumps({"headline": say("Fusion joins two lists by rank.", 1), "script": [say(x, 1) for x in lines or LINES], "points": [say("A rank can always be compared.", 1), say("A raw score can not be.", 1)], "diagram": [], "analogy": "", "mnemonic": "", "missing": []} | more)
 
 
 @pytest.fixture
@@ -28,7 +31,7 @@ def coached(live, monkeypatch):  # noqa: F811
 
     def run(question, *forms, verdicts=None, long=False, follow_ups=False, thread=None, **more):
         REPLIES.update({"Plan": [plan("reciprocal rank fusion", simple=True).replace('"q"', json.dumps(question))], "Answer": list(forms),
-                        "Verdicts": verdicts or [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})] * 3, **more})
+                        "Verdicts": verdicts or [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})] * 3, "Drawing": [NO_PICTURE] * 3, "Compared": [NO_FAULT] * 3, **more})
         events = []
         return ask(question, Scope("me"), emit=events.append, persona="coach", long=long, follow_ups=follow_ups, thread_id=thread), events
     return run
@@ -46,7 +49,7 @@ def test_ask_bookhound_has_the_steps_and_the_ways_it_had():
 
 def test_the_coach_adds_steps_around_the_writer_and_shares_the_others():
     ways = {(e.source, e.target) for e in graph.COACH.get_graph().edges}
-    assert {("act", "brief"), ("reflect", "brief"), ("brief", "write"), ("write", "shorten"), ("shorten", "verify"), ("verify", "write")} <= ways and ("write", "verify") not in ways
+    assert {("act", "brief"), ("reflect", "brief"), ("brief", "write"), ("author", "focus"), ("focus", "plan"), ("write", "illustrate"), ("illustrate", "draw"), ("draw", "shorten"), ("shorten", "verify"), ("verify", "write")} <= ways and ("write", "verify") not in ways
 
 
 @pytest.mark.parametrize("question, kind, long, form", [
@@ -84,7 +87,7 @@ def test_the_parts_of_a_design_stand_in_the_usual_order_and_an_empty_one_is_left
     made = blocks.Maker(EVIDENCE).make("spoken_design", f)
     script = made[1]
     assert [(p.title, p.start) for p in script.parts] == [("Requirements", 0), ("Trade-offs", 2)] and [s.text for s in script.sentences][0] == "It must be fast."
-    assert blocks.as_text([script]) == "**Requirements**\n\nIt must be fast [1]. It must be right [2].\n\n**Trade-offs**\n\nIt costs memory [1]."
+    assert blocks.as_text([script]) == "**Requirements**\n\nIt must be fast. It must be right.\n\n**Trade-offs**\n\nIt costs memory.\n\nSources: [1][2]"  # nothing to read out between the words
     assert blocks.refs(made) == {1, 2} and len(blocks.statements(script)) == 3 and kinds.problems("spoken_design", blocks.dump(made)) == []
 
 
@@ -99,9 +102,9 @@ def test_an_answer_to_say_aloud(coached):
 
 def test_only_long_sentences_are_asked_for_again_and_keep_their_source(coached):
     better = "Fusion uses ranks. The raw scores of a keyword list and a vector list differ."
-    r, _ = coached("How does rank fusion work?", spoken(LINES[0], LONG, *LINES[1:]), Shorten=[json.dumps({"sentences": [{"n": 2, "text": better}, {"n": 1, "text": "Something else."}]})])
+    r, _ = coached("How does rank fusion work?", spoken(LINES[0], LONG, *LINES[1:]), Shorten=[json.dumps({"sentences": [{"n": 3, "text": better}, {"n": 2, "text": "Something else."}]})])  # the headline is said aloud too, so it is number 1
     script = r["answer_blocks"][1]["sentences"]
-    assert [s["text"] for s in script] == [LINES[0], better, *LINES[1:]] and script[1]["citations"][0]["n"] == 1 and "nobody can add them" not in r["answer"] and "differ [1]." in r["answer"]
+    assert [s["text"] for s in script] == [LINES[0], better, *LINES[1:]] and script[1]["citations"][0]["n"] == 1 and "nobody can add them" not in r["answer"] and better in r["answer"]
     assert len(asked("Shorten")) == 1 and LINES[0] not in asked("Shorten")[0]["messages"][-1]["content"]
     assert better in asked("Verdicts")[0]["messages"][-1]["content"]  # the check reads what the reader reads
 
@@ -109,6 +112,25 @@ def test_only_long_sentences_are_asked_for_again_and_keep_their_source(coached):
 @pytest.mark.parametrize("new", ["Ranks win 40 percent of the time.", "Cheese is made from milk.", LONG + " And more.", ""])
 def test_a_shorter_sentence_that_says_something_else_is_not_taken(new):
     assert not coach.same_thing(new, LONG)
+
+
+def test_set_phrases_are_said_in_plain_words():
+    assert coach.plainly("Under the hood, fusion adds ranks.") == "Inside, fusion adds ranks." and coach.plainly("It has a sweet spot.") == "It has a best point."
+    assert coach.plainly("The hood is under the box.") == "The hood is under the box."
+    assert not [x for x in coach.IDIOMS.values() if coach.IDIOM.search(x)] and all(k == k.lower() for k in coach.IDIOMS)
+
+
+def test_code_cuts_a_long_sentence_where_both_halves_can_stand_alone():
+    x = "Fusion adds the ranks of both of the lists, but it can not see how large the gap was."
+    assert coach.in_two(x) == "Fusion adds the ranks of both of the lists. But it can not see how large the gap was."
+    assert coach.in_two("It is fast, but it is dear.") == "It is fast, but it is dear." and coach.in_two(LONG) == LONG
+
+
+def test_what_code_can_make_easy_to_say_costs_no_model_call(coached):
+    x = "Under the hood, fusion adds the ranks of both of the lists, but it can not see how large the gap was."
+    r, _ = coached("How does rank fusion work?", spoken(x, *LINES))
+    first = r["answer_blocks"][1]["sentences"][0]["text"]
+    assert first.startswith("Inside, fusion") and ". But it" in first and first in r["answer"] and not asked("Shorten")
 
 
 def test_a_model_that_can_not_shorten_costs_nothing(coached):
@@ -165,7 +187,7 @@ def test_every_kind_has_instructions_that_exist():
 def test_the_eval_of_the_coach_says_what_is_wrong_with_an_answer(coached, monkeypatch):
     monkeypatch.setattr(evals, "_items", lambda _: [{"question": "How does rank fusion work?", "long": False, "answerable": True}])
     before = db.one("SELECT count(*) AS n FROM agent_runs")["n"]
-    REPLIES.update({"Plan": [plan("reciprocal rank fusion", simple=True)], "Answer": [spoken()], "Exercise": ["{}"] * 4,
+    REPLIES.update({"Plan": [plan("reciprocal rank fusion", simple=True)], "Answer": [spoken()], "Drawing": [NO_PICTURE], "Exercise": ["{}"] * 4,
                     "Verdicts": [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})]})
     r = evals.coached()
     assert r["suite"] == "coach" and r["metrics"]["passed"] == 0 and "no question to practise" in r["failures"][0]["cause"] and "coach_write" in r["config"]["made_with"]["prompts"]
@@ -200,6 +222,13 @@ def test_an_arrow_that_breaks_a_limit_is_left_out(bad):
     assert drawn(*FLOW, bad) == drawn(*FLOW)
 
 
+@pytest.mark.parametrize("label, fine", [("feeds", True), ("sends its list to", True), ("is merged with", True), ("also feeds", True), ("misses exact names", False), ("combines results", False)])
+def test_an_arrow_of_the_coach_reads_as_one_sentence(label, fine):
+    assert blocks.reads_as_one(label) == fine
+    made = blocks.Maker(EVIDENCE).make("spoken", json.loads(spoken(diagram=[arrow("Index", label, "Fusion"), *FLOW])))
+    assert len(next(b for b in made if b.type == "diagram").arrows) == (4 if fine else 3)
+
+
 def test_the_limits_of_a_diagram():
     assert drawn(FLOW[0]) is None and drawn() is None and blocks.Maker(EVIDENCE).diagram(None) is None  # one arrow is a sentence
     star = drawn(*(arrow(f"Shard {i}", "feeds", "Merger") for i in range(12)))
@@ -225,8 +254,58 @@ def test_an_arrow_that_no_passage_backs_goes_without_a_second_draft(coached):
     assert [(w["text"], w["of"]) for w in c["withdrawn"]] == [("Fusion sends its list to Reranker.", "diagram")] and "cells_withdrawn" not in c["measured"]  # that one is about tables
 
 
-def test_two_things_side_by_side_get_a_table_and_no_diagram(coached):
+def test_two_things_side_by_side_have_their_table_and_are_not_drawn_in_a_second_call(coached):
     cell = lambda thing, text: {"of": thing, **say(text, 1)}  # noqa: E731
     f = json.loads(spoken()) | {"table": {"rows": [{"aspect": "Input", "cells": [cell("Rank fusion", "Ranks"), cell("Score fusion", "Raw scores")]}]}}
     r, _ = coached("Compare rank fusion and score fusion", json.dumps(f))
-    assert [b["type"] for b in r["answer_blocks"]] == ["summary", "script", "compare_table", "markdown"] and "diagram" not in json.dumps(asked("Answer")[0]["response_format"])
+    assert [b["type"] for b in r["answer_blocks"]] == ["summary", "script", "compare_table", "markdown"] and "diagram" in json.dumps(asked("Answer")[0]["response_format"]) and not asked("Drawing")
+
+
+@pytest.mark.parametrize("question, kind, picture", [("How does rank fusion work?", "spoken", True), ("What are the stages of an indexing pipeline?", "spoken", True), ("Why is rank fusion better than one list?", "spoken", True), ("Design a cache", "spoken_design", True), ("BM25 vs vectors", "spoken_versus", True),
+                                                     ("What is a rank?", "spoken", False), ("Why do teams test?", "spoken", False)])
+def test_which_questions_need_a_picture(question, kind, picture):
+    assert coach.needs_picture(question, kind) == picture
+
+
+def drawing(monkeypatch, form, picture=True):
+    """The step that draws, without a server and without a database."""
+    monkeypatch.setattr(coach.models, "is_offline", lambda: False)
+    monkeypatch.setattr(coach.nodes, "_step", lambda *a, **k: None)
+    monkeypatch.setattr(coach, "get_stream_writer", lambda: lambda e: None)
+    calls = []
+    monkeypatch.setattr(coach.models, "ask_json", lambda purpose, schema, *a: calls.append(purpose) or schema.model_validate({"parts": []} | form))
+    made = blocks.Maker(EVIDENCE).make("spoken", json.loads(spoken()))
+    s = {"question": "How does fusion work?", "kind": "spoken", "picture": picture, "started": coach.time.monotonic(), "evidence": EVIDENCE, "answer_blocks": blocks.dump(made), "answer": blocks.as_text(made), "draft": blocks.as_text(made)}
+    return s | coach.draw(s), calls
+
+
+def test_a_missing_picture_is_drawn_once_and_checked_like_the_rest(monkeypatch):
+    s, calls = drawing(monkeypatch, {"diagram": FLOW, "outline": []})
+    assert calls == ["coach_draw"] and [b["type"] for b in s["answer_blocks"]] == ["summary", "script", "diagram", "markdown"] and s["answer"] == blocks.as_text(blocks.read(s["answer_blocks"]))
+    assert "Keyword search gives ranks to Fusion." in [c["text"] for c in coach.nodes._claims(s)] and coach.draw(s) == {}
+
+
+def test_without_arrows_that_hang_together_the_same_is_told_in_steps(monkeypatch):
+    steps = [say("Each list gives ranks.", 1), say("Fusion adds them.", 1), {"text": "Nobody says this.", "cites": [9]}]
+    s, _ = drawing(monkeypatch, {"diagram": FLOW[:1], "outline": steps})
+    assert [b["type"] for b in s["answer_blocks"]] == ["summary", "script", "steps", "markdown"] and len(s["answer_blocks"][2]["items"]) == 2
+    s, _ = drawing(monkeypatch, {"diagram": [], "outline": []})
+    assert s["drawn"] and len(s["answer_blocks"]) == 3
+
+
+def test_an_analogy_says_that_no_page_backs_it_and_is_never_counted():
+    f = json.loads(spoken(analogy="Think of two friends who each rank the same films.", mnemonic="Ranks add, scores do not"))
+    made = blocks.Maker(EVIDENCE).make("spoken", f)
+    aid = next(b for b in made if b.type == "aid")
+    assert blocks.statements(aid) == [] and blocks.REMEMBER in blocks.as_text(made) and not blocks.refs([aid]) and not [c for c in coach.nodes._claims({"answer_blocks": blocks.dump(made)}) if "friends" in c["text"]]
+    assert blocks.Maker(EVIDENCE).aid({"analogy": "Think of 3 lists.", "mnemonic": "The book says ranks"}) is None and blocks.Maker(EVIDENCE).aid({"analogy": "word " * 40, "mnemonic": ""}) is None
+
+
+def test_the_other_length_is_written_from_the_same_pages(coached):
+    short, _ = coached("How does rank fusion work?", spoken())
+    beats = [{"title": t, "sentences": [say(f"{t} is one thing to say.", 1), say(f"{t} is said in two parts.", 1)]} for t in ("Intuition", "Mechanism", "Trade-offs")]
+    long = json.dumps({k: v for k, v in json.loads(spoken()).items() if k != "script"} | {"beats": beats})
+    SEEN.clear()
+    r, _ = coached("How does rank fusion work?", long, long=True, follow_ups=True, thread=uuid.UUID(short["id"]))
+    assert not asked("Plan") and not asked("Exercise") and [p["title"] for p in r["answer_blocks"][1]["parts"]] == ["Intuition", "Mechanism", "Trade-offs"]
+    assert {(x["document_id"], x["page"]) for x in r["sources"]} == {(x["document_id"], x["page"]) for x in short["sources"]} and next(x for x in r["steps"] if x["name"] == "plan")["again"]

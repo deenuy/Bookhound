@@ -1,0 +1,12 @@
+{"question": "Should we add dense retrieval to our help pages? We have $25,000 and one engineer for four months.", "mode": "decision", "given": ["$25,000", "one engineer for four months"], "answerable": true}
+{"question": "Is it worth paying for a reranker? We have EUR 12,000 and three people for six weeks.", "mode": "decision", "given": ["EUR 12,000", "three people for six weeks"], "answerable": true}
+{"question": "Should we keep keyword search or move to vectors?", "mode": "decision", "given": [], "answerable": true}
+{"question": "Convince the board: how does money for error analysis pay off?", "mode": "case", "given": [], "answerable": true}
+{"question": "What is the business case for a judgement list?", "mode": "case", "given": [], "answerable": true}
+{"question": "Help me justify a budget of $8,000 for component evals", "mode": "case", "given": ["$8,000"], "answerable": true}
+{"question": "What are the risks of an agent that reads documents from outside?", "mode": "risk", "given": [], "answerable": true}
+{"question": "How should we explain reciprocal rank fusion to the board?", "mode": "explain", "given": [], "answerable": true}
+{"question": "Should we plant apple trees behind the office?", "mode": "decision", "given": [], "answerable": false}
+{"asked": "What does it cost us if we skip error analysis?", "about": "Convince the board: how does money for error analysis pay off?", "on": "cost", "reply": "We would work on the wrong part, because nobody counted the causes. Error analysis always finds every fault.", "right": "We would work on the wrong part, because nobody counted the causes.", "wrong": "Error analysis always finds every fault."}
+{"asked": "Why do we need both kinds of search?", "about": "Should we add dense retrieval to our help pages?", "on": "why", "reply": "Dense retrieval finds paraphrases that share no words with the question. We lose nothing with it alone, because it never misses a product code.", "right": "Dense retrieval finds paraphrases that share no words with the question.", "wrong": "We lose nothing with it alone, because it never misses a product code."}
+{"asked": "Why should we pay for a reranker?", "about": "Is it worth paying for a reranker?", "on": "why", "reply": "A reranker reads the question and a passage together, so it is more accurate. It is slower, so we rerank only the top results.", "right": "A reranker reads the question and a passage together, so it is more accurate.", "wrong": ""}

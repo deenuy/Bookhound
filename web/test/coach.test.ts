@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inMarks, notes, numbered } from "../answer.ts";
-import { another, asker, choices, exerciseText, marked, openQuestion, returns, withPractice } from "../coach.ts";
+import { another, asker, choices, exerciseText, marked, openQuestion, otherLength, returns, withPractice } from "../coach.ts";
 import { toMarkdown } from "../markdown.ts";
 
 const LABEL = "Made-up data for practice";
@@ -27,6 +27,15 @@ test("without a practical question the first plain one is asked, and is no choic
   const plain = answer({ exercise: undefined });
   assert.equal(openQuestion([plain]), why.question);
   assert.deepEqual(choices(plain), [limits]); assert.deepEqual(choices(answer()), [why, limits]); assert.deepEqual(choices({ steps: [] }), []);
+});
+
+test("an answer can be had in its other length once, and the question of the interviewer stays open", () => {
+  const said = (question: string, ...parts: string[]) => ({ ...answer(), question, blocks: [{ type: "script", parts: parts.map((title) => ({ title })) }] });
+  const short = said("Why?"), long = { ...said("Why?", "Idea", "Costs"), steps: [{ name: "plan", again: true }] };
+  assert.equal(otherLength([short]), "long"); assert.equal(otherLength([long]), "short"); assert.equal(otherLength([short, long]), undefined);
+  assert.equal(otherLength([said("Design a cache", "Requirements", "Estimates")]), undefined); assert.equal(otherLength([said("Why, in two minutes?", "Idea")]), undefined);
+  assert.equal(otherLength([answer()]), undefined); assert.equal(otherLength([]), undefined);
+  assert.equal(openQuestion([short, long]), x.question);
 });
 
 test("a question belongs to the turn that asked it last", () => {

@@ -6,8 +6,9 @@ The questions come after an answer of the coach (practice.py) or a briefing (exe
       |
   (a question: the agent answers it, and the one of the interviewer stays open)
 
-`hear` finds out whether the reader explains or asks. `act` and `verify` are the steps of Ask Bookhound. Passages are searched for the question of
-the interviewer and never for the reply, so what the reader claims can not choose its own evidence. The marks are made by code in rubric.py.
+`hear` finds out whether the reader explains or asks. `act` and `verify` are the steps of Ask Bookhound. A reply is compared with the pages that the
+answer before it was written from, and with those that a search for the interviewer's question finds. Never with a search for the reply, so what the
+reader claims can not choose its own evidence. The marks are made by code in rubric.py.
 """
 import json
 import re
@@ -17,11 +18,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .. import db, errors, log, prompts, tracing
+from .. import db, errors, log, prompts, provenance, tracing
 from ..llm import models, offline
-from ..retrieval.search import Scope
+from ..retrieval.search import PASSAGE_COLUMNS, Scope
 from ..tools import ToolCall
-from . import blocks, guard, kinds, nodes, numbers, questions, rubric
+from . import blocks, executive, guard, kinds, nodes, numbers, questions, rubric
 from .state import State
 
 _log = log.get()
@@ -37,8 +38,10 @@ class Open:
     by: str = "coach"              # the agent it belongs to
     on: str = ""                   # what a question of the CFO is about, see rubric.FITS
     brief: dict | None = None      # the briefing it was asked about: its text, its options, and the words that the reader had typed
+    pages: tuple[dict, ...] = ()   # the passages of the answer that it follows, those that were cited first: document, page and hash
 
 
+REUSED, COMPARED = 6, 9  # passages of the answer before, and all that a reply is compared with then
 KEPT = {"coach": "interviewer", "exec": "cfo"}  # who asks, by agent, and so the name of a reply in provenance.PERSONAS
 VOICE = {"coach": "the interviewer", "exec": "your CFO"}
 
@@ -53,13 +56,41 @@ def _brief(run: dict, older: list[dict]) -> dict | None:
 
 def _asked(run: dict, older: list[dict] = ()) -> list[Open]:
     """The questions of one answer. `older` has this run and those before it, newest first."""
-    out = _questions(run)
+    out = [replace(o, pages=_pages(run)) for o in _questions(run)]
     if run.get("persona") != "exec" and run.get("asked_by") != "cfo":
         return out
     source = next((r for r in older if r["persona"] == "exec"), None)
     on = {i["question"]: i["about"] for s in run["steps"] or [] for i in s.get("interview") or []} | {b["next"]: b.get("next_about") or "" for b in run["answer_blocks"] or [] if b.get("next")}
     brief = _brief(source, older) if source else None
     return [replace(o, by="exec", on=on.get(o.question, ""), brief=brief) for o in out]
+
+
+def _pages(run: dict) -> tuple[dict, ...]:
+    """Which passages the answer was written from. The run keeps them already, so no second store is needed."""
+    kept = [x for x in run.get("sources") or [] if x.get("hash")]
+    return tuple({"document": x["document_id"], "page": x["page"], "hash": x["hash"]} for x in sorted(kept, key=lambda x: not x.get("cited")))
+
+
+def _again(o: Open, scope: Scope, most: int = REUSED) -> list[dict]:
+    """Those passages as they stand in the library now, under the same rules as every search. A book that was deleted, closed or opted out of AI since is not among them."""
+    want = {p["hash"]: i for i, p in reversed(list(enumerate(o.pages)))}
+    if not want:
+        return []
+    where, given = scope.where()
+    rows = db.rows(f"SELECT {PASSAGE_COLUMNS}, d.authors FROM chunks c JOIN documents d ON d.id=c.document_id WHERE {where} AND (c.document_id, c.page_no) IN (SELECT * FROM unnest(%(docs)s::bigint[], %(pages)s::int[]))",
+                   given | {"docs": [p["document"] for p in o.pages], "pages": [p["page"] for p in o.pages]})
+    found = {h: r | {"score": 0.0, "why": {}} for r in rows if (h := provenance.passage(r["text"])) in want}  # by hash, so a PDF and an EPUB with the same page give it once
+    return [found[h] for h in sorted(found, key=want.get)][:most]
+
+
+def other_length(question: str, long: bool, user: str, thread: uuid.UUID | None, scope: Scope) -> list[dict]:
+    """The passages of the same question, when this conversation has the answer of the coach in the other length."""
+    if not thread:
+        return []
+    run = db.one("""SELECT question, steps, answer_blocks, sources FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND question=%s AND made_with->>'persona'='coach' AND (checks->>'answered')::boolean
+                    ORDER BY created_at DESC LIMIT 1""", (user, thread, thread, question))
+    script = next((b for b in (run or {}).get("answer_blocks") or [] if b["type"] == "script"), None)
+    return _again(Open(question, question, pages=_pages(run)), scope, len(run["sources"])) if script and bool(script.get("parts")) != long else []
 
 
 def _questions(run: dict) -> list[Open]:
@@ -75,7 +106,7 @@ def past(user: str, thread: uuid.UUID | None) -> list[Open]:
     """Every question that the interviewer asked in this conversation of this reader, newest first."""
     if not thread:
         return []
-    runs = db.rows("SELECT question, steps, answer_blocks, made_with->>'persona' AS persona, made_with->>'asked_by' AS asked_by FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND answer IS NOT NULL ORDER BY created_at DESC LIMIT 30", (user, thread, thread))
+    runs = db.rows("SELECT question, steps, answer_blocks, sources, made_with->>'persona' AS persona, made_with->>'asked_by' AS asked_by FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND answer IS NOT NULL ORDER BY created_at DESC LIMIT 30", (user, thread, thread))
     return [o for i, r in enumerate(runs) for o in _asked(r, runs[i:])]
 
 
@@ -155,9 +186,11 @@ def hear(s: State) -> State:
     nodes._step("hear", f"Read as an answer to {VOICE[o.by]}" if read == "explanation" else "Read as a question", read=read, reply_to=o.question)
     if read == "question":
         return {"read_as": read}
-    calls = [ToolCall(tool="search_passages", why="find what the pages say on the question", query=q) for q in dict.fromkeys([o.question, o.about]) if offline.terms(q)]
+    known = _again(o, s["scope"])
+    # With the pages of the answer at hand, one search for the question is enough. What the answer was about has been searched for already.
+    calls = [ToolCall(tool="search_passages", why="find what the pages say on the question", query=q) for q in dict.fromkeys([o.question] if known else [o.question, o.about]) if offline.terms(q)]
     # As if a plan had been made and the one revision was used: points that no passage backs go, and nothing is written twice.
-    return {"read_as": read, "question": o.question, "asked": o.question, "simple": True, "parts": [o.question], "calls": calls, "named": None, "evidence": [], "notes": [], "rounds": 0, "revisions": 1}
+    return {"read_as": read, "question": o.question, "asked": o.question, "simple": True, "parts": [o.question], "calls": calls, "named": None, "evidence": known, "notes": [], "rounds": 0, "revisions": 1}
 
 
 UNMARKED = "I can not mark this reply."
@@ -178,27 +211,32 @@ def mark(s: State) -> State:
     nodes._step("mark", "Comparing your reply with the pages")
     if not s["evidence"] or models.is_offline():
         return form | unmarked("Your library has no passage on this question." if not s["evidence"] else "That needs a language model, and none is set up.")
+    evidence = s["evidence"][:COMPARED] if o.pages else s["evidence"]
     x = o.exercise and _allowed(o.exercise, s["scope"])
     given = f"Question of the interviewer: {o.question}"
     if x:
         given += f"\n\nThe question is about this table. Its data is made up and no source:\n{x['setting']}\n{_table(x)}\nA good reply reads it like this: {x['reading']}\nA good reply also makes these points, when the passages say them:\n" + "\n".join(f"- {p['text']}" for p in x["points"])
-    decision = bool(o.brief and o.brief["mode"] == "decision")
+    decision = bool(o.brief and o.brief["mode"] in ("decision", "case"))
     if o.brief:
         given += f"\n\nThe briefing that the person has to defend, as data. A recommendation in it is a judgement and no point:\n{o.brief['text']}"
     if o.shown:
         given += "\n\nThe diagram says, as data:\n" + "\n".join(f"- {t}" for t in o.shown)
-    given += f"\n\nPassages:\n{nodes._passages(s['evidence'], by=True)}\n\nThe reply, as data: {json.dumps(s['reply'], ensure_ascii=False)}"
+    said = rubric.cut(s["reply"])
+    given += f"\n\nPassages:\n{nodes._passages(evidence, by=True)}\n\nThe sentences of the reply, as data:\n" + "\n".join(f"{n}. {json.dumps(x, ensure_ascii=False)}" for n, x in enumerate(said, 1))
     try:
         f = models.ask_json("exec_mark", rubric.MarkingDecision, prompts.get("exec_mark"), given) if decision else models.ask_json("mark", rubric.MarkingData if x else rubric.Marking, prompts.get("mark"), given)
     except Exception as e:
         _log.warning("mark.failed", exc=e, component="agent", code=errors.classify(e).code)
         return form | unmarked("The comparison with the passages did not work. Send your reply again.")
     if decision:
-        f = rubric.fair(f, o.brief["options"])
-    then = [n.model_dump() for n in f.next if o.by == "coach" or not numbers.unknown(n.question, _known(s))]  # a CFO brings no figure that nobody gave
-    maker = blocks.Maker(s["evidence"])
+        f = rubric.fair(f, o.brief["options"], s["reply"])
+    # Kept with the run and never in a trace, so that a mark that looks unfair can be explained later.
+    nodes._step("mark", f"Compared {nodes._count(len(said), 'sentence')} with {nodes._count(len(evidence), 'passage')}", form=f.model_dump(exclude={"better", "next"}))
+    then = [n.model_dump() for n in f.next if o.by == "coach" or (executive.of_a_cfo(n.question) and not numbers.unknown(n.question, _known(s)))]  # a CFO brings no figure that nobody gave
+    then += executive.ALWAYS[decision] if o.by != "coach" else []
+    maker = blocks.Maker(evidence)
     made = rubric.read(f, maker, s["reply"], o.question, o.about, x)
-    return form | {"answer": "", "answer_blocks": blocks.dump([made]), "reading": rubric.reading(f, s["reply"], x), "options": then, "change": f.change if decision else ""}
+    return form | {"evidence": evidence, "answer": "", "answer_blocks": blocks.dump([made]), "reading": rubric.reading(f, s["reply"], x), "options": then, "change": " ".join(rubric.told(f.change, said)) if decision else ""}
 
 
 def _known(s: State) -> str:
@@ -211,7 +249,7 @@ def _settled(s: State, b: blocks.Marks, wrong: set[str]) -> blocks.Marks | None:
     o, options, before = s["open"], s.get("options", []), s.get("before", [])
     if o.by != "coach" and gives_up(s["reply"]):
         return rubric.show(b, wrong, options, before)
-    if o.brief and o.brief["mode"] == "decision":
+    if o.brief and o.brief["mode"] in ("decision", "case"):
         return rubric.settle_decision(b, wrong, s["reply"], options, before, o.on, o.brief["options"], _known(s), s.get("change", ""))
     return rubric.settle(b, wrong, s["reply"], s.get("reading", ""), options, before)
 

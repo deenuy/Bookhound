@@ -19,7 +19,7 @@ every node be evaluated alone.
 
 The interview coach (coach.py) is the same graph with two more steps: `brief` before `write`, and `shorten` after it.
 
-The executive advisor (executive.py) is it once more: `frame` before `write`, the same `shorten` after it, and `board` at the end.
+The executive advisor (executive.py) is it once more: `aim` before `plan`, `frame` before `write`, the same `shorten` after it, and `board` at the end.
 
 After its answer comes a question to practise (practice.py), and a reply to that runs through `interview` (interviewer.py).
 
@@ -58,13 +58,17 @@ def after_author(s: State) -> str:
     return END if s.get("checks") else "plan"  # a question back to the reader, or a greeting, is finished
 
 
+def _rounds_left(s: State) -> bool:
+    return s["rounds"] <= s.get("most_rounds", MAX_ROUNDS)
+
+
 def after_act(s: State) -> str:
     enough = s["simple"] and s["evidence"]
-    return "write" if enough or s["rounds"] > MAX_ROUNDS or _late(s) else "reflect"
+    return "write" if enough or not _rounds_left(s) or _late(s) else "reflect"
 
 
 def after_reflect(s: State) -> str:
-    return "act" if s["calls"] and s["rounds"] <= MAX_ROUNDS and not _late(s) else "write"
+    return "act" if s["calls"] and _rounds_left(s) and not _late(s) else "write"
 
 
 def after_verify(s: State) -> str:
@@ -76,17 +80,19 @@ def after_verify(s: State) -> str:
     return "suggest" if s.get("follow_ups") and c["answered"] and not models.is_offline() else END
 
 
-def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), last: Callable = nodes.suggest):
-    """Ask Bookhound, or a persona of it: with steps before and after the writer, and with something else than suggestions at the end.
+def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), last: Callable = nodes.suggest, ahead: tuple[Callable, ...] = ()):
+    """Ask Bookhound, or a persona of it: with steps ahead of the planner, before and after the writer, and with something else than suggestions at the end.
     Search, writer and check are always the same ones. The words that the `after_` functions return are the ways, and here each gets its step."""
-    writing = [*before, nodes.write, *after]
+    writing, planning = [*before, nodes.write, *after], [*ahead, nodes.plan]
     g = StateGraph(State)
-    for node in (nodes.guard, nodes.author, nodes.plan, nodes.act, nodes.reflect, *writing, nodes.verify, last):
+    for node in (nodes.guard, nodes.author, *planning, nodes.act, nodes.reflect, *writing, nodes.verify, last):
         g.add_node(node.__name__, tracing.step(node))
     first = writing[0].__name__
     g.add_edge(START, "guard")
     g.add_conditional_edges("guard", after_guard, ["author", END])
-    g.add_conditional_edges("author", after_author, ["plan", END])
+    g.add_conditional_edges("author", after_author, {"plan": planning[0].__name__, END: END})
+    for one, two in zip(planning, planning[1:]):
+        g.add_edge(one.__name__, two.__name__)
     g.add_edge("plan", "act")
     g.add_conditional_edges("act", after_act, {"reflect": "reflect", "write": first})
     g.add_conditional_edges("reflect", after_reflect, {"act": "act", "write": first})
@@ -98,8 +104,8 @@ def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), l
 
 
 GRAPH = build()
-COACH = build(before=(coach.brief,), after=(coach.shorten,), last=practice.exercise)
-EXECUTIVE = build(before=(executive.frame,), after=(coach.shorten,), last=executive.board)
+COACH = build(ahead=(coach.focus,), before=(coach.brief,), after=(coach.illustrate, coach.draw, coach.shorten), last=practice.exercise)
+EXECUTIVE = build(ahead=(executive.aim,), before=(executive.frame,), after=(coach.shorten,), last=executive.board)
 GRAPHS = {"coach": COACH, "exec": EXECUTIVE}  # by the id in personal.AGENTS
 
 
@@ -170,15 +176,21 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     if keep:
         _begin(rid, question, scope, thread_id, notes.mark, replied or persona)
     # The friendly lines go out with the events and are no part of what is saved, checked or returned.
-    lines = None if reply else warmth.wrap(question, scope, warm, rid, keep)
+    # Marks are no answer and get none. A question does, also while the interviewer waits: at once when its words show that it is one.
+    asks = not reply or (read_as or interviewer.by_rule(question, waits.exercise)) == "question"
+    lines = warmth.wrap(question, scope, warm, rid, keep, persona) if asks else None
     opening = lines and lines.opening()
     emit({"type": "started", "id": rid} | ({"opening": opening} if opening else {}))
-    given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]} | (executive.lines(question) if persona == "exec" else {})
+    given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]} | ({"door": executive.DOOR} if persona == "exec" else {})
+    if persona == "coach" and not reply and (known := interviewer.other_length(question, long, scope.user, thread_id, scope)):
+        given["known"] = known
     with tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in _run(rid, given, persona, reply, keep):
             if kind == "values":
                 state = data
                 if result is None and state.get("checks") and after_verify(state) != "write":
+                    if not asks and not state["checks"].get("marked"):  # the model read it as a question, so the last line can still come
+                        lines = warmth.wrap(question, scope, warm, rid, keep, persona)
                     result = _save(rid, question, scope, state, steps, start, keep)
                     closing = lines and lines.closing(state["checks"], state.get("gaps") or [])
                     root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}) | warmth.codes(warm, opening, closing))  # to compare answers by it

@@ -14,7 +14,7 @@ function colours(at: HTMLElement): Colours {
 }
 
 /** Parts and arrows as a drawing, and always as an outline too: for a reader who can not see it, for the notes, and for when it can not be drawn. */
-export function Diagram({ arrows, outline }: { arrows: Arrow[]; outline: ReactNode }) {
+export function Diagram({ arrows, outline, own }: { arrows: Arrow[]; outline: ReactNode; own?: boolean }) {
   const id = `d${useId().replace(/\W/g, "")}`, box = useRef<HTMLElement>(null), [svg, setSvg] = useState(""), [look, setLook] = useState(0);
   const same = JSON.stringify(arrows.map(({ source, label, target }) => ({ source, label, target })));
   useEffect(() => { // light and dark can change while the page is open
@@ -35,9 +35,9 @@ export function Diagram({ arrows, outline }: { arrows: Arrow[]; outline: ReactNo
   }, [id, same, look]);
   return (
     <figure className={css.diagram} ref={box}>
-      <figcaption><b>How it fits together</b>{svg && <Copy text={() => svg} label="Copy SVG" />}</figcaption>
+      <figcaption><b>{own ? "The plan as a picture" : "How it fits together"}</b>{svg && <Copy text={() => svg} label="Copy SVG" />}</figcaption>
       {svg && <div className={css.drawing} role="img" aria-label="Diagram. The outline below says the same in words." dangerouslySetInnerHTML={{ __html: svg }} />}
-      {svg ? <details><summary>In words, with sources</summary>{outline}</details> : outline}
+      {svg ? <details><summary>{own ? "In words" : "In words, with sources"}</summary>{outline}</details> : outline}
     </figure>
   );
 }

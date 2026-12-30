@@ -4,6 +4,7 @@ The list is short and fixed. A model only names one of these measures and the co
 answer and compares the reply with it. Nothing that a model wrote is ever run.
 """
 import math
+import random
 import re
 from dataclasses import dataclass
 
@@ -41,6 +42,31 @@ def number(cell: str) -> float | None:
 def _flags(cells: list[str]) -> list[bool] | None:
     low = [" ".join(c.lower().split()) for c in cells]
     return [c in YES for c in low] if all(c in YES | NO for c in low) else None
+
+
+GRADES = {g: i for i, g in enumerate(("none", "very low", "low", "medium-low", "medium", "medium-high", "high", "very high"))} | {"poor": 1, "fair": 3, "good": 5, "excellent": 7, "weak": 1, "strong": 6, "moderate": 4, "slow": 1, "fast": 6}
+LESS = re.compile(r"\b(?:latency|time|delay|cost|price|errors?|memory|storage|loss|lost|missed|misses|failures?|duplicates?|noise|slow\w*)\b", re.I)  # of these, less is better
+
+
+def grades(cells: list[str]) -> list[float] | None:
+    """The cells of a column as numbers that can be put in order, or None when they have none, such as names."""
+    low = [" ".join(c.lower().replace("\u2013", "-").split()) for c in cells]
+    if all(c in GRADES for c in low):
+        return [float(GRADES[c]) for c in low]
+    if (yes := _flags(cells)) is not None:
+        return [float(x) for x in yes]
+    found = [number(c) for c in cells]
+    return None if None in found else found
+
+
+def one_look(columns: list[str], rows: list[list[str]]) -> str:
+    """Why a choice from this table takes no thought, or nothing when it does. A row that is best at everything, or a table with one thing to compare, answers it at one look."""
+    judged = [[-x for x in g] if LESS.search(h) else g for i, h in enumerate(columns) if i and (g := grades([r[i] for r in rows])) and len(set(g)) > 1]
+    if len(judged) < 2:
+        return "the table needs two columns to weigh against each other, with a number, yes and no, or low, medium and high in every cell"
+    if any(all(g[i] == max(g) for g in judged) for i in range(len(rows))):
+        return "one row is best at everything, so there is nothing to weigh"
+    return ""
 
 
 def _say(x: float) -> str:
@@ -100,6 +126,32 @@ def work_out(measure: str, columns: list[str], rows: list[list[str]], uses: list
     return Answer(_say(got / best), f"The list gains {_say(got)}, and the best order of the same rows gains {_say(best)}, so {_say(got)} / {_say(best)} = {_say(got / best)}.", got / best, True)
 
 
+TRIES = 200
+# The words by which a passage shows that it explains a measure, the most special one first.
+SPEAKS_OF = {"rank_fusion": re.compile(r"\breciprocal rank fusion\b|\bRRF\b"), "ndcg": re.compile(r"\bn?DCG\b", re.I), "reciprocal_rank": re.compile(r"\breciprocal rank\b(?! fusion)|\bMRR\b", re.I), "recall": re.compile(r"\brecall\b", re.I), "precision": re.compile(r"\bprecision\b", re.I)}
+
+
+def table_for(measure: str, seed: int) -> dict | None:
+    """A small table for a measure, with an answer that takes work, or None. The same seed gives the same table. The tries are counted, so that nobody ever waits for a table that can not be made."""
+    rng, names = random.Random(seed), [f"Document {x}" for x in "ABCDE"]
+    yes = lambda flags: ["yes" if f else "no" for f in flags]  # noqa: E731
+    for _ in range(TRIES):
+        if measure == "rank_fusion":
+            a, b = rng.sample(range(1, 5), 4), rng.sample(range(1, 5), 4)
+            t = {"setting": "A search for words and a search for meaning ranked the same four documents.", "columns": ["Document", "Rank by words", "Rank by meaning"], "rows": [[n, str(x), str(y)] for n, x, y in zip(names, a, b)], "uses": ["Rank by words", "Rank by meaning"]}
+            if a.index(1) != b.index(1) and work_out(measure, t["columns"], t["rows"], t["uses"]):
+                return t  # each list has another first document, so one list alone does not tell
+            continue
+        flags = [rng.random() < 0.5 for _ in names]
+        if measure == "recall":
+            back = [rng.random() < 0.6 for _ in names]
+            if 0 < sum(a and b for a, b in zip(flags, back)) < sum(flags) and sum(back) < len(names):
+                return {"setting": "Five documents were in the store, and a search returned some of them.", "columns": ["Document", "Returned", "Relevant"], "rows": [list(r) for r in zip(names, yes(back), yes(flags))], "uses": ["Returned", "Relevant"]}
+        elif 1 < sum(flags) < len(flags) and not flags[0]:
+            return {"setting": "A search returned five documents, in this order.", "columns": ["Document", "Relevant"], "rows": [list(r) for r in zip(names, yes(flags))], "uses": ["Relevant"]}
+    return None
+
+
 FRACTION = re.compile(r"(\d+(?:\.\d+)?)\s*(?:/|out of|of the|of|over)\s*(\d+(?:\.\d+)?)")
 PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|per ?cent\b)")
 PLAIN = re.compile(r"(?<![\w.])-?(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?![\w%]|\.\d)")
@@ -157,3 +209,66 @@ def unknown(text: str, known: str) -> list[str]:
     """The numbers of a text that stand nowhere in what is known. "40 million" is not backed by "40 billion". Numbers in words, such as half, are not seen here."""
     have = amounts(known).keys() | {_worth(m[1]) for m in WRITTEN.finditer(GLUED.sub(r"\1 ", known))}
     return [written for n, written in amounts(text).items() if n not in have]
+
+
+# --- what the reader says they have, for the executive advisor. Code reads it and does the sums, so no model can drop a number or work one out
+
+IN_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+_N = rf"(?:\d+(?:[.,]\d+)*|{'|'.join(IN_WORDS)})"
+MONEY = re.compile(r"(?:(?:US|CA|C|A)?[$€£]\s?\d+(?:[.,]\d+)*(?:\s?(?:thousand|million|billion|bn|k|m)\b)?|\b(?:USD|EUR|GBP|CAD|CHF|INR)\s?\d+(?:[.,]\d+)*(?:\s?(?:thousand|million|billion|bn|k|m)\b)?"
+                   r"|\b\d+(?:[.,]\d+)*(?:\s?(?:thousand|million|billion|bn|k|m))?\s(?:dollars|euros|pounds|USD|EUR|GBP|CAD|CHF|INR)\b)", re.I)
+RATE = re.compile(r"^\s*(?:(?:an?|per|each|every)\s|/)", re.I)  # "$400 a month" is a price and no budget
+ROLE = r"(?:engineers?|developers?|people|persons?|analysts?|designers?|scientists?|consultants?|specialists?|librarians?|employees|colleagues|staff)"
+SPAN = r"(?P<unit>day|week|month|quarter|year)s?"
+PEOPLE = re.compile(rf"\b(?P<n>{_N})\s+(?P<who>(?:[a-z-]+\s+)?{ROLE})\b(?:\s+(?:for|over|during)\s+(?P<t>{_N})\s+{SPAN}\b)?", re.I)
+TIME = re.compile(rf"\b(?:for|in|within|over|have|has|got|and)\s+(?P<t>{_N})\s+{SPAN}\b", re.I)
+LASTS = re.compile(rf"\b(?P<t>{_N})[\s-]+{SPAN}\b", re.I)
+WEEKS = {"week": 1, "month": 52 / 12, "quarter": 13, "year": 52}
+
+
+@dataclass(frozen=True)
+class Given:
+    text: str                      # as the page shows it
+    origin: str                    # yours: the reader typed it. derived: code worked it out from that
+
+
+def _count(written: str) -> float:
+    n = IN_WORDS.get(written.lower(), 0) or _worth(written)
+    return n if isinstance(n, float | int) else 0
+
+
+def times(text: str) -> set[tuple[float, str]]:
+    """Every length of time in a text. The two of "two engineers" is no origin for "two months"."""
+    return {(_count(m["t"]), m["unit"].lower()) for m in LASTS.finditer(text)}
+
+
+def _many(n: float, one: str) -> str:
+    return f"{_say(n)} {one if n == 1 else one + 's'}"
+
+
+def given(typed: str) -> list[Given]:
+    """The money, the people and the time that the reader named, and the few sums that follow. Nothing is assumed: without people and a time in one phrase there is no capacity."""
+    money = next((m for m in MONEY.finditer(typed) if not RATE.match(typed[m.end():])), None)
+    people, time = PEOPLE.search(typed), None
+    if people and people["t"]:
+        time = people
+    else:
+        time = TIME.search(typed)
+    out = [Given(money[0], "yours")] if money else []
+    n, t = _count(people["n"]) if people else 0, _count(time["t"]) if time else 0
+    unit = time["unit"].lower() if time else ""
+    if n:
+        out.append(Given(" ".join(people[0].split()), "yours"))
+    if t and time is not people:
+        out.append(Given(f"{' '.join(time['t'].split())} {unit}{'' if t == 1 else 's'}", "yours"))
+    if n > 1 and t and time is people:
+        who = people["who"].split()[-1].lower()
+        who = "person" if who in ("people", "persons", "employees", "colleagues", "staff") else who.removesuffix("s")
+        out.append(Given(f"{_say(n)} × {_many(t, unit)} = {_many(n * t, f'{who}-{unit}')} of work", "derived"))
+    if money and t > 1 and (sum_ := next((x for x in amounts(money[0]) if isinstance(x, float)), 0)):
+        each = float(f"{sum_ / t:.3g}")
+        sign = re.match(r"[^\d\s]*", money[0])[0]
+        out.append(Given(f"{'' if math.isclose(each * t, sum_) else 'about '}{sign}{each:,.0f}{'' if sign else ' ' + money[0].split()[-1]} a {unit}", "derived"))
+    if t and (half := t * WEEKS.get(unit, 0) / 2) >= 2:
+        out.append(Given(f"half of the time is about {_many(round(half), 'week')}", "derived"))
+    return out

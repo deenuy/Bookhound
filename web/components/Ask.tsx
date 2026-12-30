@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { api, askStream, changed, readAlong, readHref, shorten, type Checks, type Run, type Source, type Step } from "@/lib";
 import { type Block, drawable, followUps, notes, numbered } from "@/answer";
 import { agentOf } from "@/agents";
-import { another, asker, choices as plain, exercise, heard, openQuestion, withPractice } from "@/coach";
+import { another, asker, choices as plain, exercise, heard, openQuestion, otherLength, withPractice } from "@/coach";
 import { loadAgents, useAgentBox, useAgents } from "./Agents";
 import { Blocks } from "./Blocks";
 import { Cite } from "./Cite";
@@ -72,7 +72,7 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
   const waits = picked ?? openQuestion(turns), by = asks(waits), open = agents.length && (!who || (by ? by.id === who.id : who.asks)) ? waits : undefined; // another agent has nothing to do with it
 
   /** A text while a question of the interviewer is open goes with that question, and the server finds out whether it explains or asks. `reads` says it in place of the server. */
-  function ask(question: string, reads?: { reply_to: string; read_as: "question" | "explanation" }) {
+  function ask(question: string, reads?: { reply_to: string; read_as: "question" | "explanation" }, length?: { persona: string; talk: string }) {
     question = question.trim();
     if (!question || busy) return;
     const thread = turns.find((t) => t.id)?.id, history = turns.filter((t) => t.done && !t.checks?.marked).slice(-2).map((t) => ({ question: t.question, answer: t.answer }));
@@ -80,8 +80,8 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
     setText("");
     setPicked(undefined);
     follow.current = true;
-    const to = reads ?? (open ? { reply_to: open } : undefined), whom = asks(to?.reply_to)?.id ?? who?.id; // a reply goes to the one who asked
-    void receive(turns.length, thread, (on, signal) => askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history, ...(whom ? { persona: whom } : {}), ...(who ? { talk } : {}), ...to }, on, signal));
+    const to = length ? undefined : reads ?? (open ? { reply_to: open } : undefined), whom = asks(to?.reply_to)?.id ?? who?.id; // a reply goes to the one who asked
+    void receive(turns.length, thread, (on, signal) => askStream({ question, document_id: scope, notebook_id: notebook, thread_id: thread, page, history, ...(whom ? { persona: whom } : {}), ...(who ? { talk } : {}), ...length, ...to }, on, signal));
   }
 
   /** Leaving the page does not stop an answer. This does. */
@@ -133,7 +133,8 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
   const next = busy ? [] : followUps(turns.at(-1)?.steps.find((s) => s.name === "suggest"));
   const choices = busy ? [] : turns.at(-1)?.steps.find((s) => s.choices)?.choices ?? [];
   const last = agentOf(agents, turns.at(-1)?.persona), more = open && by?.shows ? another(turns.at(-1), open) : undefined;
-  const explain = busy || !agents.length || !turns.length || last?.shows ? [] : plain(turns.at(-1)!);
+  const explain = (busy || !agents.length || !turns.length ? [] : plain(turns.at(-1)!)).filter((q) => q.question !== open);
+  const other = busy || !last?.talk?.length ? undefined : last.talk.find((l) => l.value === otherLength(turns));
   return (
     <div ref={whole} className={`ask ${look.ask} ${scope ? look.panel : look.page}`} data-surface={scope ? "read.ask" : "ask"}>
       {turns.map((t, i) => <Answer key={i} t={t} onCite={onCite} compact={!!scope} again={busy ? undefined : () => ask(t.question)} printing={printing} by={t.persona ? names[t.persona] ?? t.persona : ""} voice={agentOf(agents, t.persona)?.who} open={open} onAnswer={busy || i < turns.length - 1 ? undefined : setPicked} onRead={busy ? undefined : (r) => ask(t.question, r)} extra={!busy && i === turns.length - 1 && <Export turns={done} pdf={!scope} />} />)}
@@ -145,7 +146,9 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
       {next.length > 0 && <ul className={look.next} aria-label="Questions to ask next">{next.map((q) => <li key={q.query}><button type="button" data-click="follow-up" title={q.query} onClick={() => ask(q.query)}><Icon name="follow" />{q.label}</button></li>)}</ul>}
       {setting && !turns.at(-1)?.steps.some((s) => s.name === "suggest") && <p className={look.setting} role="status">{last?.who ? `A question from ${last.who} follows` : "Setting a question to practise"}</p>}
       {!busy && !printing && agents.length > 0 && !last?.shows && turns.at(-1)?.checks?.marked && turns.at(-1)?.id && <KeepForPractice key={turns.at(-1)!.id} run={turns.at(-1)!.id!} blocks={turns.at(-1)!.blocks} />}
-      {explain.length > 0 && <ul className={look.next} aria-label="Questions to explain">{explain.map((q) => <li key={q.question}><button type="button" data-click="coach.explain" aria-pressed={open === q.question} onClick={() => setPicked(q.question)}><b>Explain this</b>{q.question}</button></li>)}</ul>}
+      {other && <ul className={look.next} aria-label="How long to speak"><li><button type="button" data-click="coach.length" onClick={() => ask(turns.at(-1)!.question, undefined, { persona: last!.id, talk: other.value })}><Icon name="again" />Say it in {other.name}</button></li></ul>}
+      {explain.length > 0 && !last?.shows && <p className={look.lead}>Likely follow-ups</p>}
+      {explain.length > 0 && <ul className={look.next} aria-label="Questions to explain">{explain.map((q) => <li key={q.question}><button type="button" data-click="coach.explain" aria-pressed={open === q.question} onClick={() => setPicked(q.question)}><b>{last?.shows ? "Also asked" : "Explain this"}</b>{q.question}</button></li>)}</ul>}
       <Problem text={error} />
       {!scope && !busy && <NameCheck text={text} notebook={notebook} onUse={setText} />}
       {open && !busy && <div className={look.open}>
@@ -177,14 +180,14 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, voice =
     return <Cite key={key} s={s} no={compact ? undefined : no} onCite={onCite} />;
   };
   const h = heard(t), x = exercise(t);
-  const gone = (of?: "diagram" | "brief") => t.checks?.withdrawn?.filter((w) => w.of === of).length ?? 0, arrows = gone("diagram"), left = gone("brief"), entries = gone();
+  const gone = (of?: "diagram" | "brief") => t.checks?.withdrawn?.filter((w) => w.of === of).length ?? 0, arrows = gone("diagram"), left = gone("brief"), entries = gone(), taken = arrows + left + entries; // the badge says what was taken out too: "8 of 8" beside a note on two empty entries read as a contradiction
   const c = t.checks, fine = !!c?.answered && !!c.complete && !c.unsupported.length;
   const whole = () => { const { answer, sources } = withPractice(numbered(t)); return [answer, sources.length ? `Sources\n${sources.map((s) => `[${s.n}] ${s.title}, page ${s.page}`).join("\n")}` : ""].filter(Boolean).join("\n\n"); };
   return (
     <section className="turn">
       <h2>{t.question}</h2>
       {by && t.done && <p className={look.by}><Icon name="user" />{by}</p>}
-      {h?.read && t.done && t.question !== SHOW && <p className={look.read}>{h.read === "explanation" ? `Read as your answer to ${voice}.` : `Read as a question. ${upper(voice)} still waits for your answer.`} {onRead && <button type="button" className="link" data-click="coach.read" onClick={() => onRead({ reply_to: h.reply_to!, read_as: h.read === "explanation" ? "question" : "explanation" })}>{h.read === "explanation" ? "It was a question" : "It was my answer"}</button>}</p>}
+      {h?.read && t.done && t.question !== SHOW && <p className={look.read}>{h.read === "explanation" ? `Taken as your answer to ${voice}.` : `Answered as a question of yours. The question from ${voice} is still open.`} {onRead && <button type="button" className="link" data-click="coach.read" onClick={() => onRead({ reply_to: h.reply_to!, read_as: h.read === "explanation" ? "question" : "explanation" })}>{h.read === "explanation" ? "I was asking a question, answer it" : "That was my answer, mark it"}</button>}</p>}
       {t.opening && !c?.outside && <p className={look.warm}>{t.opening.text}</p>}
       <Work t={t} />
       {t.draft && t.opening && !t.answer && !t.blocks?.length && <Waiting since={t.since} opening={t.opening} />}
@@ -203,7 +206,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, voice =
         {list.length > 0 && !compact && <button type="button" className={look.toggle} data-click="passages" aria-expanded={show === "text"} onClick={() => setShow(show === "text" ? "" : "text")}><Icon name="library" />{list.length === 1 ? "Passage" : "Passages"}</button>}
         {extra}
         {!compact && <Link className={look.toggle} href={`/quality?tab=conversations&run=${t.id}`}><Icon name="quality" />Scores</Link>}
-        {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 ? "Backed by its source" : `${c.supported} of ${c.claims} statements backed`}</span>}
+        {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 && !taken ? "Backed by its source" : `${c.supported} of ${c.claims} ${taken ? "shown " : ""}statements backed${taken ? `, ${taken} taken out` : ""}`}</span>}
       </div>}
       {t.done && list.length > 0 && (printing || (show && !compact)) && <section className={look.sources} aria-label="Sources"><h3>Sources</h3><ol>{list.map((s, i) => (
         <li key={s.n}><span className="cite">{i + 1}</span><div>{printing ? <b>{s.title}, page {s.page}</b> : <Link href={readHref(s, "answer")}>{s.title}, page {s.page}</Link>} <Type of={s.doc_type} />{(show === "text" || printing) && <p>{shorten(s.text, 220)}</p>}</div></li>

@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import random
+import re
 import statistics
 import time
 from collections import Counter
@@ -20,7 +21,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from . import db, prompts, provenance, tracing
-from .agent import ask, authors, coach, nodes
+from .agent import ask, authors, blocks, coach, executive, illustration, interviewer, kinds, nodes, rubric
 from .agent.personal import Notes
 from .config import settings
 from .ingestion.check import check
@@ -190,33 +191,126 @@ def answers(include_unreviewed: bool = False, times: int = 1, notes: Notes = Not
 SPOKEN = {False: (15, 50), True: (60, 170)}  # seconds that an answer may take to say, short and long, with some room on both sides
 
 
-def _spoken_faults(r: dict, steps: list[dict], long: bool) -> list[str]:
+GENERAL = set(offline.terms("search question answer use find work system"))  # words that say nothing about which topic a sentence is on
+
+
+def _headline_faults(question: str, headline: str, after: str = "") -> list[str]:
+    """Whether the first sentence is about this question: it gives a reason to a why, shares a word with what was asked, and does not go on about the question before."""
+    now, then, said = (set(offline.terms(x)) - GENERAL for x in (question, after, headline))
+    return [why for why, found in (("the headline gives no reason", coach.asks(question, "") in ("why", "better") and not REASON.search(headline)), ("the headline is about something else", not said & now),
+                                   ("the headline is about the question before", bool(said & (then - now)))) if found]
+
+
+# "It misses exact names" gives a reason as well as "because" does. A definition has neither.
+REASON = re.compile(r"\b(?:because|since|so|avoids?|prevents?|lets?|keeps?|misses|miss|can(?:not| not|['’]t)|does not|do not|both|without|instead|while|more|better|less|fewer)\b", re.I)
+
+
+def _spoken_faults(r: dict, steps: list[dict], long: bool, question: str = "", after: str = "") -> list[str]:
     """What code can hold against an answer of the coach. Whether it is right is asked by eval answers, on the same search and the same check."""
-    script = next((b for b in r["answer_blocks"] or [] if b["type"] == "script"), None)
-    if not script:
+    made = {b["type"]: b for b in r["answer_blocks"] or []}
+    if not (script := made.get("script")):
         return ["nothing to say aloud"]
-    n, (least, most) = coach.counts([s["text"] for s in script["sentences"]]), SPOKEN[long]
+    texts = [s["text"] for s in script["sentences"]]
+    n, (least, most) = coach.counts(texts, coach.EASY), SPOKEN[long]
     set_ = next((s for s in steps if s["name"] == "suggest"), {})
-    return [why for why, found in (("too short", n["seconds"] < least), ("too long", n["seconds"] > most), ("a sentence too long for one breath", n["long"] > 0), ("unsupported statement", bool(r["checks"]["unsupported"])),
-                                   ("no question to practise", not set_.get("exercise") and not set_.get("interview"))) if found]
+    drawn, own = made.keys() & {"diagram", "steps", "compare_table"}, illustration.own_numbers(question)
+    return [why for why, found in (("too short", n["seconds"] < least), ("too long", n["seconds"] > most), ("a sentence too long for one breath", n["long"] > 0), ("a set phrase", any(coach.IDIOM.search(t) for t in texts)),
+                                   ("a number of a source inside the words", any(blocks.NUMBERS.search(t) for t in texts)), ("unsupported statement", bool(r["checks"]["unsupported"])),
+                                   ("no picture of how it works", bool(question) and coach.needs_picture(question, coach.form_for(question, kinds.of(question, question, None), long)) and not drawn),
+                                   ("the reader's own example is missing", bool(own) and len(made.get("illustration", {}).get("yours", [])) < len(own)),
+                                   ("no question to practise", not set_.get("exercise") and not set_.get("interview"))) if found] + (_headline_faults(question, made["summary"]["sentences"][0]["text"], after) if question and "summary" in made else [])
+
+
+def _marked_faults(i: dict, r: dict) -> list[str]:
+    """What code can hold against the marks of a reply: a true one that is called wrong, a false one that is not, and a table that was read and not seen."""
+    b = next((b for b in r["answer_blocks"] or [] if b["type"] == "marks"), None)
+    if not b:
+        return ["no marks"]
+    data, against = next((m.get("score") for m in b["marks"] if m["name"] == "data"), None), bool(b["mistakes"] or b["doubts"])
+    return [why for why, found in (("a true reply was called wrong", against and not i.get("wrong")), ("a false sentence was not found", bool(i.get("wrong")) and not against), ("the reader used the table and it was not seen", bool(i.get("exercise")) and data != rubric.MOST),
+                                   ("the next question is answered already", bool(b.get("next")) and rubric.answered({"question": b["next"], "about": ""}, blocks.read([b])[0]))) if found]
 
 
 def coached() -> dict:
-    """The interview coach on its own questions, from coach.jsonl: is there something to say, in the time and in short sentences, is all of it backed, and does a question to practise follow?
-    Nothing is kept with the conversations."""
-    items, rows, failures, cases = _items("coach.jsonl"), [], [], []
+    """The interview coach on its own questions, from coach.jsonl: is there something to say, in the time and in short sentences, is all of it backed, does the first sentence answer this question,
+    are the picture and the reader's own example there, and does a question to practise follow? A row with a `reply` is marked in place of that. `after` is the question before, on another topic. Nothing is kept with the conversations."""
+    items, rows, failures, cases, replies = _items("coach.jsonl"), [], [], [], []
     for i in items:
         events: list[dict] = []
-        r = ask(i["question"], Scope(USER), emit=events.append, persona="coach", long=i["long"], follow_ups=True, keep=False)
+        if "reply" in i:
+            r = ask(i["reply"], Scope(USER), read_as="explanation", practised=interviewer.Open(i["question"], i["question"], i.get("exercise")), keep=False)
+            wrong = _marked_faults(i, r)
+            cases.append({"question": f"{i['question']} (a reply{' with a fault' if i.get('wrong') else ''})", "passed": [not wrong]})
+            replies.append(not wrong)
+            failures += [{"question": cases[-1]["question"], "cause": ", ".join(wrong)}] if wrong else []
+            continue
+        before = i.get("after")
+        r = ask(i["question"], Scope(USER), emit=events.append, persona="coach", long=i["long"], follow_ups=True, keep=False, history=[before] if before else [])
         steps = [e for e in events if e["type"] == "step"]
-        wrong = _spoken_faults(r, steps, i["long"]) if i["answerable"] and r["checks"]["answered"] else ["refused"] if i["answerable"] else ["should have declined"] if r["checks"]["answered"] else []
+        wrong = _spoken_faults(r, steps, i["long"], i["question"], before["question"] if before else "") if i["answerable"] and r["checks"]["answered"] else ["refused"] if i["answerable"] else ["should have declined"] if r["checks"]["answered"] else []
         rows.append({"wrong": wrong, "answered": r["checks"]["answered"], "claims": r["checks"]["claims"], "supported": r["checks"].get("supported", 0), "data": any(s.get("exercise") for s in steps), "ms": r["latency_ms"]})
         cases.append({"question": f"{i['question']}{' (two minutes)' if i['long'] else ''}", "passed": [not wrong]})
         failures += [{"question": cases[-1]["question"], "cause": ", ".join(wrong)}] if wrong else []
     claims, spoke = sum(x["claims"] for x in rows), [x for x in rows if x["answered"]]
-    metrics = {"passed": round(sum(not x["wrong"] for x in rows) / len(rows), 3), "statements supported": round(sum(x["supported"] for x in rows) / claims, 3) if claims else None,
+    metrics = {"passed": round((sum(not x["wrong"] for x in rows) + sum(replies)) / len(items), 3), "replies marked as they should be": round(sum(replies) / len(replies), 3) if replies else None, "statements supported": round(sum(x["supported"] for x in rows) / claims, 3) if claims else None,
                "with made-up data to practise on": _rate(spoke, "data") if spoke else None, "p50_ms": statistics.median(x["ms"] for x in rows), "failure causes": dict(Counter(w for x in rows for w in x["wrong"]))}
     return _save("coach", metrics, failures, cases=cases, persona="coach", set=provenance.questions(items), questions=len(items))
+
+
+LINES_TO_SAY = (3, 6)  # for a meeting, with the decision first
+
+
+def _brief_faults(r: dict, steps: list[dict], i: dict) -> list[str]:
+    """What code can hold against a briefing: how it is built and where its numbers come from, never its wording."""
+    made = blocks.read(r["answer_blocks"])
+    if not (b := next((x for x in made if x.type == "brief"), None)):
+        return ["no briefing"]
+    table, decides = next((x for x in made if x.type == "compare_table"), None), i["mode"] in ("decision", "case")
+    has, p = {g.text for g in b.given if g.origin == "yours"}, b.pick
+    said = [x for x in [p and p.opening, *(s.text for s in b.say), p and p.closing] if x]
+    asks = [q["question"] for s in steps if s["name"] == "suggest" for q in s.get("interview") or []]
+    left_out = sum(c.text == "Not covered" for row in table.rows for c in row[1:]) if table else 0
+    return [why for why, found in (("wrong purpose", b.mode != i["mode"]), ("a number of the reader is missing", bool(set(i["given"]) - has)), ("a cost before what it brings", b.mode == "case" and bool(b.reasons) and b.reasons[0].side == "against"),
+                                   ("fewer than three options", decides and (not table or len(table.columns) < 4)), ("more than half of the options left open", bool(table) and left_out * 2 > len(table.rows) * (len(table.columns) - 3)),
+                                   ("no suggestion", decides and not p), ("a suggestion without a way to tell whether it worked", bool(p) and not p.measures), ("no picture", bool(p) and not any(x.type == "diagram" for x in made)),
+                                   ("too little to say", bool(p) and len(said) < LINES_TO_SAY[0]), ("a line too long to say", any(len(x.split()) > coach.LONG for x in said)),
+                                   ("asks for something technical", any(blocks.TECHNICAL.search(n) and not blocks.COSTS.search(n) for n in b.needs)),
+                                   ("no question of the CFO", not asks), ("a question that no CFO asks", any(not executive.of_a_cfo(q) for q in asks)), ("unsupported statement", bool(r["checks"]["unsupported"]))) if found]
+
+
+def _marking_faults(r: dict, i: dict) -> list[str]:
+    """Whether a reply with one false sentence was marked fairly: the true part counts, and the false one is quoted as it was written."""
+    if not (b := next((x for x in blocks.read(r["answer_blocks"]) if x.type == "marks"), None)):
+        return ["not marked"]
+    pointed, correct = [*(m.said for m in b.mistakes), *b.doubts], next((m.score for m in b.marks if m.name == "correct"), None)
+    return [why for why, found in (("the true part earned nothing", not correct), ("a true sentence was called wrong", i["right"] in pointed), ("a false sentence was not pointed out", bool(i["wrong"]) and i["wrong"] not in pointed),
+                                   ("full marks for a false sentence", bool(i["wrong"]) and correct == 4), ("a question that no CFO asks", bool(b.next) and not executive.of_a_cfo(b.next))) if found]
+
+
+def advised() -> dict:
+    """The executive advisor on its own questions, from exec.jsonl: is a briefing built to decide something, does it use what the reader has, and is a reply to the CFO marked fairly?
+    Nothing is kept with the conversations."""
+    items, rows, failures, cases = _items("exec.jsonl"), [], [], []
+    for i in items:
+        events: list[dict] = []
+        if "reply" in i:
+            waits = interviewer.Open(i["asked"], i["about"], by="exec", on=i["on"], brief={"mode": "decision", "options": [], "text": i["about"], "typed": i["about"]})
+            r = ask(i["reply"], Scope(USER), emit=events.append, persona="exec", read_as="explanation", practised=waits, keep=False)
+            wrong = _marking_faults(r, i)
+        else:
+            r = ask(i["question"], Scope(USER), emit=events.append, persona="exec", follow_ups=True, keep=False)
+            wrong = _brief_faults(r, [e for e in events if e["type"] == "step"], i) if i["answerable"] and r["checks"]["answered"] else ["refused"] if i["answerable"] else ["should have declined"] if r["checks"]["answered"] else []
+        first = next((e.get("ms") for e in events if e["type"] == "step" and e["name"] == "write"), None)
+        rows.append({"wrong": wrong, "reply": "reply" in i, "claims": r["checks"]["claims"], "supported": r["checks"].get("supported", 0), "ms": r["latency_ms"], "first": first})
+        cases.append({"question": i.get("reply") or i["question"], "passed": [not wrong]})
+        failures += [{"question": cases[-1]["question"], "cause": ", ".join(wrong)}] if wrong else []
+    briefs, replies = [x for x in rows if not x["reply"]], [x for x in rows if x["reply"]]
+    share = lambda xs: round(sum(not x["wrong"] for x in xs) / len(xs), 3) if xs else None  # noqa: E731
+    middle = lambda xs, k: statistics.median(v) if (v := [x[k] for x in xs if x[k] is not None]) else None  # noqa: E731
+    claims = sum(x["claims"] for x in briefs)
+    metrics = {"passed": share(rows), "briefings passed": share(briefs), "replies marked fairly": share(replies), "statements supported": round(sum(x["supported"] for x in briefs) / claims, 3) if claims else None,
+               "p50_ms": middle(briefs, "ms"), "p50_ms until it is written": middle(briefs, "first"), "p50_ms of a reply": middle(replies, "ms"), "failure causes": dict(Counter(w for x in rows for w in x["wrong"]))}
+    return _save("exec", metrics, failures, cases=cases, persona="exec", set=provenance.questions([{**i, "question": i.get("question") or i["reply"]} for i in items]), questions=len(items))
 
 
 def compare(suite: str) -> dict | None:

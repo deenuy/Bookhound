@@ -303,6 +303,19 @@ def eval_coach():
         typer.echo(f"{f['cause']}: {f['question']}")
 
 
+@eval_app.command("exec")
+def eval_exec():
+    """The executive advisor: does a briefing help to decide, does it use the reader's numbers, and is a reply to the CFO marked fairly? Needs a model."""
+    if settings().model_provider == "offline" or settings().answer_mode != "blocks":
+        raise typer.BadParameter("The executive advisor needs a model and ANSWER_MODE=blocks.")
+    ready()
+    r = evals.advised()
+    for a, b in r["metrics"].items():
+        typer.echo(f"{a}: {b}")
+    for f in r["failures"]:
+        typer.echo(f"{f['cause']}: {f['question']}")
+
+
 @eval_app.command()
 def compare(suite: str = "answers"):
     """The last two runs of the same questions, one by one. Exits with 1 when a question got worse, so that a person looks before a release."""
