@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { Problem, useApi } from "@/components/ui";
-import { GOAL_STATES, inUnit, of, plural, share, target, type Evaluator, type Scorecard as Card } from "./model";
-import { Badge, Stat } from "./parts";
+import { cases, GOAL_STATES, inUnit, kindName, of, plural, share, target, type Evaluator, type Scorecard as Card, type Understood } from "./model";
+import { Badge, Named, Stat } from "./parts";
 
 /** Each measure with its target and its value now. A target is a proposal and never looks like a result, and what nobody measured says what it needs. */
 export function Scorecard() {
@@ -27,16 +27,17 @@ export function Scorecard() {
               <tr key={g.name}>
                 <td data-label="Area">{goals[i - 1]?.dimension === g.dimension ? <span className="quiet qp-same">{g.dimension}</span> : g.dimension}</td>
                 <th scope="row">{g.name}</th>
-                <td className="qp-num" data-label="Now">{inUnit(g.value, g.unit)}</td>
+                <td className="qp-num" data-label="Now">{inUnit(g.value, g.unit)}{g.value !== null && <small className="quiet qp-count">{cases(g)}</small>}</td>
                 <td className="qp-num" data-label="Proposed target">{target(g)}</td>
                 <td data-label="State"><Badge tone={GOAL_STATES[g.state].tone}>{GOAL_STATES[g.state].words}</Badge></td>
-                <td className="quiet" data-label="Source">{g.value === null ? <>Needs: {g.needs}</> : `${g.source}, ${plural(g.n, "case")}`}</td>
+                <td className="quiet" data-label="Source">{g.value === null ? <>Needs: {g.needs}</> : g.source}</td>
               </tr>
             ))}</tbody>
           </table>
         </div>
         <p className="quiet">The targets are proposals. What the checking model says about answers is an estimate until it has been compared with a person, which <Link href="/quality?tab=evaluations#checker">Evaluations</Link> shows.</p>
       </section>
+      <Understanding u={data.understood} enough={data.enough} />
       <Kinds kinds={data.kinds} days={data.days} />
       {data.compared.map((c) => <Versions key={c.suite} c={c} />)}
       <Evaluators card={data} />
@@ -45,9 +46,29 @@ export function Scorecard() {
   );
 }
 
-const LABELS = { outcome: "Outcome", intent: "Asked for", topic: "Topic", failure: "Fault that code can prove", outlier: "Unusual" } as const;
-const SAID: Record<string, string> = { asked_back: "asked back", outside: "not for the books", marked: "a reply was marked", library: "the whole library", author: "an author's words", document: "one document", none: "none", all_rounds: "used every round", not_finished: "check did not finish", wrong_author: "wrong credit", unsupported: "unsupported statement" };
-const said = (code: string) => SAID[code] ?? code.replaceAll("_", " ");
+/** Whether Bookhound understood the question, by the reader's own labels. Counts and not percentages until there are enough of them. */
+function Understanding({ u, enough }: { u: Understood; enough: number }) {
+  const { intent, named } = u, figure = (part: number, whole: number) => (whole < enough ? of(part, whole) : `${share(part, whole)} (${of(part, whole)})`);
+  return (
+    <section className="qp-card" aria-labelledby="qp-understood">
+      <header className="qp-head"><h2 id="qp-understood">Did it understand the question?</h2><span className="quiet">{plural(Math.max(intent.labelled, named.labelled), "answer")} with your label</span></header>
+      {!intent.labelled && !named.labelled ? <p className="quiet">Needs labels. Only you know what you had asked for, so nothing is shown until you say it on <Link href="/review">Review answers</Link>. About 60 answers give a first, rough figure.</p> : <>
+        <div className="qp-scroll"><table className="qp-stack">
+          <thead><tr><th scope="col">What was asked for</th><th scope="col" className="qp-num"><Named name="Precision" note="When Bookhound chose this, how often it was right." /></th><th scope="col" className="qp-num"><Named name="Recall" note="Of the questions that asked for this, how many it saw." /></th></tr></thead>
+          <tbody>
+            {intent.kinds.map((k) => <tr key={k.kind}><th scope="row">{kindName(k.kind)}</th><td className="qp-num" data-label="Precision">{k.said ? figure(k.right, k.said) : "never chosen"}</td><td className="qp-num" data-label="Recall">{k.meant ? figure(k.right, k.meant) : "never asked"}</td></tr>)}
+            {named.labelled > 0 && <tr><th scope="row">An author or a book, by name</th><td className="qp-num" data-label="Precision">{named.said ? figure(named.found, named.said) : "never chosen"}</td><td className="qp-num" data-label="Recall">{named.meant ? figure(named.found, named.meant) : "never asked"}</td></tr>}
+          </tbody>
+        </table></div>
+        <p className="quiet">All kinds together: {figure(intent.right, intent.labelled)} right. Names, with the questions that name nobody: {figure(named.right, named.labelled)} right. Review shows answers with a possible fault first, so with few labels the real figures can be better.</p>
+      </>}
+    </section>
+  );
+}
+
+const LABELS = { answer_kind: "Asked for", named: "Author or book", outcome: "Outcome", intent: "Searched in", topic: "Topic", failure: "Fault that code can prove", outlier: "Unusual" } as const;
+const SAID: Record<string, string> = { asked_back: "asked back", outside: "not for the books", marked: "a reply was marked", known: "found", not_found: "not in your library", library: "the whole library", author: "an author's books", document: "one document", none: "none", all_rounds: "used every round", not_finished: "check did not finish", wrong_author: "wrong credit", unsupported: "unsupported statement" };
+const said = (code: string, label = "") => (label === "answer_kind" ? kindName(code).toLowerCase() : label === "named" && code === "none" ? "nobody named" : SAID[code] ?? code.replaceAll("_", " "));
 
 /** What kind of answers these were. Counts and not percentages, because there are few of them. */
 function Kinds({ kinds: k, days }: { kinds: Card["kinds"]; days: number }) {
@@ -56,8 +77,8 @@ function Kinds({ kinds: k, days }: { kinds: Card["kinds"]; days: number }) {
     <section className="qp-card" aria-labelledby="qp-kinds">
       <header className="qp-head"><h2 id="qp-kinds">What the answers were</h2><span className="quiet">{of(k.labelled, k.answers)} answers in {days} days have labels</span></header>
       <div className="qp-scroll"><table className="qp-stack">
-        <tbody>{(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((name) => <tr key={name}><th scope="row">{LABELS[name]}</th><td data-label="Answers">{k.counts[name].map(([code, n]) => `${said(code)} ${n.toLocaleString()}`).join(", ")}</td></tr>)}
-          <tr><th scope="row">Refused, by what was asked for</th><td data-label="Answers">{k.refused_by_intent.map(([code, n, all]) => `${said(code)} ${of(n, all)}`).join(", ")}</td></tr></tbody>
+        <tbody>{(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((name) => <tr key={name}><th scope="row">{LABELS[name]}</th><td data-label="Answers">{k.counts[name].map(([code, n]) => `${said(code, name)} ${n.toLocaleString()}`).join(", ")}</td></tr>)}
+          <tr><th scope="row">Refused, by where it searched</th><td data-label="Answers">{k.refused_by_intent.map(([code, n, all]) => `${said(code)} ${of(n, all)}`).join(", ")}</td></tr></tbody>
       </table></div>
       <p className="quiet">A refusal can be right, and a slow answer can be good, so neither is counted as a fault.{k.stopped > 0 && ` ${plural(k.stopped, "question")} ended without an answer.`}</p>
     </section>

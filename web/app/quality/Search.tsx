@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { CAUSE_NAMES, DEFINE, millis, mixedMissed, of, plural, queryState, share, type Quality } from "./model";
+import { CAUSE_NAMES, DEFINE, leftOut, millis, mixedMissed, of, plural, queryState, share, type Quality } from "./model";
 import { Age } from "@/components/Tip";
 import { Badge, Dev, Stat } from "./parts";
 import { QueryLink } from "./Overview";
@@ -14,7 +14,7 @@ export function SearchPerformance({ q }: { q: Quality }) {
   if (!s.searches) return <p className="quiet">No searches in the last 30 days.</p>;
   return (
     <dl className="qp-stats qp-six">
-      <Stat name="Searches" value={s.searches.toLocaleString()} note={DEFINE.searches} />
+      <Stat name="Searches" value={s.searches.toLocaleString()} sub={leftOut(s.left_out)} note={DEFINE.searches} />
       <Stat name="Click-through rate" value={share(s.clicks, s.searches)} sub={`${of(s.clicks, s.searches)} led to a click`} note={DEFINE.clickThrough} />
       <Stat name="Zero-result rate" value={share(s.zero, s.searches)} sub={`${of(s.zero, s.searches)} found nothing`} note={DEFINE.zeroResults} />
       <Stat name="Click rank score" value={s.click_mrr == null ? "none yet" : s.click_mrr.toFixed(2)} note={DEFINE.clickRank} />

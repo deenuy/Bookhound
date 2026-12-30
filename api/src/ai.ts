@@ -5,6 +5,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { rows, VISIBLE } from "./db.ts";
 import { scrub } from "./log.ts";
 
+/** The test searches that QUALITY_LEAVE_OUT names, as from/to in ISO time. The same rule as `left_out` in ai/bookhound/measures.py. A part that can not be read leaves nothing out. */
+export const spans = (text: string): [Date[], Date[]] => {
+  const good = text.split(",").map((s) => s.split("/").map((x) => new Date(x.trim()))).filter((s) => s.length === 2 && s[0] < s[1]);
+  return [good.map((s) => s[0]), good.map((s) => s[1])];
+};
+const LEAVE_OUT = spans(process.env.QUALITY_LEAVE_OUT ?? "");
+const TESTED = "EXISTS (SELECT 1 FROM unnest($2::timestamptz[], $3::timestamptz[]) AS t(a, b) WHERE created_at >= a AND created_at < b)";
 export const AI_URL = process.env.AI_URL ?? "http://127.0.0.1:8000";
 const TIMEOUT = 60_000, POLL_TIMEOUT = 5_000;
 
@@ -93,14 +100,15 @@ export async function ai(app: FastifyInstance) {
       rows(`SELECT count(*)::int AS searches, count(*) FILTER (WHERE results = 0)::int AS zero, count(*) FILTER (WHERE clicked_rank IS NOT NULL)::int AS clicks,
                    avg((results = 0)::int)::float AS zero_rate, avg((clicked_rank IS NOT NULL)::int)::float AS click_rate,
                    avg(CASE WHEN clicked_rank IS NULL THEN 0 ELSE 1.0 / clicked_rank END)::float AS click_mrr,
-                   percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
-            FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days'`, [req.user]),
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95,
+                   (SELECT count(*)::int FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND ${TESTED}) AS left_out
+            FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND NOT ${TESTED}`, [req.user, ...LEAVE_OUT]),
       rows(`SELECT DISTINCT ON (suite) suite, config, metrics, failures, created_at FROM eval_runs ORDER BY suite, id DESC`),
       rows(`SELECT d.stage, count(*)::int AS n FROM documents d WHERE ${VISIBLE} GROUP BY 1`, [req.user]),
-      rows(`SELECT query, count(*)::int AS n, max(results) AS results FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days'
-            GROUP BY query HAVING bool_and(clicked_rank IS NULL) ORDER BY max(results) = 0 DESC, 2 DESC LIMIT 50`, [req.user]),
+      rows(`SELECT query, count(*)::int AS n, max(results) AS results FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND NOT ${TESTED}
+            GROUP BY query HAVING bool_and(clicked_rank IS NULL) ORDER BY max(results) = 0 DESC, 2 DESC LIMIT 50`, [req.user, ...LEAVE_OUT]),
       rows(`SELECT query, count(*)::int AS n, count(*) FILTER (WHERE clicked_rank IS NOT NULL)::int AS clicks, max(results) AS results, max(created_at) AS last
-            FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' GROUP BY query ORDER BY 2 DESC, 1 LIMIT 20`, [req.user]),
+            FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND NOT ${TESTED} GROUP BY query ORDER BY 2 DESC, 1 LIMIT 20`, [req.user, ...LEAVE_OUT]),
       rows(`SELECT kind, count(*)::int AS n, avg(accepted::int)::float AS accepted, avg(((probability >= 0.5) = final)::int) FILTER (WHERE NOT accepted AND final IS NOT NULL)::float AS agreement
             FROM decisions WHERE created_at > now() - interval '30 days' GROUP BY 1`),
       rows(`SELECT d.id, d.title, d.error, d.failed_stage, d.attempts, d.updated_at FROM documents d WHERE ${VISIBLE} AND d.stage = 'failed' ORDER BY d.updated_at DESC LIMIT 50`, [req.user]),

@@ -104,7 +104,7 @@ function Answers({ q }: { q: Quality }) {
       state={<p className="quiet">{questionCount(run)}, run {when(run.created_at)}. <Reviewed run={run} /></p>}
       figures={<>
         <Stat name="Cites the right page" value={rate(m["cites the right page"])} sub={sub("cites the right page")} note={DEFINE.cites} />
-        <Stat name="Statements supported" value={rate(m["statements supported"])} note={DEFINE.supported} />
+        <Stat name="Statements supported" value={rate(m["statements supported"])} sub={`in the answers to ${questionCount(run)}`} note={DEFINE.supported} />
         <Stat name="Declines when it should" value={rate(m["declines when it should"])} sub={sub("declines when it should")} note={DEFINE.declines} />
         <Stat name="Typical time" value={millis(m.p50_ms)} />
       </>}

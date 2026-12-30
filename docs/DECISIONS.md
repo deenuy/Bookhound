@@ -202,3 +202,13 @@ What was left out of all three:
 - The table of a briefing said "Not covered" for the benefit of the very thing that was asked for, while a checked reason above it named one. Code now puts that reason there, with its pages. Between two options from the books the reason has to name the option. Without such a reason the entry stays open.
 
 What was left out: a looser check for the entries of the table. The refused entries promised complete coverage, and no page did.
+
+**66. Whether a question was understood is shown at once, and judged only by a person.** The Quality page had figures for the passages and the statements, and none for the step before them: what was asked for, and whose words. Precision and recall need the right result, and for a question of a reader only the reader knows it.
+
+- Each answer shows what it was taken for and which author or book was found. That is what the code decided, and not a score.
+- Review answers asks for both, without showing first what the code had chosen, because a person who sees it tends to agree. Two columns of `reviews` keep it, and each may stay empty. An answer without a label is in no figure.
+- "Intent accuracy" came from the error analyst, by whether the planning step failed. A plan can fail for other reasons, so the labels took its place. The analyst's finding stays where it was.
+- Precision and recall are shown for each kind, as counts until there are enough of them. One figure for all kinds would hide a kind that is never seen.
+- Asking again in much the same words, and going to another agent, are counted without a target. Either can have a good reason.
+- "Citation precision" is now "Statements backed by a source", and what was taken out counts too. Before, an answer looked better the more was removed from it.
+- Test searches can be left out by their time. A column in the table of searches would mark them as well, and was not needed for that.

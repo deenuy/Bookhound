@@ -11,7 +11,7 @@ export type Suite = {
 };
 
 export type Quality = {
-  search: { searches: number; zero: number; clicks: number; zero_rate: number | null; click_rate: number | null; click_mrr: number | null; p50: number | null; p95: number | null };
+  search: { searches: number; zero: number; clicks: number; zero_rate: number | null; click_rate: number | null; click_mrr: number | null; p50: number | null; p95: number | null; /** Test searches that a setting leaves out of all figures */ left_out: number };
   queries: { query: string; n: number; clicks: number; results: number; last: string }[];
   missed: { query: string; n: number; results: number }[];
   evals: Suite[];
@@ -23,13 +23,15 @@ export type Quality = {
   checked_at: string | null;
 };
 
-export type Goal = { dimension: string; name: string; goal: number | null; more: boolean; unit: "share" | "score" | "ms"; value: number | null; n: number; source: string | null; at: string | null; needs: string | null;
+export type Goal = { dimension: string; name: string; goal: number | null; more: boolean; unit: "share" | "score" | "ms"; value: number | null; /** How many of the n cases, when that was counted */ part: number | null; n: number; source: string | null; at: string | null; needs: string | null;
   state: "met" | "missed" | "few" | "baseline" | "missing" };
 type Verdicts = Record<string, { pass: number; fail: number; unclear: number }>;
 export type Evaluator = { name: "analyst" | "judge"; model: string | null; done: number; failed: number; skipped: number; verdicts: Verdicts; accepted: [number, number]; caught: [number, number]; step_right: [number, number] | null };
-export type Scorecard = { goals: Goal[]; days: number; enough: number; evaluators: null | { answers: number; evaluators: Evaluator[]; differ: [number, number]; steps: [string, number][]; failures: [string, number][] }; unsent: number; kinds: Kinds; compared: Compared[] };
+export type Scorecard = { goals: Goal[]; days: number; enough: number; evaluators: null | { answers: number; evaluators: Evaluator[]; differ: [number, number]; steps: [string, number][]; failures: [string, number][] }; unsent: number; kinds: Kinds; understood: Understood; compared: Compared[] };
+/** What Bookhound took a question for against what the reader said on Review answers. Precision is right of said, recall is right of meant. */
+export type Understood = { intent: { labelled: number; right: number; kinds: { kind: string; right: number; said: number; meant: number }[] }; named: { labelled: number; right: number; found: number; said: number; meant: number } };
 /** The reader's answers by label. Answers from before the labels are in `answers` and not in `labelled`. */
-export type Kinds = { answers: number; labelled: number; stopped: number; counts: Record<"outcome" | "intent" | "topic" | "failure" | "outlier", [string, number][]>; refused_by_intent: [string, number, number][] };
+export type Kinds = { answers: number; labelled: number; stopped: number; counts: Record<"answer_kind" | "named" | "outcome" | "intent" | "topic" | "failure" | "outlier", [string, number][]>; refused_by_intent: [string, number, number][] };
 /** Two runs of the same test questions. A question passed when it did so in most of its runs. */
 export type Compared = { suite: string; questions: number; times: number; before: string; now: string; worse: string[]; better: string[]; passed: [number, number]; changed: string[]; same_library: boolean; verdict: "look" | "ok" };
 
@@ -39,6 +41,25 @@ export const target = (g: Goal) => (g.goal === null ? "Set from the baseline" : 
 export const GOAL_STATES: Record<Goal["state"], { words: string; tone: "ok" | "warn" | "none" }> = {
   met: { words: "Target met", tone: "ok" }, missed: { words: "Target missed", tone: "warn" }, few: { words: "Too few to judge", tone: "none" }, baseline: { words: "Baseline, no target yet", tone: "none" }, missing: { words: "Not measured", tone: "none" },
 };
+/** The cases behind a value, so that a percentage never stands alone. */
+export const cases = (g: Goal) => (g.value === null ? "" : g.part !== null ? of(g.part, g.n) : g.unit === "share" || g.unit === "score" ? `over ${g.n.toLocaleString()}` : plural(g.n, "case"));
+/** What a question can ask for, by the names in ai/bookhound/agent/kinds.py. One list for each who answers, because an agent has kinds of its own. */
+export const KINDS: Record<string, Record<string, string>> = {
+  "": { topical: "An explanation of a subject", definition: "What a term means", comparison: "A comparison", author_scoped: "What an author says", known_item: "Something in one book", summarize_doc: "A summary of a book or chapter",
+    navigational: "A list of books", unanswerable: "Nothing a book can answer", chit_chat: "Small talk" },
+  coach: { spoken: "An answer to say aloud", spoken_design: "A design to say aloud", spoken_versus: "A comparison to say aloud" },
+  exec: { brief: "A briefing for a decision", brief_case: "A case to win a board over", brief_explained: "A briefing that explains", brief_risks: "A briefing on risks" },
+};
+const KIND_NAMES: Record<string, string> = { ...Object.assign({}, ...Object.values(KINDS)), marks: "Marks for a reply" };
+/** The two lengths of a spoken answer are one kind. */
+export const kindOf = (code: string) => code.replace(/_long$/, "");
+export const kindName = (code: string | null) => (code ? KIND_NAMES[kindOf(code)] ?? code.replaceAll("_", " ") : "not recorded");
+/** Whose words were asked for. An answer from before this was kept has a name or nothing. */
+export const namedAs = (a: { named: string | null; names: string[] }) => (a.names.length ? a.names.join(", ") : a.named === "asked_back" ? "asked you which one" : a.named === "not_found" ? "not in your library" : a.named === null ? "not recorded" : "nobody named");
+export const AGENTS: Record<string, string> = { "": "Ask Bookhound", coach: "Interview Coach", exec: "Executive Advisor" };
+const FOLLOWS: Record<string, string> = { again: "much the same words as before", handed: "went to another agent" };
+export const followed = (code: string) => FOLLOWS[code] ?? null;
+
 /** Where the right page of one question stood, as hits at several depths. Null is a page that was nowhere in the first 30. */
 export const DEPTHS = [6, 10, 20, 30];
 export const atDepth = (rank: number | null | undefined) => ({ hits: DEPTHS.map((d) => (rank != null && rank <= d ? 1 : 0)), reciprocal: rank ? (1 / rank).toFixed(3) : "0" });
@@ -62,9 +83,11 @@ export const when = (at: string) => new Date(at).toLocaleString(undefined, { dat
 export const suite = (q: Quality, name: string) => q.evals.find((e) => e.suite === name);
 export const count = (q: Quality, stage: string) => q.stages.find((s) => s.stage === stage)?.n ?? 0;
 
+export const leftOut = (n: number) => (n ? `${plural(n, "test search", "test searches")} left out` : undefined);
+
 /** What each figure is. Shown in the note beside it, so the reader does not have to know the term. */
 export const DEFINE = {
-  searches: "Searches you made in the last 30 days.",
+  searches: "Searches you made in the last 30 days. Test searches that the settings name are left out.",
   clickThrough: "Share of searches that were followed by a click on a result. A search with no click is not a failure by itself.",
   zeroResults: "Share of searches that found nothing at all. A search with results and no click is counted in the other figure only.",
   typical: "P50, the median: half of the searches were answered faster than this.",
@@ -272,9 +295,12 @@ export const DEV = {
 } as const;
 
 export type RunRow = { id: string; question: string; at: string; ms: number | null; tokens_in: number; tokens_out: number; calls: number; calls_failed: number; claims: number | null; supported: number | null;
-  failure: string; outcome: string | null; outlier: string | null; measured: Record<string, number | boolean>; vote: number; reasons: string[]; reviewed: boolean | null; personal: boolean; version: string | null; trace: string | null };
-export type Conversation = { id: string; session: string | null; answers: number; tokens_in: number; tokens_out: number; claims: number; supported: number; slowest: number | null; up: number; down: number; failures: string[]; list: RunRow[] };
-export type Conversations = { total: number; page: number; conversations: Conversation[] };
+  failure: string; outcome: string | null; outlier: string | null; measured: Record<string, number | boolean>; vote: number; reasons: string[]; reviewed: boolean | null; personal: boolean; version: string | null; trace: string | null;
+  kind: string | null; named: string | null; names: string[]; withdrawn: number; persona: string; meant: string | null; follows: string };
+export type Conversation = { id: string; session: string | null; answers: number; tokens_in: number; tokens_out: number; claims: number; supported: number; withdrawn: number; slowest: number | null; up: number; down: number; failures: string[]; list: RunRow[] };
+/** The last 30 days in counts. `later` are the questions after the first one of a conversation. */
+export type Flow = { questions: number; later: number; again: number; handed: number; asked_back: number };
+export type Conversations = { total: number; page: number; flow: Flow | null; conversations: Conversation[] };
 
 /** The scores that code gives an answer, by their names in ai/bookhound/measures.py. Citation support is left out: it is "statements backed" as a share. */
 export const MEASURES: Record<string, string> = {
@@ -282,7 +308,8 @@ export const MEASURES: Record<string, string> = {
   format_compliance: "Right form for the question", cells_withdrawn: "Table entries withdrawn",
 };
 export const measure = (v: number | boolean) => (v === true ? "yes" : v === false ? "no" : v.toLocaleString());
-export const backed = (x: { claims: number | null; supported: number | null }) => (x.claims ? of(x.supported ?? 0, x.claims) : "none to check");
+/** Of all statements that were written. Those taken out because no passage backed them count too, or an answer would look better the more was removed. */
+export const backed = (x: { claims: number | null; supported: number | null; withdrawn: number }) => (x.claims !== null && x.claims + x.withdrawn > 0 ? of(x.supported ?? 0, x.claims + x.withdrawn) + (x.withdrawn ? `, ${x.withdrawn} taken out` : "") : "none to check");
 const RESULTS: Record<string, { words: string; tone: "ok" | "warn" | "problem" | "none" }> = {
   none: { words: "No fault found", tone: "ok" }, unsupported: { words: "Unsupported statement", tone: "warn" }, wrong_author: { words: "Wrong credit", tone: "problem" },
   not_finished: { words: "Check did not finish", tone: "warn" }, stopped: { words: "No answer", tone: "problem" }, running: { words: "Being answered", tone: "none" },

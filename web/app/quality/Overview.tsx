@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { useState } from "react";
-import { attention, DEFINE, millis, mixedMissed, of, plural, readiness, share, type Item, type Quality, type Readiness } from "./model";
+import { attention, DEFINE, leftOut, millis, mixedMissed, of, plural, readiness, share, type Item, type Quality, type Readiness } from "./model";
 import { Badge, Stat } from "./parts";
 
 /** The four figures that answer "how well is search doing?", each with the count behind it. */
@@ -11,7 +11,7 @@ export function MetricSummary({ q }: { q: Quality }) {
   if (!s.searches) return <p className="quiet">No searches in the last 30 days, so there is nothing to measure yet.</p>;
   return (
     <dl className="qp-stats">
-      <Stat name="Searches" value={s.searches.toLocaleString()} note={DEFINE.searches} />
+      <Stat name="Searches" value={s.searches.toLocaleString()} sub={leftOut(s.left_out)} note={DEFINE.searches} />
       <Stat name="Click-through rate" value={share(s.clicks, s.searches)} sub={`${of(s.clicks, s.searches)} led to a click`} note={DEFINE.clickThrough} />
       <Stat name="Zero-result rate" value={share(s.zero, s.searches)} sub={`${of(s.zero, s.searches)} found nothing`} note={DEFINE.zeroResults} />
       <Stat name="Typical response time" value={millis(s.p50)} sub={`Slowest 5%: ${millis(s.p95)}`} note={DEFINE.typical} />

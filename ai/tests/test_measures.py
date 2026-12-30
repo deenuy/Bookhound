@@ -1,6 +1,8 @@
 """The scores of an answer and the scorecard: what happened is measured, and what nobody measured stays empty."""
 import random
+import re
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -65,7 +67,7 @@ def answers():
 def test_the_scorecard_counts_only_the_readers_own_answers(library, answers):
     card = measures.scorecard("score-ann")
     by = {g["name"]: g for g in card["goals"]}
-    assert (by["Citation precision"]["value"], by["Citation precision"]["n"]) == (.9, 20) and by["Unsupported answer rate"]["value"] == .5
+    assert (by[measures.BACKED]["value"], by[measures.BACKED]["part"], by[measures.BACKED]["n"]) == (.9, 18, 20) and by["Unsupported answer rate"]["value"] == .5
     assert (by["Valid tool calls"]["value"], by["Valid tool calls"]["n"]) == (.5, 2) and (by["Recoverable failure recovery"]["value"], by["Recoverable failure recovery"]["n"]) == (1, 1)
     assert 1000 < by["P95 agent answer latency"]["value"] <= 3000 and by["P95 agent answer latency"]["state"] == "baseline"
     assert by["Valid tool calls"]["state"] == "few"  # two cases are shown and not judged
@@ -74,7 +76,7 @@ def test_the_scorecard_counts_only_the_readers_own_answers(library, answers):
 def test_what_nobody_measured_is_empty_and_says_what_it_needs(library):
     card = measures.scorecard("score-nobody")
     by = {g["name"]: g for g in card["goals"]}
-    for name in ("Intent accuracy", "Evidence coverage", "Citation precision", "P95 search latency"):
+    for name in ("Intent accuracy", "Evidence coverage", measures.BACKED, "P95 search latency"):
         assert by[name]["value"] is None and by[name]["state"] == "missing" and by[name]["needs"]
     assert card["evaluators"] is None  # they are off, which is not the same as having found nothing
 
@@ -119,7 +121,66 @@ def test_the_outcome_of_the_evaluators_is_the_readers_own(library, answers):
     card = measures.scorecard("score-ann")
     o, intent = card["evaluators"], next(g for g in card["goals"] if g["name"] == "Intent accuracy")
     assert o["answers"] == 1 and o["evaluators"][0]["step_right"] == [1, 1] and o["evaluators"][1]["caught"] == [1, 1]  # Ben's answer is not counted for Ann
-    assert (intent["value"], intent["n"]) == (0, 1)
+    assert intent["value"] is None  # a plan that failed says nothing about what was asked for. Only the reader does
+
+
+def test_what_was_taken_out_of_an_answer_still_counts(library, answers):
+    db.rows("""UPDATE agent_runs SET checks = checks || '{"withdrawn": [{"text": "x"}, {"text": "y", "of": "diagram"}]}' WHERE id=%s""", (answers[0],))
+    backed = next(g for g in measures.scorecard("score-ann")["goals"] if g["name"] == measures.BACKED)
+    assert (backed["part"], backed["n"]) == (18, 22)
+
+
+def test_names_are_the_same_when_a_person_writes_less_of_them():
+    same = measures.same_names
+    assert same("Gardener", ["Ann Gardener"]) and same("gardener; Baker", ["Tom Baker", "Ann Gardener"]) and same("", [])
+    assert not same("Gardener", []) and not same("", ["Ann Gardener"]) and not same("Baker", ["Ann Gardener"])
+    assert not same("Gardener", ["Ann Gardener", "Tom Baker"]) and not same("Ann; Gardener", ["Ann Gardener"])  # two people are not one
+
+
+def test_understanding_is_counted_from_the_readers_labels_only(library, answers):
+    assert measures.understanding("score-ann") == {"intent": {"labelled": 0, "right": 0, "kinds": []}, "named": {"labelled": 0, "right": 0, "found": 0, "said": 0, "meant": 0}}
+    said = lambda run, kind, named, **more: db.rows("UPDATE agent_runs SET checks = checks || %s WHERE id=%s", (Jsonb({"labels": {"answer_kind": kind, "named": named, "intent": "library"}} | more), run))  # noqa: E731
+    meant = lambda run, kind, named: db.rows("INSERT INTO reviews (run_id, good, kind, named) VALUES (%s, true, %s, %s)", (run, kind, named))  # noqa: E731
+    said(answers[0], "comparison", "known", authors=["Ann Gardener"]), said(answers[1], "comparison", "none"), said(answers[2], "topical", "none")
+    meant(answers[0], "comparison", "Gardener"), meant(answers[1], "definition", "Tom Baker"), meant(answers[2], "topical", "")
+    u = measures.understanding("score-ann")
+    assert u["intent"] == {"labelled": 2, "right": 1, "kinds": [{"kind": "comparison", "right": 1, "said": 2, "meant": 1}, {"kind": "definition", "right": 0, "said": 0, "meant": 1}]}
+    assert u["named"] == {"labelled": 2, "right": 1, "found": 1, "said": 1, "meant": 2}  # Ben's label is not Ann's
+    goal = next(g for g in measures.scorecard("score-ann")["goals"] if g["name"] == "Intent accuracy")
+    assert (goal["value"], goal["n"], goal["state"]) == (.5, 2, "few")
+
+
+def test_the_two_lengths_of_a_spoken_answer_are_one_kind(library, answers):
+    db.rows("""UPDATE agent_runs SET checks = checks || '{"labels": {"answer_kind": "spoken_long"}}' WHERE id=%s""", (answers[0],))
+    db.rows("INSERT INTO reviews (run_id, good, kind) VALUES (%s, true, 'spoken')", (answers[0],))
+    assert measures.understanding("score-ann")["intent"]["right"] == 1
+
+
+def test_every_kind_that_a_person_can_choose_is_one_that_the_code_knows():
+    api, web = ((Path(__file__).parents[2] / p).read_text() for p in ("api/src/reviews.ts", "web/app/quality/model.ts"))
+    from bookhound.agent import kinds
+    known = {k.removesuffix("_long") for k in kinds.KINDS} - {"marks"}
+    listed = set(re.findall(r'"(\w+)"', api.split("export const KINDS = [")[1].split("]")[0]))
+    assert listed == known and all(re.search(rf"\b{k}: \"", web) for k in known)
+
+
+def test_times_to_leave_out_are_read_and_a_wrong_one_leaves_nothing_out(monkeypatch):
+    read = lambda text: (monkeypatch.setattr(measures, "settings", lambda: SimpleNamespace(quality_leave_out=text)), measures.left_out())[1]  # noqa: E731
+    assert read("") == ([], []) and read("yesterday") == ([], []) and read("2026-01-31T08:00Z") == ([], [])
+    starts, ends = read("2026-01-31T08:00Z/2026-01-31T08:30Z, nonsense/x, 2026-02-01T10:00+01:00/2026-02-01T11:00+01:00")
+    assert len(starts) == 2 and (ends[0] - starts[0]).seconds == 1800 and (starts[1].astimezone(UTC).hour, ends[1].astimezone(UTC).hour) == (9, 10)
+
+
+def test_test_searches_are_left_out_of_the_search_time_and_stay_where_they_are(library, monkeypatch):
+    add = lambda at, ms: db.rows("INSERT INTO searches (id, user_id, query, mode, results, latency_ms, created_at) VALUES (%s, 'score-cat', 'q', 'hybrid', 1, %s, %s)", (uuid.uuid4(), ms, at))  # noqa: E731
+    now = datetime.now(UTC)
+    try:
+        add(now - timedelta(hours=1), 100), add(now - timedelta(hours=5), 9000)
+        monkeypatch.setattr(measures, "left_out", lambda: ([now - timedelta(hours=6)], [now - timedelta(hours=4)]))
+        speed = next(g for g in measures.scorecard("score-cat")["goals"] if g["name"] == "P95 search latency")
+        assert (speed["value"], speed["n"]) == (100, 1) and db.one("SELECT count(*)::int AS n FROM searches WHERE user_id='score-cat'")["n"] == 2
+    finally:
+        db.rows("DELETE FROM searches WHERE user_id='score-cat'")
 
 
 def labels(topics=(), ms=1000, **over):
@@ -129,9 +190,14 @@ def labels(topics=(), ms=1000, **over):
 def test_labels_say_only_what_code_can_tell():
     refused, wrong = {"answered": False, "unsupported": []}, {"answered": True, "unsupported": [{"reason": "has no citation"}, {"reason": "the cited passage is not by X and does not name them"}]}
     assert labels([["search", "ai"], ["search"], ["law"]])["topic"] == "search" and labels([["search"], ["law"]])["topic"] == "unclear" and labels()["topic"] == "unclear"
-    assert labels(checks=refused) | {"topic": ""} == {"topic": "", "intent": "library", "outcome": "refused", "failure": "none", "outlier": "none"}  # to refuse can be right
+    assert labels(checks=refused) | {"topic": ""} == {"topic": "", "named": "none", "intent": "library", "outcome": "refused", "failure": "none", "outlier": "none"}  # to refuse can be right
     assert labels(checks=wrong)["failure"] == "wrong_author" and labels(checks={"answered": True, "complete": False})["failure"] == "not_finished" and labels()["failure"] == "unsupported"
     assert labels(ms=measures.SLOW + 1)["outlier"] == "slow" and labels(rounds=3)["outlier"] == "all_rounds" and labels(gaps=["x"])["outcome"] == "partly"
+
+
+def test_a_label_says_whether_a_name_was_found():
+    named = lambda status: labels(named=SimpleNamespace(status=status, titles=[], documents=[]))["named"]  # noqa: E731
+    assert [named(s) for s in ("known", "ask", "unknown")] == ["known", "asked_back", "not_found"] and labels()["named"] == "none"
 
 
 def test_an_answer_keeps_what_made_it_and_where_each_passage_came_from(library):

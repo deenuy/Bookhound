@@ -4,6 +4,7 @@ The picture on the Ingestion page, the scorecard on the Quality page and the sco
 A value that nobody has measured is None and says what it needs. It is never a zero, and a goal is never shown as a result.
 """
 from collections import Counter
+from datetime import datetime
 
 from . import db, evaluate, outbox
 from .config import settings
@@ -34,7 +35,8 @@ SCORES = {
     "false_refusal": ("", "test", "The library holds the answer, and the reader was told that it does not."),
     "topic": ("", "answer", "What most of the cited books are about, or unclear. Never a guess."),
     "intent": ("", "answer", "Asked for an author's words, about one document that was open or named, or about the whole library."),
-    "answer_kind": ("", "answer", "Which form of answer the question asks for, such as a comparison, a definition or a list of books."),
+    "answer_kind": ("", "answer", "What the question was taken to ask for, such as a comparison, a definition or a list of books. It decides the form of the answer."),
+    "named": ("", "answer", "Whether an author or a book was named: known, asked back because several fit, not found, or none."),
     "outcome": ("", "answer", "Answered, partly, refused, a question back to the reader, or the marks for a reply to the interviewer. To refuse can be right."),
     "failure": ("", "answer", "The first fault that code can prove: a wrong credit, an unsupported statement, or a check that did not finish."),
     "outlier": ("", "answer", "Unusual, which is not the same as wrong: slow, or every round was used."),
@@ -59,6 +61,7 @@ STEPS = {
     "verify": "Checks that each citation exists, that a person who is named is in the cited books, and that the passage supports the statement.",
 }
 
+BACKED = "Statements backed by a source"
 # dimension, measure, goal, whether more is better, unit. The goals are proposals: none of them was derived from a measurement.
 GOALS = [
     ("Understanding", "Intent accuracy", .95, True, "share"), ("Understanding", "Author resolution accuracy", .97, True, "share"),
@@ -66,7 +69,7 @@ GOALS = [
     ("Retrieval", "Known-book hit rate@5", .98, True, "share"), ("Retrieval", "Passage recall@20", .90, True, "share"),
     ("Ranking", "nDCG@10", .85, True, "score"), ("Ranking", "Author search MRR@5", .95, True, "score"),
     ("Agent", "Valid tool calls", 1.0, True, "share"), ("Agent", "Recoverable failure recovery", .80, True, "share"),
-    ("Generation", "Citation precision", .98, True, "share"), ("Generation", "Format compliance", .95, True, "share"), ("Generation", "Evidence coverage", .90, True, "share"),
+    ("Generation", BACKED, .98, True, "share"), ("Generation", "Format compliance", .95, True, "share"), ("Generation", "Evidence coverage", .90, True, "share"),
     ("Reliability", "False refusal rate", .05, False, "share"), ("Reliability", "Unsupported answer rate", .02, False, "share"),
     ("Performance", "P95 search latency", 3000, False, "ms"), ("Performance", "P95 agent answer latency", None, False, "ms"),
 ]
@@ -74,7 +77,7 @@ ENOUGH = 30  # below this many cases a value is shown, and not judged
 DAYS = 30
 LOOKUPS = "Names and titles taken from the catalogue"
 NEEDS = {
-    "Intent accuracy": "Answers that the error analyst has read. JUDGE_MODEL turns it on.",
+    "Intent accuracy": "Answers where you said what you had asked for, on Review answers.",
     "Evidence coverage": "Test questions that list every page a full answer needs.",
 }
 
@@ -100,6 +103,7 @@ def of_run(state: dict, calls: tuple[int, int] = (0, 0)) -> dict[str, bool | flo
     return out
 
 
+NAMED = {"known": "known", "ask": "asked_back", "unknown": "not_found"}  # authors.Named.status in the words of a label
 SLOW = 120_000  # milliseconds. A fixed limit, because a statistical one needs far more answers
 
 
@@ -112,6 +116,7 @@ def labels(state: dict, topics: list[list[str]], ms: int) -> dict[str, str]:
     return {"topic": counted[0][0] if clear else "unclear",
             "intent": "author" if named and not named.titles else "document" if named or scope.document_id else "library",
             **({"answer_kind": state["kind"]} if state.get("kind") else {}),
+            "named": NAMED.get(named.status, "none") if named else "none",
             "outcome": "asked_back" if checks.get("asked_back") else "outside" if checks.get("outside") else "marked" if checks.get("marked") else "refused" if not checks["answered"] else "partly" if state.get("gaps") else "answered",
             "failure": "wrong_author" if any(r.startswith("the cited passage is not by") for r in reasons) else "unsupported" if reasons else "not_finished" if checks.get("complete") is False else "none",
             "outlier": "slow" if ms > SLOW else "all_rounds" if state.get("rounds", 0) > 2 else "none"}
@@ -123,7 +128,7 @@ def kinds(user: str) -> dict:
                        WHERE user_id=%s AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '{DAYS} days' AND (answer IS NOT NULL OR created_at < now() - interval '10 minutes')""", (user,))  # one that still runs is not one that stopped
     known = [r["labels"] for r in rows if r["labels"]]
     return {"answers": len(rows), "labelled": len(known), "stopped": sum(r["stopped"] for r in rows),
-            "counts": {k: Counter(x[k] for x in known).most_common() for k in ("outcome", "intent", "topic", "failure", "outlier")},
+            "counts": {k: Counter(x[k] for x in known if k in x).most_common() for k in ("answer_kind", "named", "outcome", "intent", "topic", "failure", "outlier")},
             "refused_by_intent": [[k, sum(x["intent"] == k and x["outcome"] == "refused" for x in known), n] for k, n in Counter(x["intent"] for x in known).most_common()]}
 
 
@@ -133,20 +138,62 @@ def plans(run: str) -> tuple[int, int]:
     return r["good"], r["n"]
 
 
+def left_out() -> tuple[list[datetime], list[datetime]]:
+    """The times of the test searches in QUALITY_LEAVE_OUT, as starts and ends. A part that can not be read leaves nothing out."""
+    spans = []
+    for part in settings().quality_leave_out.split(","):
+        try:
+            start, end = (datetime.fromisoformat(x.strip()).astimezone() for x in part.split("/"))
+        except ValueError:
+            continue
+        spans.append((start, end))
+    return [a for a, _ in spans], [b for _, b in spans]
+
+
+NOT_LEFT_OUT = "NOT EXISTS (SELECT 1 FROM unnest(%s::timestamptz[], %s::timestamptz[]) AS t(a, b) WHERE created_at >= a AND created_at < b)"
+
+
+def same_names(meant: str, found: list[str]) -> bool:
+    """Whether a person and the code mean the same people or books. "Gardener" is "Ann Gardener", and several names are divided by a semicolon."""
+    from .agent.authors import words
+    want, have = [set(w) for x in meant.split(";") if (w := words(x))], [set(words(x)) for x in found]
+    for w in want:
+        if not (fits := next((h for h in have if w <= h), None)):
+            return False
+        have.remove(fits)
+    return not have
+
+
+def understanding(user: str) -> dict:
+    """What a question was taken to ask for, and whose words, against what the reader said on Review answers. Only a person can tell this, so without a label there is no figure.
+    Precision is `right` of `said`: how often Bookhound was right when it chose this. Recall is `right` of `meant`: how many of these it saw. They are sent as counts, because there are few."""
+    rows = db.rows("""SELECT v.kind, v.named, r.checks->'labels'->>'answer_kind' AS said, r.checks->'labels'->>'named' AS status, r.checks->'labels'->>'intent' AS scope,
+                             coalesce(r.checks->'authors', r.checks->'books', '[]') AS found
+                      FROM reviews v JOIN agent_runs r ON r.id = v.run_id WHERE r.user_id=%s AND r.checks ? 'labels' AND (v.kind IS NOT NULL OR v.named IS NOT NULL)""", (user,))
+    kinds_ = [(r["said"].removesuffix("_long"), r["kind"]) for r in rows if r["kind"] and r["said"]]
+    said, meant, right = Counter(s for s, _ in kinds_), Counter(m for _, m in kinds_), Counter(s for s, m in kinds_ if s == m)
+    # An older answer may have been limited to an author without keeping who it was, so it can not be compared.
+    names = [r for r in rows if r["named"] is not None and (r["status"] or r["found"] or r["scope"] != "author")]
+    ok = [same_names(r["named"], r["found"]) for r in names]
+    return {"intent": {"labelled": len(kinds_), "right": right.total(), "kinds": [{"kind": k, "right": right[k], "said": said[k], "meant": meant[k]} for k in sorted(said.keys() | meant.keys(), key=lambda k: (-meant[k], k))]},
+            "named": {"labelled": len(names), "right": sum(ok), "found": sum(o and bool(r["found"]) for o, r in zip(ok, names)), "said": sum(bool(r["found"]) for r in names), "meant": sum(bool(r["named"]) for r in names)}}
+
+
 def scorecard(user: str) -> dict:
     """Every goal with its value now: from this reader's own answers and searches, or from the last test."""
     tests = {r["suite"]: r for r in db.rows("SELECT DISTINCT ON (suite) suite, config, metrics, created_at FROM eval_runs WHERE suite IN ('retrieval', 'answers', 'lookups') ORDER BY suite, id DESC")}
     runs = db.one(f"""SELECT count(*) FILTER (WHERE m ? 'recovery_success')::int AS second, count(*) FILTER (WHERE (m->>'recovery_success')::boolean)::int AS recovered,
                              count(*) FILTER (WHERE m ? 'format_compliance')::int AS formed, count(*) FILTER (WHERE (m->>'format_compliance')::boolean)::int AS fitting,
-                             coalesce(sum(claims) FILTER (WHERE whole), 0)::int AS claims, coalesce(sum(supported) FILTER (WHERE whole), 0)::int AS supported,
+                             coalesce(sum(claims) FILTER (WHERE whole), 0)::int AS claims, coalesce(sum(supported) FILTER (WHERE whole), 0)::int AS supported, coalesce(sum(withdrawn) FILTER (WHERE whole), 0)::int AS withdrawn,
                              count(*) FILTER (WHERE whole)::int AS checked, count(*) FILTER (WHERE whole AND supported < claims)::int AS unsupported,
                              count(latency_ms)::int AS timed, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
                       FROM (SELECT latency_ms, coalesce(checks->'measured', '{{}}') AS m, (checks->>'claims')::int AS claims, (checks->>'supported')::int AS supported,
+                                   jsonb_array_length(coalesce(checks->'withdrawn', '[]')) AS withdrawn,
                                    coalesce((checks->>'complete')::boolean AND (checks->>'claims')::int > 0, false) AS whole
                             FROM agent_runs WHERE user_id=%s AND answer IS NOT NULL AND NOT coalesce((checks->>'asked_back')::boolean, false) AND checks->>'outside' IS NULL AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '{DAYS} days') r""", (user,))
     calls = db.one(f"""SELECT count(*) FILTER (WHERE m.ok)::int AS good, count(*)::int AS n FROM model_calls m JOIN agent_runs r ON r.id = m.run_id
                        WHERE r.user_id=%s AND m.purpose IN ('plan', 'reflect') AND m.created_at > now() - interval '{DAYS} days'""", (user,))
-    search = db.one(f"SELECT count(*)::int AS n, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95 FROM searches WHERE user_id=%s AND created_at > now() - interval '{DAYS} days'", (user,))
+    search = db.one(f"SELECT count(*)::int AS n, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95 FROM searches WHERE user_id=%s AND created_at > now() - interval '{DAYS} days' AND {NOT_LEFT_OUT}", (user, *left_out()))
 
     def tested(suite: str, key: str, size: str, source: str, mode: str | None = None) -> dict:
         r = tests.get(suite)
@@ -156,31 +203,29 @@ def scorecard(user: str) -> dict:
         return {"value": m[key], "n": r["config"].get(size) or 0, "source": source + (", some not reviewed by a person" if r["config"].get("unreviewed") else ""), "at": r["created_at"]}
 
     def counted(part: int, whole: int, source: str) -> dict:
-        return {"value": part / whole, "n": whole, "source": source} if whole else {"needs": "None yet in your last 30 days."}
+        return {"value": part / whole, "part": part, "n": whole, "source": source} if whole else {"needs": "None yet in your last 30 days."}
 
-    plan = db.one(f"""SELECT count(*)::int AS n, count(*) FILTER (WHERE step IS DISTINCT FROM 'plan')::int AS good FROM (
-                        SELECT DISTINCT ON (e.run_id) e.step, e.verdicts FROM evaluations e JOIN agent_runs r ON r.id=e.run_id
-                        WHERE r.user_id=%s AND e.evaluator='analyst' AND e.status='done' AND e.created_at > now() - interval '{DAYS} days' ORDER BY e.run_id, e.created_at DESC) x
-                      WHERE verdicts->>'acceptable' <> 'unclear'""", (user,))
+    understood = understanding(user)
+    intent = understood["intent"]
     checker = "Your answers, as the checking model sees them"
     values = {
         "Author resolution accuracy": tested("lookups", "author resolved", "names", LOOKUPS), "Typo recovery rate": tested("lookups", "slip recovered", "slips", LOOKUPS),
         "Known-book hit rate@5": tested("lookups", "title in top 5", "titles", LOOKUPS), "Author search MRR@5": tested("lookups", "author search mrr@5", "names", LOOKUPS),
         "Passage recall@20": tested("retrieval", "recall@20", "questions", "Test questions", "hybrid"), "nDCG@10": tested("retrieval", "ndcg@10", "questions", "Test questions", "hybrid"),
-        **({"Intent accuracy": counted(plan["good"], plan["n"], "Your answers, as the error analyst sees them")} if plan["n"] else {}),
+        **({"Intent accuracy": counted(intent["right"], intent["labelled"], "Your answers, compared with what you said on Review answers")} if intent["labelled"] else {}),
         "Valid tool calls": counted(calls["good"], calls["n"], "Plans in your answers"), "Recoverable failure recovery": counted(runs["recovered"], runs["second"], "Your answers that needed another round"),
         "Format compliance": counted(runs["fitting"], runs["formed"], "Your answers, checked by code"),
-        "Citation precision": counted(runs["supported"], runs["claims"], checker), "Unsupported answer rate": counted(runs["unsupported"], runs["checked"], checker),
+        BACKED: counted(runs["supported"], runs["claims"] + runs["withdrawn"], checker + ". Statements that were taken out count too"), "Unsupported answer rate": counted(runs["unsupported"], runs["checked"], checker),
         "False refusal rate": tested("answers", "refuses when it should not", "answerable", "Test questions"),
         "P95 search latency": {"value": search["p95"], "n": search["n"], "source": "Your searches"} if search["n"] else {"needs": "None yet in your last 30 days."},
         "P95 agent answer latency": {"value": runs["p95"], "n": runs["timed"], "source": "Your answers"} if runs["timed"] else {"needs": "None yet in your last 30 days."},
     }
     goals = []
     for dimension, name, goal, more, unit in GOALS:
-        v = {"value": None, "n": 0, "source": None, "at": None, "needs": NEEDS.get(name)} | values.get(name, {})
+        v = {"value": None, "part": None, "n": 0, "source": None, "at": None, "needs": NEEDS.get(name)} | values.get(name, {})
         v["state"] = "missing" if v["value"] is None else "baseline" if goal is None else "few" if v["n"] < ENOUGH else "met" if (v["value"] >= goal if more else v["value"] <= goal) else "missed"
         goals.append({"dimension": dimension, "name": name, "goal": goal, "more": more, "unit": unit, **v})
-    return {"goals": goals, "days": DAYS, "enough": ENOUGH, "evaluators": evaluators(user), "kinds": kinds(user), "unsent": outbox.stuck()}
+    return {"goals": goals, "days": DAYS, "enough": ENOUGH, "evaluators": evaluators(user), "kinds": kinds(user), "understood": understood, "unsent": outbox.stuck()}
 
 
 def steps() -> list[dict]:

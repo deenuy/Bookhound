@@ -315,7 +315,7 @@ dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid va
 button.qp-sort { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control); padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 button.qp-sort:hover:not(:disabled) { background: none; text-decoration: underline; }
 .qpage th.qp-query-cell { min-width: 9rem; width: 40%; overflow-wrap: break-word; font-weight: 500; }
-.qp-query-cell a { overflow-wrap: break-word; }
+.qp-query-cell a { overflow-wrap: break-word; } .qp-count { display: block; }
 .qp-last { white-space: nowrap; }
 .qp-empty { margin: var(--space-4) 0; padding: var(--space-5); background: var(--bh-bg-response); border-radius: var(--radius-lg); }
 .qp-empty h3 { margin: 0 0 var(--space-2); font: var(--type-strong); }

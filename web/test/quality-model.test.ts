@@ -1,11 +1,11 @@
 // The rules behind the Quality page: which problems are listed, how a share is shown, and what each figure is called.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { atDepth, attention, backed, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
+import { atDepth, attention, backed, cases, kindName, leftOut, namedAs, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
 
 const run = (suite: string, metrics: object, config: object = {}, failures: Suite["failures"] = []): Suite => ({ suite, created_at: "2026-12-01T10:00:00Z", config, metrics: metrics as Record<string, any>, failures });
 const empty = (over: Partial<Quality> = {}): Quality => ({
-  search: { searches: 0, zero: 0, clicks: 0, zero_rate: null, click_rate: null, click_mrr: null, p50: null, p95: null },
+  search: { searches: 0, zero: 0, clicks: 0, zero_rate: null, click_rate: null, click_mrr: null, p50: null, p95: null, left_out: 0 },
   queries: [], missed: [], evals: [], stages: [], decisions: [], failed: [], reports: [], examples: {}, checked_at: null, ...over,
 });
 
@@ -129,7 +129,11 @@ test("retrieval measures take their names from the stored k", () => {
 });
 
 test("a target reads as a target, and a value keeps the decimal that decides", () => {
-  const goal = (over: Partial<Goal>): Goal => ({ dimension: "", name: "", goal: 0.98, more: true, unit: "share", value: null, n: 0, source: null, at: null, needs: null, state: "missing", ...over });
+  const goal = (over: Partial<Goal>): Goal => ({ dimension: "", name: "", goal: 0.98, more: true, unit: "share", value: null, part: null, n: 0, source: null, at: null, needs: null, state: "missing", ...over });
+  assert.equal(cases(goal({})), "", "nothing measured has no cases");
+  assert.equal(cases(goal({ value: 0.9, part: 18, n: 20 })), "18 of 20");
+  assert.equal(cases(goal({ value: 0.826, n: 167 })), "over 167");
+  assert.equal(cases(goal({ value: 900, unit: "ms", n: 1 })), "1 case");
   assert.equal(target(goal({})), "at least 98%");
   assert.equal(target(goal({ goal: 0.02, more: false })), "at most 2%");
   assert.equal(target(goal({ goal: 1 })), "100%");
@@ -145,12 +149,24 @@ test("a missed question shows at which depth its page was found", () => {
 });
 
 test("a conversation says what it could not check, and never a share of nothing", () => {
-  assert.equal(backed({ claims: 7, supported: 6 }), "6 of 7");
-  assert.equal(backed({ claims: null, supported: null }), "none to check");
+  assert.equal(backed({ claims: 7, supported: 6, withdrawn: 0 }), "6 of 7");
+  assert.equal(backed({ claims: 7, supported: 7, withdrawn: 3 }), "7 of 10, 3 taken out", "an answer does not look better the more was removed");
+  assert.equal(backed({ claims: null, supported: null, withdrawn: 0 }), "none to check");
   assert.equal(measure(true), "yes");
   assert.equal(measure(8), "8");
   assert.equal(result("none").tone, "ok");
   assert.equal(result("something_new").words, "something new", "a code that this page does not know is still shown");
   assert.equal(result("outside").words, "Turned away", "a question turned away is not shown as no fault found");
   assert.equal(tabOf("conversations"), "conversations");
+});
+
+test("what was understood is said in words, and an older answer says that it was not recorded", () => {
+  assert.equal(kindName("spoken_long"), "An answer to say aloud");
+  assert.equal(kindName(null), "not recorded");
+  assert.equal(kindName("a_new_kind"), "a new kind");
+  assert.equal(namedAs({ named: "known", names: ["Ann Gardener", "Tom Baker"] }), "Ann Gardener, Tom Baker");
+  assert.equal(namedAs({ named: "none", names: [] }), "nobody named");
+  assert.equal(namedAs({ named: null, names: [] }), "not recorded");
+  assert.equal(leftOut(0), undefined);
+  assert.equal(leftOut(32), "32 test searches left out");
 });
