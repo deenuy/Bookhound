@@ -1,6 +1,6 @@
 [project]
 name = "bookhound-ai"
-version = "0.15.0"
+version = "0.15.1"
 license = "Apache-2.0"
 authors = [{ name = "Deenu Gengiti" }]
 description = "Ingestion, search, agent, recommender and evals for Bookhound"

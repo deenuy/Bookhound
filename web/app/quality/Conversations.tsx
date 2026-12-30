@@ -39,7 +39,7 @@ export function Conversations() {
                       <button type="button" className="qp-linkbutton qp-open" data-click="conversation" aria-expanded={isOpen(c)} onClick={() => setOpen(open.includes(c.id) ? open.filter((x) => x !== c.id) : [...open, c.id])}><Icon name="next" /><span>{c.list[0] && <Asked id={c.list[0].id} text={c.list[0].question} />}</span></button>
                       {c.list[0] && <small className="quiet">{when(c.list[0].at)}</small>}
                     </th>
-                    <td data-label="Understood as">{known(asked.map((a) => kindName(a.kind))).join(", ") || "not recorded"}{names.length > 0 && <small className="quiet qp-count">{names.join(", ")}</small>}</td>
+                    <td className="qp-meant" data-label="Understood as">{known(asked.map((a) => kindName(a.kind))).join(", ") || "not recorded"}{names.length > 0 && <small className="quiet qp-count">{names.join(", ")}</small>}</td>
                     <td className="qp-num" data-label="Questions">{c.answers}</td>
                     <td className="qp-num" data-label="Statements backed">{backed(c)}</td>
                     <td className="qp-num" data-label="Slowest answer">{millis(c.slowest)}</td>

@@ -310,7 +310,7 @@ dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid va
 .qpage th, .qpage td { padding: var(--space-3) var(--space-4) var(--space-3) 0; vertical-align: baseline; } .qpage :is(th, td):last-child { padding-right: 0; }
 .qpage thead th { padding-bottom: var(--space-2); font: var(--type-label); color: var(--label-secondary); vertical-align: bottom; }
 .qpage table small { font: var(--type-caption); }
-.qpage .qp-group th { padding: var(--space-5) 0 var(--space-1); border-bottom: 0; font: var(--type-label); color: var(--label-secondary); } .qp-goals th[scope="row"] { width: 52%; } .qp-goals small { margin-top: 2px; } .qp-result { font-weight: 600; }
+.qpage .qp-group th { padding: var(--space-5) 0 var(--space-1); border-bottom: 0; font: var(--type-label); color: var(--label-secondary); } .qp-goals th[scope="row"] { width: 52%; } .qp-goals small { margin-top: 2px; } .qp-result { font-weight: 600; } .qp-meant { min-width: 150px; }
 .qp-id { padding: 0; background: none; font: var(--type-code); color: var(--label-tertiary); } .qp-results { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); } .qp-results .qp-badge { white-space: nowrap; }
 .qpage th[scope="row"] { font-weight: 500; }
 .qpage th[aria-sort] { white-space: nowrap; }

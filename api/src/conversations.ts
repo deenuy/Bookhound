@@ -76,7 +76,9 @@ export async function conversations(app: FastifyInstance) {
              CASE WHEN (r.checks->>'complete')::boolean AND r.checks->>'marked' IS NULL THEN (r.checks->>'claims')::int END AS claims, CASE WHEN (r.checks->>'complete')::boolean AND r.checks->>'marked' IS NULL THEN (r.checks->>'supported')::int END AS supported,
              ${FAILURE} AS failure, r.checks->'labels'->>'outcome' AS outcome, r.checks->'labels'->>'outlier' AS outlier, coalesce(r.checks->'measured', '{}') AS measured,
              coalesce(r.feedback, 0) AS vote, coalesce(f.reasons, '{}') AS reasons, v.good AS reviewed, r.made_with ? 'reader' AS personal, r.made_with->>'app' AS version,
-             r.checks->'labels'->>'answer_kind' AS kind, r.checks->'labels'->>'named' AS named, coalesce(r.checks->'authors', r.checks->'books', '[]') AS names, jsonb_array_length(coalesce(r.checks->'withdrawn', '[]')) AS withdrawn,
+             r.checks->'labels'->>'answer_kind' AS kind, r.checks->'labels'->>'named' AS named, coalesce(r.checks->'authors', r.checks->'books', '[]') AS names,
+             -- What was taken out of the marks for a reply is no statement of an answer
+             CASE WHEN (r.checks->>'complete')::boolean AND r.checks->>'marked' IS NULL THEN jsonb_array_length(coalesce(r.checks->'withdrawn', '[]')) ELSE 0 END AS withdrawn,
              coalesce(r.made_with->>'persona', '') AS persona, v.kind AS meant
       FROM mine r LEFT JOIN cost c ON c.run_id = r.id LEFT JOIN answer_feedback f ON f.run_id = r.id AND f.user_id = r.user_id LEFT JOIN reviews v ON v.run_id = r.id
       ORDER BY r.created_at`, [req.user, found.map((f) => f.id)]) : [];
