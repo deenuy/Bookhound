@@ -35,7 +35,7 @@ PERSONAL = re.compile(r"^(?:tell me about (?:a time|yourself|your)\b|(?:describe
 
 WORKS = re.compile(r"\bhow\b.{0,80}\b(?:works?|happens?|flows?|gets?|fits?|run|built|made|done|move|moves|processe[sd]|combined?|merged?)\b|^how (?:does|do|is|are)\b|\b(?:process|pipeline|workflow|architecture|steps|stages|life ?cycle)\b", re.I)
 BETTER = re.compile(r"\b(?:than|better|worse|instead of|over)\b", re.I)
-PICTURE = "\n`diagram` is needed for this question: at least three arrows from what goes in to what comes out. The target of an arrow is the source of the next one, with the very same name. A label is one verb, or it ends in a word such as to, into or with: sends its list to, is merged with."
+PICTURE = "\n`diagram` is needed for this question: at least three arrows from what goes in to what comes out. The target of an arrow is the source of the next one, with the very same name. A label is one verb, or it ends in a word such as to, into or with. Take the parts and the labels from the passages."
 
 
 # "What are A and B?" asks for two things, and the difference is what helps most.
