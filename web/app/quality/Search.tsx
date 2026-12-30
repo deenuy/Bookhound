@@ -3,25 +3,25 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CAUSE_NAMES, DEFINE, ENOUGH, figure, leftOut, millis, mixedMissed, plural, queryState, type Quality } from "./model";
 import { Age } from "@/components/Tip";
-import { Asked, Badge, Dev, Stat } from "./parts";
-import { QueryLink } from "./Overview";
+import { Asked, Badge, Card, Dev, Stat } from "./parts";
+import { Icon } from "@/components/Icon";
 
 type Key = "query" | "n" | "clicks" | "results" | "last";
 
 /** The search figures for the last 30 days, each with its count. */
 export function SearchPerformance({ q }: { q: Quality }) {
   const s = q.search;
-  if (!s.searches) return <p className="quiet">No searches in the last 30 days.</p>;
+  if (!s.searches) return <Card id="performance" title="Search performance" side="Last 30 days"><p className="quiet">No searches in the last 30 days, so there is nothing to measure yet.</p></Card>;
   const few = s.searches < ENOUGH ? `Needs ${ENOUGH} searches` : undefined;
   return (
-    <dl className="qp-stats qp-six">
+    <Card id="performance" title="Search performance" side="Last 30 days"><dl className="qp-stats qp-six">
       <Stat name="Searches" value={s.searches.toLocaleString()} sub={leftOut(s.left_out)} note={DEFINE.searches} />
       <Stat name="Click-through rate" {...figure(s.clicks, s.searches, "led to a click")} note={DEFINE.clickThrough} />
       <Stat name="Zero-result rate" {...figure(s.zero, s.searches, "found nothing")} note={DEFINE.zeroResults} />
       <Stat name="Click rank score" value={s.click_mrr == null || few ? "none yet" : s.click_mrr.toFixed(2)} sub={few} note={DEFINE.clickRank} />
       <Stat name="Typical response time" value={millis(s.p50)} note={DEFINE.typical} />
       <Stat name="Slowest 5%" value={few ? "none yet" : millis(s.p95)} sub={few} note={DEFINE.slowest} />
-    </dl>
+    </dl></Card>
   );
 }
 
@@ -35,13 +35,13 @@ export function QueryDiagnostics({ q }: { q: Quality }) {
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
     });
   }, [q.queries, sort]);
-  if (!rows.length) return <p className="quiet">No queries in the last 30 days.</p>;
+  if (!rows.length) return null;
   const pick = (key: Key) => setSort({ key, dir: sort.key === key ? (sort.dir === 1 ? -1 : 1) : key === "query" ? 1 : -1 });
   const arrow = (key: Key) => (sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : "");
   const heads: [Key, string][] = [["query", "Query"], ["n", "Searches"], ["clicks", "Clicked"], ["results", "Most results"], ["last", "Last searched"]];
   const sorted = (key: Key) => (sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none") as "ascending" | "descending" | "none";
   return (
-    <>
+    <Card id="queries" title="Queries" side="The ones you searched most, last 30 days">
       <div className="qp-sortbar" role="group" aria-label="Sort the queries by">
         <span className="quiet">Sort by</span>
         {heads.map(([key, name]) => (
@@ -70,20 +70,29 @@ export function QueryDiagnostics({ q }: { q: Quality }) {
           </tbody>
         </table>
       </div>
-    </>
+    </Card>
+  );
+}
+
+/** One unclicked query. A search with no results is marked, and one with results is not called a failure. */
+function QueryLink({ id, query, results }: { id: string; query: string; results: number }) {
+  return (
+    <Link href={`/search?q=${encodeURIComponent(query)}`} className="qp-row">
+      <span className="qp-query"><Asked id={id} text={query} /></span>
+      <span className="qp-end">{results === 0 ? <Badge tone="warn">No results</Badge> : <span className="qp-num">{results.toLocaleString()} results</span>}<Icon name="next" /></span>
+    </Link>
   );
 }
 
 /** The searches that never led to a click. The list is for looking, not for judging: some are answered by the first page. */
 export function SearchesWithoutClicks({ q }: { q: Quality }) {
   return (
-    <section id="searches-without-clicks" aria-labelledby="qp-without-clicks-full">
-      <h2 id="qp-without-clicks-full">Searches without clicks</h2>
+    <Card id="searches-without-clicks" title="Searches without clicks">
       {q.missed.length === 0 ? <p className="quiet">No searches in the last 30 days went without a click.</p> : <>
         <ul className="qp-list">{mixedMissed(q.missed, Infinity).map((m) => <li key={m.query}><QueryLink id={m.id} query={m.query} results={m.results} /></li>)}</ul>
         <p className="quiet">No results first, then the most searched. A search with results and no click is not a failure by itself: the answer may be on the first page.</p>
       </>}
-    </section>
+    </Card>
   );
 }
 
@@ -91,8 +100,7 @@ export function SearchesWithoutClicks({ q }: { q: Quality }) {
 export function CannotFind({ q }: { q: Quality }) {
   const open = (r: Quality["reports"][number]) => r.reported - r.fixed;
   return (
-    <section id="reports" aria-labelledby="qp-reports">
-      <h2 id="qp-reports">Documents people could not find</h2>
+    <Card id="reports" title="Documents people could not find">
       {q.reports.length === 0 ? <p className="quiet">No one has reported a document they could not find.</p> : <>
         <div className="qp-scroll">
           <table className="qp-stack">
@@ -103,6 +111,6 @@ export function CannotFind({ q }: { q: Quality }) {
         <p className="quiet">{plural(q.reports.reduce((a, r) => a + open(r), 0), "report")} still open. The largest open cause is the next thing to work on. A report closes once search finds the document on its first page.</p>
         <Dev><p>Run <code>uv run bookhound eval reports</code> after a change to close the reports that search now answers.</p></Dev>
       </>}
-    </section>
+    </Card>
   );
 }

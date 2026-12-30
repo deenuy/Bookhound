@@ -1,6 +1,6 @@
 # Two pipelines: answering, and judging the answers
 
-**Status: built, and off until `JUDGE_MODEL` is set.** The code is `ai/bookhound/evaluate.py`, and the results are on **Quality**, **Scorecard**. Not known yet: how far the evaluators agree with a person. Until enough answers are labelled, the page says "too few to say". The decision itself is number 51 in [DECISIONS.md](DECISIONS.md). It builds on [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md).
+**Status: built, and off until `JUDGE_MODEL` is set.** The code is `ai/bookhound/evaluate.py`, and the results are on **Quality**, **Answers**. Not known yet: how far the evaluators agree with a person. Until enough answers are labelled, the page says "too few to say". The decision itself is number 51 in [DECISIONS.md](DECISIONS.md). It builds on [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md).
 
 ## The idea
 

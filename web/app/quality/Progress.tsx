@@ -5,6 +5,7 @@ import {
   BESIDE, BOX, PANELS, METHODS, METHOD_WORDS, changes, dateText, dodge, rows, series, ticksOf, tip, timeScale, valueScale, verdict,
   type Measure, type Method, type ProgressData, type ProgressRun, type Shown,
 } from "./progress-model";
+import { Card } from "./parts";
 
 // Drawn in SVG, with no library and nothing from the internet. Colours and line styles come from the tokens in globals.css, and each
 // method has its own line pattern as well as its own colour, so the three can be told apart in print and by people who do not see colour.
@@ -15,10 +16,11 @@ const GRID = [0, 0.25, 0.5, 0.75, 1];
 export function SearchProgress() {
   const { data, error } = useApi<ProgressData>("/quality/progress");
   return (
-    <section id="search-progress" aria-labelledby="qp-progress" className="qp-progress">
-      <h2 id="qp-progress">Search quality over time</h2>
+    <Card id="search-progress" title="Search quality over time">
+      <div className="qp-progress">
       {!data ? (error ? <Problem text={error} /> : <p className="quiet" role="status">Loading the runs…</p>) : <Progress runs={data.runs} />}
-    </section>
+      </div>
+    </Card>
   );
 }
 

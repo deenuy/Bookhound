@@ -22,6 +22,21 @@ export function Stat({ name, value, sub, note }: { name: string; value: ReactNod
   );
 }
 
+/** One section of the page. All of them look the same, so that a tab reads as one list of answers to one question. */
+export function Card({ id, title, side, children }: { id: string; title: string; side?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} className="qp-card" aria-labelledby={`${id}-title`}>
+      <header className="qp-head"><h2 id={`${id}-title`}>{title}</h2>{typeof side === "string" ? <span className="quiet">{side}</span> : side}</header>
+      {children}
+    </section>
+  );
+}
+
+/** What is further down on a long tab. */
+export const Contents = ({ items }: { items: [id: string, name: string][] }) => (
+  <nav className="qp-contents" aria-label="On this tab">{items.map(([id, name]) => <a key={id} href={`#${id}`}>{name}</a>)}</nav>
+);
+
 /** A question or a search with its id in front, so that two with the same words can be told apart and one can be named exactly. */
 export const Asked = ({ id, text }: { id: string; text: string }) => <><code className="qp-id" title={id}>{shortId(id)}</code>: {text}</>;
 

@@ -205,7 +205,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, voice =
         {list.length > 0 && !compact && <button type="button" className={look.toggle} data-click="sources" aria-expanded={show === "list"} onClick={() => setShow(show === "list" ? "" : "list")}><Icon name="book" />{list.length === 1 ? "Source" : "Sources"}</button>}
         {list.length > 0 && !compact && <button type="button" className={look.toggle} data-click="passages" aria-expanded={show === "text"} onClick={() => setShow(show === "text" ? "" : "text")}><Icon name="library" />{list.length === 1 ? "Passage" : "Passages"}</button>}
         {extra}
-        {!compact && <Link className={look.toggle} href={`/quality?tab=conversations&run=${t.id}`}><Icon name="quality" />Scores</Link>}
+        {!compact && <Link className={look.toggle} href={`/quality?tab=answers&run=${t.id}`}><Icon name="quality" />Scores</Link>}
         {fine && c.claims > 0 && <span className={look.backed} title="Each statement was compared with the passage it cites"><Icon name="check" />{c.claims === 1 && !taken ? "Backed by its source" : `${c.supported} of ${c.claims} ${taken ? "shown " : ""}statements backed${taken ? `, ${taken} taken out` : ""}`}</span>}
       </div>}
       {t.done && list.length > 0 && (printing || (show && !compact)) && <section className={look.sources} aria-label="Sources"><h3>Sources</h3><ol>{list.map((s, i) => (

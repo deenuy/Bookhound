@@ -117,7 +117,7 @@ export default function Page() {
         <Problem text={flowError} />
         {flow && <div className={css.box}>
           <FlowPicture flow={flow} now={step?.name} counts={data && !q ? { ready: data.counts.ready - data.counts.incomplete, gaps: data.counts.incomplete, failed: data.counts.failed } : undefined} />
-          <p className={css.foot}>{flow.files.length} LangGraph graphs: {flow.files.map((f, i) => <span key={f}>{i > 0 && (i === flow.files.length - 1 ? " and " : ", ")}<code>{f}</code></span>)}. A test compares this picture with the graphs that run, and the tables with the database. What is drawn with a broken line is turned off. Targets and results are on <Link href="/quality?tab=scorecard">Quality</Link>, answers to label on <Link href="/review">Review answers</Link>, and tokens on <Link href="/usage">AI usage</Link>.</p>
+          <p className={css.foot}>{flow.files.length} LangGraph graphs: {flow.files.map((f, i) => <span key={f}>{i > 0 && (i === flow.files.length - 1 ? " and " : ", ")}<code>{f}</code></span>)}. A test compares this picture with the graphs that run, and the tables with the database. What is drawn with a broken line is turned off. Targets and results are on <Link href="/quality">Quality</Link>, answers to label on <Link href="/review">Review answers</Link>, and tokens on <Link href="/usage">AI usage</Link>.</p>
           <h3>The steps of an answer, and how each is measured</h3>
           <StepTable flow={flow} />
           <details><summary>Show the flow in words</summary><FlowList flow={flow} /></details>

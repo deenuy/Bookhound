@@ -7,7 +7,7 @@ const LANGFUSE = (process.env.LANGFUSE_LINK ?? "").replace(/\/+$/, "");
 const link = (path: string) => (/^https?:\/\//.test(LANGFUSE) ? `${LANGFUSE}/${path}` : null);
 export const trace = (run: string) => link(`traces/${run.replaceAll("-", "")}`);
 
-const PAGE = 20;
+const PAGE = 10; // other sections follow the list, so it is short
 // The same rule as `failure` in ai/bookhound/measures.py, and older answers without labels are judged by their unsupported statements. To refuse is no fault.
 // A question turned away or asked back, and a reply that the interviewer marked, is named as such, and not as "no fault found": whether the turn-away was right is for the reader's thumb to say.
 const FAILURE = `CASE WHEN r.answer IS NULL THEN CASE WHEN r.created_at < now() - interval '10 minutes' THEN 'stopped' ELSE 'running' END

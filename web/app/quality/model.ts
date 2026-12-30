@@ -71,10 +71,12 @@ export const atDepth = (rank: number | null | undefined) => ({ hits: DEPTHS.map(
 
 export type Collection = { name: string; ai_enabled: boolean; members: number; documents: number };
 
-export const TABS = [["overview", "Overview"], ["conversations", "Conversations"], ["scorecard", "Scorecard"], ["search", "Search"], ["catalogue", "Catalogue"], ["evaluations", "Evaluations"], ["pipeline", "Pipeline"]] as const;
+export const TABS = [["overview", "Overview"], ["answers", "Answers"], ["search", "Search"], ["library", "Library"]] as const;
 export type Tab = (typeof TABS)[number][0];
-/** Anything that is not a known tab opens the overview, so an old or wrong link never shows an empty page. */
-export const tabOf = (value: string | null): Tab => (TABS.some(([key]) => key === value) ? (value as Tab) : "overview");
+/** Where the content of the tabs of before 0.16.0 is now, so that an old link still leads to it. */
+const MOVED: Record<string, Tab> = { conversations: "answers", evaluations: "answers", scorecard: "overview", catalogue: "library", pipeline: "library" };
+/** Anything that is not a known tab opens the overview, so a wrong link never shows an empty page. */
+export const tabOf = (value: string | null): Tab => (TABS.some(([key]) => key === value) ? (value as Tab) : (value && Object.hasOwn(MOVED, value) && MOVED[value]) || "overview");
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 /** A share with the counts behind it, so 6% of 50 is never shown without the 3 and the 50. */
@@ -179,7 +181,6 @@ export const FAILED_AT: Record<string, string> = {
 };
 
 export const DECISION_NAMES: Record<string, string> = { support: "Statement support", sufficient: "Enough evidence", doc_type: "Kind of document" };
-export const STAGE_NAMES: Record<string, string> = { added: "Added", identified: "Identified", extracted: "Extracted", ready: "Ready", failed: "Failed" };
 /** The step that was running when a document failed. Retry puts it back one stage, so it is named by the step, not the stage. */
 export const FAILED_STEP: Record<string, string> = { identify: "Identifying", extract: "Extracting text", embed: "Indexing by meaning" };
 
@@ -218,13 +219,13 @@ export function attention(q: Quality): Item[] {
   const failed = count(q, "failed");
   if (failed) {
     const why = mostCommon(q.failed.map((f) => f.error));
-    items.push({ key: "failed", count: failed, title: `${plural(failed, "document")} failed`, detail: why ?? "Open the list to see why", href: "/quality?tab=pipeline", problem: true });
+    items.push({ key: "failed", count: failed, title: `${plural(failed, "document")} failed`, detail: why ?? "Open the list to see why", href: "/quality?tab=library#failed", problem: true });
   }
   const answers = suite(q, "answers");
   const wrong = Object.values<number>(answers?.metrics["failure causes"] ?? {}).reduce((a, n) => a + n, 0);
-  if (wrong > 0) items.push({ key: "answers", count: wrong, title: `${plural(wrong, "answer")} went wrong`, detail: "In the last answer test, by the first step that failed", href: "/quality?tab=evaluations#answers", problem: false });
+  if (wrong > 0) items.push({ key: "answers", count: wrong, title: `${plural(wrong, "answer")} went wrong`, detail: "In the last answer test, by the first step that failed", href: "/quality?tab=answers#answers", problem: false });
   const missed = suite(q, "retrieval")?.failures.length ?? 0;
-  if (missed > 0) items.push({ key: "missed", count: missed, title: `${plural(missed, "question")} the search missed`, detail: "Hybrid search, in the last retrieval test", href: "/quality?tab=evaluations#retrieval", problem: false });
+  if (missed > 0) items.push({ key: "missed", count: missed, title: `${plural(missed, "question")} the search missed`, detail: "Hybrid search, in the last retrieval test", href: "/quality?tab=search#retrieval", problem: false });
   const open = q.reports.reduce((a, r) => a + (r.reported - r.fixed), 0);
   if (open > 0) items.push({ key: "reports", count: open, title: `${plural(open, "document")} people could not find`, detail: "Open reports, by cause", href: "/quality?tab=search#reports", problem: false });
   // Every catalogue fault is one item, so a long list of faults does not take over the panel.
@@ -234,7 +235,7 @@ export function attention(q: Quality): Item[] {
     const withFault: number | undefined = suite(q, "identification")?.metrics["with a known fault"];
     const named = found.slice(0, 3).map((f) => `${f.name.toLowerCase()} (${f.n.toLocaleString()})`);
     const more = found.length > 3 ? `, and ${found.length - 3} more` : "";
-    items.push({ key: "catalogue", count: withFault ?? found[0].n, title: `${withFault === undefined ? "At least " : ""}${(withFault ?? found[0].n).toLocaleString()} catalogue entries to look at`, detail: `${named.join("; ")}${more}. An entry can have more than one fault.`, href: "/quality?tab=catalogue", problem: false });
+    items.push({ key: "catalogue", count: withFault ?? found[0].n, title: `${withFault === undefined ? "At least " : ""}${(withFault ?? found[0].n).toLocaleString()} catalogue entries to look at`, detail: `${named.join("; ")}${more}. An entry can have more than one fault.`, href: "/quality?tab=library#catalogue", problem: false });
   }
   const waiting = count(q, "added") + count(q, "identified") + count(q, "extracted");
   if (waiting) items.push({ key: "waiting", count: waiting, title: `${waiting.toLocaleString()} not ready yet`, detail: "Waiting to be processed, or in progress", href: "/ingestion", problem: false });

@@ -3,27 +3,16 @@ import Link from "next/link";
 import { useState } from "react";
 import { Problem, useApi } from "@/components/ui";
 import { api } from "@/lib";
-import { count, FAILED_STEP, STAGE_NAMES, when, type Collection, type Quality } from "./model";
+import { count, FAILED_STEP, when, type Collection, type Quality } from "./model";
+import { Card } from "./parts";
 
-const FLOW = ["added", "identified", "extracted", "ready"];
-
-/** Where each document is now. Failed is an outcome of any stage, so it is shown apart from the path. */
-export function PipelineHealth({ q }: { q: Quality }) {
-  const failed = count(q, "failed");
+/** The documents that stopped with an error, each with the step and the reason. Where every document is now is on Ingestion. */
+export function FailedDocuments({ q }: { q: Quality }) {
+  const failed = count(q, "failed"), waiting = count(q, "added") + count(q, "identified") + count(q, "extracted");
   return (
-    <>
-      <h2>Documents by stage</h2>
-      <p className="quiet">How many of your documents are at each stage now. A document moves from left to right.</p>
-      <div className="qp-pipeline">
-        <ol className="qp-flow" aria-label="Stages, in order">
-          {FLOW.map((s) => <li key={s}><span className="qp-stage">{STAGE_NAMES[s]}</span><strong className="qp-value">{count(q, s).toLocaleString()}</strong></li>)}
-        </ol>
-        <div className={`qp-failedstage${failed ? " any" : ""}`}><span className="qp-stage">{STAGE_NAMES.failed}</span><strong className="qp-value">{failed.toLocaleString()}</strong></div>
-      </div>
-      <p className="quiet">Failed is an outcome, not a stage: a document that hit an error and stopped there.</p>
-
-      <h2>Failed documents</h2>
-      {failed === 0 ? <p className="quiet">No document has failed.</p> : <>
+    <Card id="failed" title="Failed documents" side={<Link href="/ingestion">Every document, on Ingestion</Link>}>
+      <p className="quiet">{count(q, "ready").toLocaleString()} ready, {waiting.toLocaleString()} waiting or in work, {failed.toLocaleString()} failed.</p>
+      {failed > 0 && <>
         <div className="qp-scroll">
           <table className="qp-stack">
             <thead><tr><th scope="col">Document</th><th scope="col">Stopped while</th><th scope="col">Reason</th><th scope="col" className="qp-num">Attempts</th><th scope="col">Last changed</th><th scope="col">Inspect</th></tr></thead>
@@ -42,7 +31,7 @@ export function PipelineHealth({ q }: { q: Quality }) {
         {failed > q.failed.length && <p className="quiet">Showing the {q.failed.length} most recently changed of {failed.toLocaleString()}.</p>}
         <p>To try them again, use <Link href="/add">Try these again on Add documents</Link>. Each failed document goes back to the step before the one that stopped, and its reason and attempts are cleared. Nothing is deleted.</p>
       </>}
-    </>
+    </Card>
   );
 }
 
@@ -51,8 +40,7 @@ export function CollectionsPanel() {
   const collections = useApi<Collection[]>("/collections");
   const [problem, setProblem] = useState("");
   return (
-    <section aria-labelledby="qp-collections">
-      <h2 id="qp-collections">Collections</h2>
+    <Card id="collections" title="Collections">
       <Problem text={problem || collections.error} />
       <div className="qp-scroll">
         <table className="qp-stack">
@@ -70,6 +58,6 @@ export function CollectionsPanel() {
           ))}</tbody>
         </table>
       </div>
-    </section>
+    </Card>
   );
 }

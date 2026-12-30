@@ -4,6 +4,20 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.16.0 - 2026-12-30
+
+### UX Improvements
+
+- **Improved the Quality page: four tabs in place of seven.** Overview shows what needs attention and the targets. Answers, Search and Library each hold everything about their subject, and links on the longer tabs lead to each part.
+- **Improved where test results stand.** Tests of answers are beside your conversations and tests of search are beside your searches, and each tab says which tests have not run yet.
+- **Improved the list of conversations.** It shows ten at a time, so that what follows is easier to reach.
+
+### Changed
+
+- **Changed where the stages of the library are shown.** They are on Ingestion only. Documents that failed are still on the Quality page, under Library.
+
+Links to the earlier tabs still work. There is no change to the database or the settings.
+
 ## What's New in Bookhound 0.15.1 - 2026-12-30
 
 ### Bug Fixes
