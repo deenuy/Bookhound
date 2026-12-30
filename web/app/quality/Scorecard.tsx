@@ -59,7 +59,7 @@ export function Understanding({ u, enough }: { u: Understood; enough: number }) 
   const { intent, named } = u, figure = (part: number, whole: number) => (whole < enough ? of(part, whole) : `${share(part, whole)} (${of(part, whole)})`);
   return (
     <Card id="understood" title="Did it understand the question?" side={`${plural(Math.max(intent.labelled, named.labelled), "answer")} with your label`}>
-      {!intent.labelled && !named.labelled ? <p className="quiet">Needs labels. Only you know what you had asked for, so nothing is shown until you say it on <Link href="/review">Review answers</Link>. About 60 answers give a first, rough figure.</p> : <>
+      {!intent.labelled && !named.labelled ? <p className="quiet">Needs your labels. Only you know what you had asked for, so nothing is shown until you say it on <Link href="/review">Review answers</Link>. About 60 answers give a first, rough figure.</p> : <>
         <div className="qp-scroll"><table className="qp-stack">
           <thead><tr><th scope="col">What was asked for</th><th scope="col" className="qp-num"><Named name="Precision" note="When Bookhound chose this, how often it was right." /></th><th scope="col" className="qp-num"><Named name="Recall" note="Of the questions that asked for this, how many it saw." /></th></tr></thead>
           <tbody>
@@ -81,7 +81,8 @@ const said = (code: string, label = "") => (label === "answer_kind" ? kindName(c
 export function Kinds({ kinds: k, days }: { kinds: Scorecard["kinds"]; days: number }) {
   if (!k.labelled) return null;
   return (
-    <Card id="kinds" title="What the answers were" side={`${of(k.labelled, k.answers)} answers in ${days} days have labels`}>
+    <Card id="kinds" title="What the answers were" side={`Automatic labels on ${of(k.labelled, k.answers)} answers, last ${days} days`}>
+      <p className="quiet">Bookhound gives these labels itself. They are not your reviews, and an answer from before there were labels has none.</p>
       <div className="qp-scroll"><table className="qp-stack">
         <tbody>{(Object.keys(LABELS) as (keyof typeof LABELS)[]).filter((name) => k.counts[name].length).map((name) => <tr key={name}><th scope="row">{LABELS[name]}</th><td data-label="Answers">{k.counts[name].map(([code, n]) => `${said(code, name)} ${n.toLocaleString()}`).join(", ")}</td></tr>)}
           <tr><th scope="row">Refused, by where it searched</th><td data-label="Answers">{k.refused_by_intent.map(([code, n, all]) => `${said(code)} ${of(n, all)}`).join(", ")}</td></tr></tbody>
