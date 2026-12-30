@@ -288,13 +288,13 @@ def test_a_question_goes_to_the_coach_and_leaves_the_other_one_open(conversation
 
 def test_a_question_gets_its_friendly_lines_while_the_interviewer_waits_and_marks_get_none(conversation):
     from test_models import plan
-    fine = {"Plan": [plan("rank fusion", simple=True)], "Answer": [spoken()], "warm": Warmth("warm", "Zelda")}
+    fine = lambda: {"Plan": [plan("rank fusion", simple=True)], "Answer": [spoken()], "warm": Warmth("warm", "Zelda")}  # noqa: E731, made anew each time, because a reply is used up
     done = lambda events: next(e for e in events if e["type"] == "done")  # noqa: E731
-    _, events = conversation("What is a rank?", **fine)
+    _, events = conversation("What is a rank?", **fine())
     assert events[0]["opening"]["text"] and done(events)["closing"]["id"].startswith("coach.")
-    _, events = conversation("It uses the ranks", Heard=[json.dumps({"reads_as": "question"})], **fine)
+    _, events = conversation("It uses the ranks", Heard=[json.dumps({"reads_as": "question"})], **fine())
     assert "opening" not in events[0] and done(events)["closing"]["text"]  # only the model could tell, and by then the first line would come late
-    _, events = conversation(REPLY, Marking=[form()], **fine)
+    _, events = conversation(REPLY, Marking=[form()], **fine())
     assert "opening" not in events[0] and "closing" not in done(events)
 
 

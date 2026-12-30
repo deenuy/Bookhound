@@ -102,7 +102,7 @@ def test_an_answer_to_say_aloud(coached):
 
 def test_only_long_sentences_are_asked_for_again_and_keep_their_source(coached):
     better = "Fusion uses ranks. The raw scores of a keyword list and a vector list differ."
-    r, _ = coached("How does rank fusion work?", spoken(LINES[0], LONG, *LINES[1:]), Shorten=[json.dumps({"sentences": [{"n": 2, "text": better}, {"n": 1, "text": "Something else."}]})])
+    r, _ = coached("How does rank fusion work?", spoken(LINES[0], LONG, *LINES[1:]), Shorten=[json.dumps({"sentences": [{"n": 3, "text": better}, {"n": 2, "text": "Something else."}]})])  # the headline is said aloud too, so it is number 1
     script = r["answer_blocks"][1]["sentences"]
     assert [s["text"] for s in script] == [LINES[0], better, *LINES[1:]] and script[1]["citations"][0]["n"] == 1 and "nobody can add them" not in r["answer"] and better in r["answer"]
     assert len(asked("Shorten")) == 1 and LINES[0] not in asked("Shorten")[0]["messages"][-1]["content"]

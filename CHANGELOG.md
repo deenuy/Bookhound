@@ -4,7 +4,7 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
-## What's New in Bookhound 0.13.1 - Unreleased
+## What's New in Bookhound 0.14.0 - 2026-12-29
 
 ### New Features
 
