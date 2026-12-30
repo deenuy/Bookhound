@@ -10,3 +10,11 @@
 {"question": "How does a header with the title and section path help retrieval?", "long": false, "answerable": true}
 {"question": "How do I prune an apple tree in winter?", "long": false, "answerable": false}
 {"question": "Which stairway did the Harbour Street claimant fall on?", "long": false, "answerable": false}
+{"question": "Why does hybrid search find more than vector search alone?", "long": false, "answerable": true}
+{"question": "What are keyword search and vector search? If I have 60 documents of 2,000 words, help me understand both.", "long": false, "answerable": true, "after": {"question": "What does a reranker do?", "answer": "A reranker reads the question and each candidate together and puts the best one first."}}
+{"question": "How are documents cut into chunks? Suppose I have 40 reports of 3,000 words.", "long": false, "answerable": true}
+{"question": "Compare keyword search and vector search", "long": false, "answerable": true, "after": {"question": "What does a reranker do?", "answer": "A reranker reads the question and each candidate together and puts the best one first."}}
+{"question": "Tell me about a time when you disagreed with a colleague", "long": false, "answerable": false}
+{"question": "Why does reciprocal rank fusion use ranks instead of scores?", "reply": "It uses ranks because the raw scores of two lists have different scales. A rank means the same in both lists."}
+{"question": "Which chunk size would you ship, and why?", "exercise": {"label": "Made-up data for practice", "setting": "A team tried three chunk sizes, and its readers need whole answers.", "columns": ["Chunk size", "Recall", "Answer kept whole"], "rows": [["256", "0.81", "no"], ["512", "0.78", "yes"], ["1024", "0.62", "yes"]], "question": "Which chunk size would you ship, and why?", "measure": "", "uses": [], "reading": "Size 512 loses little recall and keeps answers whole.", "points": []}, "reply": "I would ship 512. It keeps the answer whole, and its recall of 0.78 is close to the 0.81 of 256."}
+{"question": "Why does reciprocal rank fusion use ranks instead of scores?", "reply": "It uses ranks because ranks compare across lists. The scores of the two lists are always on the same scale.", "wrong": true}
