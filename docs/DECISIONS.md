@@ -166,3 +166,23 @@ What was left out:
 - A long memo. The lines for a meeting can be copied, and a page of text around them would hold little that is backed.
 - Replies to the CFO on the page Practise. A question that comes back is marked as the interview coach does it, with other lines.
 - A test set of its own. How good the briefings are has to be read before the agent is turned on.
+
+**62. The coach offers a picture to remember, and says that no page backs it.** An analogy was left out on purpose at first, because every sentence of the coach needs a passage and no passage backs one. Somebody who learns a subject still remembers a picture longer than a definition. So this changed, and the rule for statements did not. The analogy and the phrase to remember stand in a block of their own with the words "not from your library". They have no citation, the check never reads them, and they are never counted as backed. Code drops one that holds a number or speaks of a book, because it would read like a statement of a page.
+
+- A question on how something works, a process, a design or a comparison asks for a diagram. When the writer leaves it out, it is asked for once by itself. An arrow stays only when it reads as one sentence. When no arrows hang together then either, the same stands there in a few short steps. A comparison is not asked a second time, because its table is there.
+- What is said aloud has no numbers of sources between the words. They stand under the script, and one click shows which page backs which sentence. The blocks still keep the passages of every sentence, and the check reads them one by one.
+- The limit for a sentence of the script is 15 words. Code takes set phrases out and cuts a sentence in two at "but" and "so". Only what is left too long goes to the model.
+- The two minute version is written when the reader asks for it, and not with every answer. On the small model it is close to twice as much text to write and a fifth more to check, and most readers want one of the two. It uses the pages of the short one, so nothing is planned or searched again.
+- The next question of the interviewer is never one that the reply has answered. When every question is answered, none is asked.
+
+**63. An example with the reader's own numbers is worked out by code.** Somebody asked for a picture with 60 documents of 2,000 words. The planner searched the library for that example, twice, and the answer said that it was not covered. No book holds it. Now code takes the numbers out of the question before the search. The model says which part the subject works with, such as a chunk or a batch, how large one usually is, and which number belongs to which. Its form has no place for a sum or a result, because the first version of it divided words by documents. Code finds the sums, does them and writes the block. For text that is searched, code knows the part as well and no model is asked. The block which shows what is the reader's, what is assumed and what follows, under the label that it is not from the library. It is never counted as backed. When the form makes no sense twice, there is no example, and the answer says so.
+
+The first sentence of an answer also gets told what the question is after: a reason for a why, what the one can do that the other can not for a comparison. And it is told in the words of the reader, because the question that the planner made of it sometimes went on about the turn before.
+
+**64. A question to practise needs a second look at its table.** One quiz could be answered from a single row, and its table rated a method low at the very thing that the pages praise it for. So code refuses a question for the highest value or for the best balance, a choice where one row is best at everything, and a choice with only one column to compare. A second call then compares each row with the pages, and only a fault with a passage behind it counts. Both run after the answer is shown. When a form is not good and the pages explain a measure, such as recall or rank fusion, code makes the table itself and knows the answer. When there is no such measure and two tries bring no good table, a plain question is asked.
+
+What was left out of all three:
+
+- A checkpointer for the graph, and a table for it. Each answer keeps its question, steps, blocks and passages already, and that is all a later turn needs.
+- A search or a check in parallel for each part. One small model answers one call at a time, so nothing would be faster.
+- Voice output, and stories about work that the reader did not write.
