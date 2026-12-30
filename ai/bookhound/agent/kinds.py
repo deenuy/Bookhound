@@ -17,6 +17,8 @@ class Kind:
     prompt: str = "write_blocks"        # the instructions that go with the form, a name from prompts.CURRENT
 
 
+SPOKEN = ("summary", "script", "illustration", "diagram", "steps", "aid", "markdown")
+VERSUS = ("summary", "script", "compare_table", "illustration", "diagram", "aid", "markdown")
 KINDS = {
     "topical": Kind(("summary", "steps", "passage_quote", "markdown"), ("summary",), ("summary", "steps", "details", "quotes")),
     "known_item": Kind(("summary", "passage_quote", "markdown"), ("summary",), ("summary", "details", "quotes")),
@@ -28,11 +30,12 @@ KINDS = {
     "unanswerable": Kind(("abstain",), ("abstain",)),
     "chit_chat": Kind(("markdown",), ("markdown",)),
     # An answer to say aloud, for the interview coach (coach.py). `_plain` never chooses one of these.
-    "spoken": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "script", "diagram", "points"), "coach_write"),
-    "spoken_long": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "beats", "diagram", "points"), "coach_write"),
-    "spoken_design": Kind(("summary", "script", "diagram", "markdown"), ("summary", "script"), ("headline", "design", "diagram", "points"), "coach_write"),
-    "spoken_versus": Kind(("summary", "script", "compare_table", "markdown"), ("summary", "script", "compare_table"), ("headline", "script", "table", "points"), "coach_write"),  # two things side by side say more in a table
-    "spoken_versus_long": Kind(("summary", "script", "compare_table", "markdown"), ("summary", "script", "compare_table"), ("headline", "beats", "table", "points"), "coach_write"),
+    # `steps` is the picture in words, when no arrows hold together. Two things side by side have their table already.
+    "spoken": Kind(SPOKEN, ("summary", "script"), ("headline", "script", "diagram", "analogy", "mnemonic", "points"), "coach_write"),
+    "spoken_long": Kind(SPOKEN, ("summary", "script"), ("headline", "beats", "diagram", "analogy", "mnemonic", "points"), "coach_write"),
+    "spoken_design": Kind(SPOKEN, ("summary", "script"), ("headline", "design", "diagram", "points"), "coach_write"),
+    "spoken_versus": Kind(VERSUS, ("summary", "script", "compare_table"), ("headline", "script", "table", "diagram", "analogy", "mnemonic", "points"), "coach_write"),
+    "spoken_versus_long": Kind(VERSUS, ("summary", "script", "compare_table"), ("headline", "beats", "table", "diagram", "analogy", "mnemonic", "points"), "coach_write"),
     # A briefing for an executive (executive.py): for a decision, to explain something, and on what can go wrong.
     "brief": Kind(("brief", "compare_table", "diagram", "markdown"), ("brief",), ("so_what", "reasons", "options", "pick", "needs", "say", "diagram"), "exec_write"),
     "brief_case": Kind(("brief", "compare_table", "diagram", "markdown"), ("brief",), ("so_what", "gains", "options", "pick", "needs", "say", "diagram"), "exec_write"),  # to win a board over

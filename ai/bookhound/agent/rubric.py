@@ -130,7 +130,7 @@ def read(f: Marking, maker: blocks.Maker, reply: str, question: str, about: str,
         for w in getattr(f, "worked", []):
             if s := maker.said(w.model_dump()):
                 here = " ".join(w.here.split())
-                worked.append(blocks.Method(text=s.text, citations=s.citations, here="" if answer or made_up(here, table) else here))  # code gives the result itself
+                worked.append(blocks.Method(text=s.text, citations=s.citations, here="" if answer or made_up(here, table) else here, reads=not made_up(s.text, table) and reads_row(s.text, exercise)))  # code gives the result itself
     return blocks.Marks(question=question, about=about, points=points, mistakes=mistakes, holds=holds, doubts=doubts, better=maker.said(f.better.model_dump()), worked=worked, result=result)
 
 
@@ -156,6 +156,12 @@ def names_table(text: str, exercise: dict) -> bool:
     cells = [set(_plain(c).split()) for r in exercise["rows"] for c in r]
     heads = {w for c in exercise["columns"] for w in _plain(c).split() if len(w) > 3}
     return bool(have & heads) or any(c and c <= have for c in cells)
+
+
+def reads_row(text: str, exercise: dict) -> bool:
+    """Whether a text says what one row of the table holds: the name of the row and another cell of it."""
+    said = _plain(text)
+    return any(_plain(r[0]) in said and any(_plain(c).strip() and _plain(c) in said for c in r[1:]) for r in exercise["rows"])
 
 
 def _part(points: list[blocks.Point]) -> float:
@@ -216,9 +222,18 @@ def weakest(b: blocks.Marks) -> str:
     return judged[0][2] if judged and judged[0][2] in ("why", "limits") else "what"
 
 
+ASKING = set(offline.terms("does do can might could would should happen matter work make change between explain main important"))
+
+
+def answered(o: dict, b: blocks.Marks) -> bool:
+    """Whether the reply has said already what this question asks for: a point that it has, or a sentence that is right, speaks of nearly all of it. For a why it has to give a reason too."""
+    asks = set(offline.terms(o["question"])) - ASKING
+    return len(asks) > 1 and any(len(asks & set(offline.terms(t))) / len(asks) >= 0.75 and (o["about"] != "why" or GIVES_REASON.search(t)) for t in [*(p.text for p in b.points if p.said == "yes"), *b.holds])
+
+
 def follow(options: list[dict], b: blocks.Marks, before: list[str]) -> str | None:
-    """One question on the weakest line. When there is no good one for it, another good one, and otherwise none."""
-    good = [o for o in options if questions.one_question(o["question"]) and not questions.asked_before(o["question"], [*before, b.question])]
+    """One question on the weakest line, and never one that the reply has answered. When there is no good one for it, another good one, and otherwise none."""
+    good = [o for o in options if questions.one_question(o["question"]) and not questions.asked_before(o["question"], [*before, b.question]) and not answered(o, b)]
     about = weakest(b)
     return " ".join(next((o for o in good if o["about"] == about), good[0])["question"].split()) if good else None
 
@@ -227,7 +242,9 @@ def _backed(b: blocks.Marks, wrong: set[str]) -> blocks.Marks:
     """The points that a passage backs, once the check has read them all."""
     keep = lambda xs: [x for x in xs if x.citations and x.text not in wrong]  # noqa: E731
     lost = [m.said for m in b.mistakes if m not in keep(b.mistakes) and ABSOLUTE.search(m.said)]  # its correction is gone, and it still claims too much
-    return b.model_copy(update={"points": keep(b.points), "mistakes": keep(b.mistakes), "doubts": b.doubts + lost, "worked": keep(b.worked), "better": b.better if b.better and keep([b.better]) else None})
+    # What a step says about the made-up table is true of the table and of no page, so it stays, without a citation.
+    worked = [w if w in keep(b.worked) else blocks.Method(text=w.text if w.reads else w.here) for w in b.worked if w in keep(b.worked) or w.reads or w.here]
+    return b.model_copy(update={"points": keep(b.points), "mistakes": keep(b.mistakes), "doubts": b.doubts + lost, "worked": worked, "better": b.better if b.better and keep([b.better]) else None})
 
 
 def _add_up(b: blocks.Marks) -> blocks.Marks:

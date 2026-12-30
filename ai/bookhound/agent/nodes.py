@@ -106,6 +106,9 @@ def _inside(calls: list[ToolCall], n: authors.Named, question: str, parts: list[
 
 def plan(s: State) -> State:
     q, n = s["question"], _known(s)
+    if s.get("known"):  # the same question in the other length: the pages are there already
+        _step("plan", "The same pages, in the other length", again=True)
+        return {"question": q, "simple": True, "parts": [q], "calls": [], "evidence": s["known"], "notes": [], "rounds": 0, "revisions": 0}
     fallback = Plan(question=q, simple=True, parts=[q], calls=[ToolCall(tool="search_passages", why="find passages on the question", query=q)])
     if models.is_offline():
         pieces = [p.strip(" ?") for p in re.split(r"\?\s+|;|\band (?=how|what|why|when)", q) if len(p.split()) > 2]
@@ -258,7 +261,7 @@ def _without_echo(text: str) -> str:
 
 def _prompt(s: State, question: str) -> str:
     have = "\n\nWhat the reader has. The page shows it already, so do not repeat it as a reason:\n" + "\n".join(f"- {g['text']}" for g in s["given"]) if s.get("given") else ""
-    return f"Question: {question}{s.get('purpose', '')}{have}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(s.get('named'))}"
+    return f"Question: {question}{s.get('purpose', '')}{have}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(s.get('named'))}{s.get('ending', '')}"
 
 
 def _repairs(s: State, critique: list[dict]) -> str:

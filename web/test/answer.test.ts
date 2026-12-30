@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Block, drawable, followUps, notes, numbered, sides, spoken } from "../answer.ts";
+import { type Block, drawable, followUps, notes, numbered, once, sides, spoken } from "../answer.ts";
 
 const c = [{ n: 1, document_id: 7, page: 3 }], s = { text: "A delta is land.", citations: c };
 const ALL = [
@@ -8,6 +8,8 @@ const ALL = [
   { type: "definition", term: "Delta", definition: "Land.", citations: c }, { type: "passage_quote", text: "A delta", document_id: 7, page: 3, title: "Rivers", citations: c },
   { type: "book_list", items: [{ document_id: 7, title: "Rivers", authors: [], citations: [] }] }, { type: "steps", items: [s] }, { type: "script", sentences: [s, s], parts: [{ title: "Why", start: 1 }] },
   { type: "diagram", arrows: [{ ...s, source: "A", label: "feeds", target: "B" }] },
+  { type: "illustration", label: "Not from your library", yours: ["12 shelves"], assumed: [], sums: [{ text: "Books in all", sum: "12 × 25 = 300" }] },
+  { type: "aid", analogy: "Think of two maps.", mnemonic: "Two maps, one way" },
   { type: "marks", question: "Why?", points: [{ ...s, said: "yes" }], mistakes: [], better: s, worked: [], marks: [{ name: "correct", score: 4, reason: "Fine." }], total: 4, most: 4 },
   { type: "brief", mode: "decision", so_what: s, reasons: [s], pick: { option: "Buy", text: "Buy it." }, needs: ["the price"], numbers: [{ text: "40", citations: c, origin: "page" }], settled: true },
   { type: "brief", mode: "case", so_what: s, reasons: [{ ...s, side: "for" }], given: [{ text: "$40,000", origin: "yours" }], say: [s], pick: { option: "Small trial", text: "Try it.", first: "Ask.", measures: ["requests"], stop: "", look: "", opening: "I say so.", closing: "" }, needs: [], numbers: [], settled: true },
@@ -78,4 +80,5 @@ test("a script says how long it takes, and its notes are read like those of a su
   assert.equal(spoken([{ text: "word ".repeat(66) }, { text: "Two words." }]), "68 words, about 30 seconds");
   assert.equal(spoken([{ text: "word ".repeat(270) }]), "270 words, about 2 minutes");
   assert.deepEqual(notes("", [{ type: "script", sentences: [says(2), says(1)] }], FOUND).list.map((x) => x.n), [2, 1]);
+  assert.deepEqual(once([says(2, 1), says(1), says(9)]).map((c) => c.n), [2, 1, 9], "under the script each source stands once");
 });

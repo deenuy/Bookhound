@@ -71,7 +71,7 @@ def _pages(run: dict) -> tuple[dict, ...]:
     return tuple({"document": x["document_id"], "page": x["page"], "hash": x["hash"]} for x in sorted(kept, key=lambda x: not x.get("cited")))
 
 
-def _again(o: Open, scope: Scope) -> list[dict]:
+def _again(o: Open, scope: Scope, most: int = REUSED) -> list[dict]:
     """Those passages as they stand in the library now, under the same rules as every search. A book that was deleted, closed or opted out of AI since is not among them."""
     want = {p["hash"]: i for i, p in reversed(list(enumerate(o.pages)))}
     if not want:
@@ -80,7 +80,17 @@ def _again(o: Open, scope: Scope) -> list[dict]:
     rows = db.rows(f"SELECT {PASSAGE_COLUMNS}, d.authors FROM chunks c JOIN documents d ON d.id=c.document_id WHERE {where} AND (c.document_id, c.page_no) IN (SELECT * FROM unnest(%(docs)s::bigint[], %(pages)s::int[]))",
                    given | {"docs": [p["document"] for p in o.pages], "pages": [p["page"] for p in o.pages]})
     found = {h: r | {"score": 0.0, "why": {}} for r in rows if (h := provenance.passage(r["text"])) in want}  # by hash, so a PDF and an EPUB with the same page give it once
-    return [found[h] for h in sorted(found, key=want.get)][:REUSED]
+    return [found[h] for h in sorted(found, key=want.get)][:most]
+
+
+def other_length(question: str, long: bool, user: str, thread: uuid.UUID | None, scope: Scope) -> list[dict]:
+    """The passages of the same question, when this conversation has the answer of the coach in the other length."""
+    if not thread:
+        return []
+    run = db.one("""SELECT question, steps, answer_blocks, sources FROM agent_runs WHERE user_id=%s AND (id=%s OR thread_id=%s) AND question=%s AND made_with->>'persona'='coach' AND (checks->>'answered')::boolean
+                    ORDER BY created_at DESC LIMIT 1""", (user, thread, thread, question))
+    script = next((b for b in (run or {}).get("answer_blocks") or [] if b["type"] == "script"), None)
+    return _again(Open(question, question, pages=_pages(run)), scope, len(run["sources"])) if script and bool(script.get("parts")) != long else []
 
 
 def _questions(run: dict) -> list[Open]:

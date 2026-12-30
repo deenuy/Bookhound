@@ -6,8 +6,17 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 ## What's New in Bookhound 0.13.1 - Unreleased
 
+### New Features
+
+- **Added a picture to the Interview Coach's answers.** It shows how something works as a diagram, or as a few short steps. An everyday comparison and a phrase help you to remember it, and both say that they are not from your library.
+- **Added a switch between 30 seconds and 2 minutes.** The other length is written from the same pages.
+- **Added examples with your own numbers.** Name them in your question, and the coach works the example out and shows what it assumed.
+
 ### UX Improvements
 
+- **Improved what the Interview Coach gives you to say.** The first sentence answers the question you asked now. Sentences are short, in plain words, and the sources stand under them.
+- **Improved the questions to practise.** You weigh something or work it out, and one look at the table is no longer enough. A table that says the opposite of your pages is not shown.
+- **Improved how a reply is read.** It is clearer whether your text was taken as an answer or as a question, and you can switch it.
 - **Improved the briefings of the Executive Advisor.** They use the budget, the people and the time that you name, and show what follows from them. Next to the options from your books stand a small trial and doing nothing. A recommendation says what to do first, what to measure and when to stop, with a picture of the plan and short lines to say in the meeting.
 - **Improved questions that have to win a board over.** Ask it to convince the board, and the briefing begins with what the spending brings, then names its cost and its limits.
 - **Improved the questions of your CFO.** They are about money, risk and the decision, and no longer about technical details. All of them are shown, so you can choose one.
@@ -17,6 +26,7 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 
 - **Fixed marks that were too low.** A point counts when you say it in your own words, and one wrong sentence no longer takes away all marks for a reply. The wrong sentence is quoted, also when it claims that something is always so and no page backs it.
 - **Fixed replies that were compared with other pages than the answer before them.**
+- **Fixed a next question that your reply had answered already.**
 
 The agents are still off until the owner sets `FEATURE_PERSONA_AGENTS=on`. There is no change to the database.
 

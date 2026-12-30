@@ -4,6 +4,7 @@ The list is short and fixed. A model only names one of these measures and the co
 answer and compares the reply with it. Nothing that a model wrote is ever run.
 """
 import math
+import random
 import re
 from dataclasses import dataclass
 
@@ -41,6 +42,31 @@ def number(cell: str) -> float | None:
 def _flags(cells: list[str]) -> list[bool] | None:
     low = [" ".join(c.lower().split()) for c in cells]
     return [c in YES for c in low] if all(c in YES | NO for c in low) else None
+
+
+GRADES = {g: i for i, g in enumerate(("none", "very low", "low", "medium-low", "medium", "medium-high", "high", "very high"))} | {"poor": 1, "fair": 3, "good": 5, "excellent": 7, "weak": 1, "strong": 6, "moderate": 4, "slow": 1, "fast": 6}
+LESS = re.compile(r"\b(?:latency|time|delay|cost|price|errors?|memory|storage|loss|lost|missed|misses|failures?|duplicates?|noise|slow\w*)\b", re.I)  # of these, less is better
+
+
+def grades(cells: list[str]) -> list[float] | None:
+    """The cells of a column as numbers that can be put in order, or None when they have none, such as names."""
+    low = [" ".join(c.lower().replace("\u2013", "-").split()) for c in cells]
+    if all(c in GRADES for c in low):
+        return [float(GRADES[c]) for c in low]
+    if (yes := _flags(cells)) is not None:
+        return [float(x) for x in yes]
+    found = [number(c) for c in cells]
+    return None if None in found else found
+
+
+def one_look(columns: list[str], rows: list[list[str]]) -> str:
+    """Why a choice from this table takes no thought, or nothing when it does. A row that is best at everything, or a table with one thing to compare, answers it at one look."""
+    judged = [[-x for x in g] if LESS.search(h) else g for i, h in enumerate(columns) if i and (g := grades([r[i] for r in rows])) and len(set(g)) > 1]
+    if len(judged) < 2:
+        return "the table needs two columns to weigh against each other, with a number, yes and no, or low, medium and high in every cell"
+    if any(all(g[i] == max(g) for g in judged) for i in range(len(rows))):
+        return "one row is best at everything, so there is nothing to weigh"
+    return ""
 
 
 def _say(x: float) -> str:
@@ -98,6 +124,32 @@ def work_out(measure: str, columns: list[str], rows: list[list[str]], uses: list
     gain = lambda xs: sum(1 / math.log2(i + 2) for i, x in enumerate(xs) if x)  # noqa: E731. With yes and no, both usual formulas for the gain agree
     got, best = gain(hits), gain(sorted(hits, reverse=True))
     return Answer(_say(got / best), f"The list gains {_say(got)}, and the best order of the same rows gains {_say(best)}, so {_say(got)} / {_say(best)} = {_say(got / best)}.", got / best, True)
+
+
+TRIES = 200
+# The words by which a passage shows that it explains a measure, the most special one first.
+SPEAKS_OF = {"rank_fusion": re.compile(r"\breciprocal rank fusion\b|\bRRF\b"), "ndcg": re.compile(r"\bn?DCG\b", re.I), "reciprocal_rank": re.compile(r"\breciprocal rank\b(?! fusion)|\bMRR\b", re.I), "recall": re.compile(r"\brecall\b", re.I), "precision": re.compile(r"\bprecision\b", re.I)}
+
+
+def table_for(measure: str, seed: int) -> dict | None:
+    """A small table for a measure, with an answer that takes work, or None. The same seed gives the same table. The tries are counted, so that nobody ever waits for a table that can not be made."""
+    rng, names = random.Random(seed), [f"Document {x}" for x in "ABCDE"]
+    yes = lambda flags: ["yes" if f else "no" for f in flags]  # noqa: E731
+    for _ in range(TRIES):
+        if measure == "rank_fusion":
+            a, b = rng.sample(range(1, 5), 4), rng.sample(range(1, 5), 4)
+            t = {"setting": "A search for words and a search for meaning ranked the same four documents.", "columns": ["Document", "Rank by words", "Rank by meaning"], "rows": [[n, str(x), str(y)] for n, x, y in zip(names, a, b)], "uses": ["Rank by words", "Rank by meaning"]}
+            if a.index(1) != b.index(1) and work_out(measure, t["columns"], t["rows"], t["uses"]):
+                return t  # each list has another first document, so one list alone does not tell
+            continue
+        flags = [rng.random() < 0.5 for _ in names]
+        if measure == "recall":
+            back = [rng.random() < 0.6 for _ in names]
+            if 0 < sum(a and b for a, b in zip(flags, back)) < sum(flags) and sum(back) < len(names):
+                return {"setting": "Five documents were in the store, and a search returned some of them.", "columns": ["Document", "Returned", "Relevant"], "rows": [list(r) for r in zip(names, yes(back), yes(flags))], "uses": ["Returned", "Relevant"]}
+        elif 1 < sum(flags) < len(flags) and not flags[0]:
+            return {"setting": "A search returned five documents, in this order.", "columns": ["Document", "Relevant"], "rows": [list(r) for r in zip(names, yes(flags))], "uses": ["Relevant"]}
+    return None
 
 
 FRACTION = re.compile(r"(\d+(?:\.\d+)?)\s*(?:/|out of|of the|of|over)\s*(\d+(?:\.\d+)?)")

@@ -104,7 +104,7 @@ def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), l
 
 
 GRAPH = build()
-COACH = build(before=(coach.brief,), after=(coach.shorten,), last=practice.exercise)
+COACH = build(ahead=(coach.focus,), before=(coach.brief,), after=(coach.illustrate, coach.draw, coach.shorten), last=practice.exercise)
 EXECUTIVE = build(ahead=(executive.aim,), before=(executive.frame,), after=(coach.shorten,), last=executive.board)
 GRAPHS = {"coach": COACH, "exec": EXECUTIVE}  # by the id in personal.AGENTS
 
@@ -176,15 +176,21 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     if keep:
         _begin(rid, question, scope, thread_id, notes.mark, replied or persona)
     # The friendly lines go out with the events and are no part of what is saved, checked or returned.
-    lines = None if reply else warmth.wrap(question, scope, warm, rid, keep, persona)
+    # Marks are no answer and get none. A question does, also while the interviewer waits: at once when its words show that it is one.
+    asks = not reply or (read_as or interviewer.by_rule(question, waits.exercise)) == "question"
+    lines = warmth.wrap(question, scope, warm, rid, keep, persona) if asks else None
     opening = lines and lines.opening()
     emit({"type": "started", "id": rid} | ({"opening": opening} if opening else {}))
     given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]} | ({"door": executive.DOOR} if persona == "exec" else {})
+    if persona == "coach" and not reply and (known := interviewer.other_length(question, long, scope.user, thread_id, scope)):
+        given["known"] = known
     with tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in _run(rid, given, persona, reply, keep):
             if kind == "values":
                 state = data
                 if result is None and state.get("checks") and after_verify(state) != "write":
+                    if not asks and not state["checks"].get("marked"):  # the model read it as a question, so the last line can still come
+                        lines = warmth.wrap(question, scope, warm, rid, keep, persona)
                     result = _save(rid, question, scope, state, steps, start, keep)
                     closing = lines and lines.closing(state["checks"], state.get("gaps") or [])
                     root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}) | warmth.codes(warm, opening, closing))  # to compare answers by it

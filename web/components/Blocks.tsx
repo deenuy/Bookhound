@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { type ComponentType, type ReactNode, useState } from "react";
-import { type Block, inMarks, type Ref, type Said, sides, spoken } from "@/answer";
+import { type Block, inMarks, once, type Ref, type Said, sides, spoken } from "@/answer";
 import { Diagram } from "./Diagram";
 import { Icon } from "./Icon";
 import { Copy, Line, Prose } from "./Prose";
@@ -27,14 +27,16 @@ function Table({ b, cite }: Of<"compare_table">) {
   );
 }
 
-/** What to say aloud. A copy has the words alone, without the numbers of the notes. */
+/** What to say aloud. Nothing stands between the words, so the notes are under them, and which page backs which sentence is one click away. */
 function Script({ b, cite }: Of<"script">) {
   const parts = b.parts?.length ? b.parts : [{ title: "", start: 0 }];
   const of = (i: number) => b.sentences.slice(parts[i].start, parts[i + 1]?.start);
   return (
     <figure className={css.script}>
       <figcaption><Icon name="user" /><b>Say it like this</b><span>{spoken(b.sentences)}</span><Copy text={() => parts.map((p, i) => [p.title, of(i).map(plain).join(" ")].filter(Boolean).join("\n")).join("\n\n")} label="Copy what to say" /></figcaption>
-      {parts.map((p, i) => <div key={i}>{p.title && <h4>{p.title}</h4>}<p>{of(i).map((s, k) => <span key={k}>{k > 0 && " "}<Statement s={s} cite={cite} /></span>)}</p></div>)}
+      {parts.map((p, i) => <div key={i}>{p.title && <h4>{p.title}</h4>}<p><Line text={of(i).map(plain).join(" ")} /></p></div>)}
+      {once(b.sentences).length > 0 && <footer>Sources <Refs of={once(b.sentences)} cite={cite} />
+        <details><summary>Sentence by sentence</summary><ul>{b.sentences.map((s, i) => <li key={i}><Statement s={s} cite={cite} /></li>)}</ul></details></footer>}
     </figure>
   );
 }
@@ -51,7 +53,7 @@ function Marks({ b, cite }: Of<"marks">) {
       {b.marks.length > 0 && <dl>{b.marks.map((m) => <div key={m.name}><dt>{RUBRIC[m.name] ?? m.name}</dt><dd><b>{m.score == null ? "not judged" : `${m.score} of 4`}</b> {m.reason}</dd></div>)}</dl>}
       {inMarks(b).map((lines, i) => (lines.length > 0 || (i === 4 && b.result) || (i === 2 && !!b.doubts?.length)) && <div key={i}>
         <h4>{i === 1 && !b.marks.length ? "What the pages say" : PARTS[i]}</h4>
-        <ul>{lines.map((s, k) => { const { said, here } = s as Said & { said?: string; here?: string }; return <li key={k}><Statement s={s} cite={cite} />{said === "partly" ? <em> You said a part of it.</em> : i === 2 && said && said !== "opposite" ? <em> You wrote “{said}”.</em> : here ? <em> {here}</em> : null}</li>; })}
+        <ul>{lines.map((s, k) => { const { said, here } = s as Said & { said?: string; here?: string }; return <li key={k}><Statement s={s} cite={cite} />{said === "partly" ? <em> You said a part of it.</em> : i === 2 && said && said !== "opposite" ? <em> You wrote “{said}”.</em> : here ? <em> {here}</em> : i === 4 && !s.citations?.length ? <em> From the made-up table.</em> : null}</li>; })}
           {i === 2 && b.doubts?.map((d, k) => <li key={`d${k}`}>This allows no exception, and no page that was read backs it. <em>You wrote “{d}”</em></li>)}
           {i === 4 && b.result && <li>{b.result}</li>}</ul>
       </div>)}
@@ -103,6 +105,10 @@ const DRAWN: { [T in Block["type"]]: ComponentType<Of<T>> } = {
   steps: ({ b, cite }) => <ol className={css.steps}>{b.items.map((s, i) => <li key={i}><Statement s={s} cite={cite} /></li>)}</ol>,
   script: Script,
   diagram: ({ b, cite }) => <Diagram arrows={b.arrows} own={b.own} outline={<ul>{b.arrows.map((a, i) => <li key={i}><Statement s={a} cite={cite} /></li>)}</ul>} />,
+  aid: ({ b }) => <aside className={css.aid} aria-label="To help you remember"><small>To help you remember, not from your library</small>{b.analogy && <p>{b.analogy}</p>}{b.mnemonic && <p><b>{b.mnemonic}</b></p>}</aside>,
+  illustration: ({ b }) => <aside className={css.aid} aria-label="Illustration"><small>{b.label}</small>
+    <ul>{b.yours.map((x) => <li key={x}>{x} <em>yours</em></li>)}{b.assumed.map((x) => <li key={x}>{x} <em>assumed</em></li>)}</ul>
+    <dl>{b.sums.map((x, i) => <div key={i}><dt>{x.text}</dt><dd>{x.sum}</dd></div>)}</dl></aside>,
   marks: Marks,
   brief: Brief,
   abstain: ({ b }) => <div className={css.abstain}><Icon name="search" /><div><b>{b.reason}</b><p>{b.library_boundary}</p></div></div>,

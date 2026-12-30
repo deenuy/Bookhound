@@ -34,6 +34,7 @@ LINES = {
     "plain": ("Let me check {place}[, {name}].", "I'll look that up[, {name}].", "I'll see what {place} has on this[, {name}].", "Let me look for that[, {name}]."),
     "ok": ("That is what I found in {place}.", "I hope that helps.", "You can ask me to go deeper on any part.", "If one part is unclear, ask me about it.", "That is the short tour. Ask on if you want more.", "I can look further if you want more on this."),
     "exec": ("Say the first line aloud once, and see whether it holds.", "The facts that only you know would make this stronger.", "Change the budget or the time, and I will look again.", "Try the question below before somebody asks it in the meeting."),
+    "coach": ("Say it aloud once, and listen for the place where you stop.", "Now close it, and say it in your own words.", "Ask me to go deeper on any part.", "If one word is unclear, ask me about it before you use it."),
     "part": ("That is the part I could find. The rest is named above.", "Part of this is still open, as noted above.", "I found some of it. Other words may find the rest.", "That covers part of your question. You can ask about the rest separately."),
     "none": ("Other words may help. You can also name a book or an author.", "Try asking it another way, or start with a broader question.", "If you know a book that covers this, name it and ask again.", "A related question may lead there."),
     "care": ("Please read the note above before you rely on this.", "Not all of this is confirmed, so check the pages first.", "Take this one with care. The note above says why.", "Open the cited pages before you use this."),
@@ -129,7 +130,7 @@ class Wrapper:
     """The lines of one answer. Which line it is follows from the conversation and the turn, so the same one never comes back within three answers."""
 
     def __init__(self, question: str, scope: Scope, w: Warmth, conversation: uuid.UUID, turn: int, persona: str = ""):
-        self.fine = "exec" if persona == "exec" else "ok"
+        self.fine = persona if persona in ("exec", "coach") else "ok"
         self.w, self.at = w, conversation.int + turn
         self.place = "this document" if scope.document_id else "this notebook" if scope.notebook_id else "your library"
         self.pool = _pool(question, turn, bool(scope.document_id))
