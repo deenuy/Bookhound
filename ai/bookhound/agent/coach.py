@@ -20,7 +20,7 @@ from .state import State
 
 _log = log.get()
 
-EASY, LONG = 15, 18  # words in a sentence: easy to say, and too long to say in one breath
+EASY, LONG = 15, 18  # words in a sentence: the most in what the coach gives to say, and too long to say in one breath
 PACE = 135           # words a minute, a calm speaking voice
 
 DESIGN = re.compile(r"^how\s+(?:would|do|should|can)\s+(?:you|i|we|one)\s+(?:design|architect)\b|^(?:please\s+)?(?:design|architect)\s+(?:an?|the|your|our|me|us)\b|\bsystem design (?:of|for)\b|\bhow would (?:you|i|we) build\b", re.I)
@@ -71,12 +71,41 @@ def words(text: str) -> int:
     return len(re.findall(r"[^\W_]+(?:[-'’.][^\W_]+)*", text))
 
 
-def counts(texts: list[str]) -> dict[str, float]:
-    """What code can say about how a text sounds: its length, and how long its sentences are."""
+def counts(texts: list[str], most: int = LONG) -> dict[str, float]:
+    """What code can say about how a text sounds: its length, and how long its sentences are. `long` counts those with more than `most` words."""
     each = [n for t in texts for x in split(t) if (n := words(x))]
     total = sum(each)
     return {"words": total, "seconds": round(total * 60 / PACE), "sentences": len(each), "average": round(total / len(each), 1) if each else 0,
-            "easy": round(sum(n <= EASY for n in each) / len(each), 2) if each else 0, "long": sum(n > LONG for n in each)}
+            "easy": round(sum(n <= EASY for n in each) / len(each), 2) if each else 0, "long": sum(n > most for n in each)}
+
+
+# Pictures and set phrases that somebody who learned English later may not know, and what to say in their place. Code puts them right, so no model is asked.
+IDIOMS = {"under the hood": "inside", "the best of both worlds": "the strengths of both", "best of both worlds": "strengths of both", "a silver bullet": "an answer to everything", "silver bullet": "answer to everything",
+          "a double-edged sword": "good and bad at once", "double-edged sword": "choice with a price", "the sweet spot": "the best point", "sweet spot": "best point", "rules of thumb": "simple rules", "rule of thumb": "simple rule", "low-hanging fruit": "easy gains",
+          "out of the box": "without any setup", "at the end of the day": "in the end", "in a nutshell": "in short", "the bottom line is": "the result is", "by and large": "mostly", "a ton of": "a lot of", "tons of": "many", "a piece of cake": "easy",
+          "boils down to": "comes down to", "boil down to": "come down to", "shines when": "works best when", "shine when": "work best when", "shines at": "is best at", "shine at": "are best at", "falls short": "does not do enough", "fall short": "do not do enough",
+          "go hand in hand": "belong together", "goes hand in hand": "belongs together", "bridges the gap between": "connects", "bridge the gap between": "connect", "on the fly": "as it runs", "from scratch": "from the start", "a game changer": "a big change", "game changer": "big change",
+          "cut corners": "leave steps out", "the heavy lifting": "most of the work", "heavy lifting": "hard work", "the devil is in the details": "the details decide", "a needle in a haystack": "one small thing among many", "back to square one": "back to the start", "in the long run": "over time"}
+IDIOM = re.compile(rf"\b(?:{'|'.join(re.escape(x) for x in sorted(IDIOMS, key=len, reverse=True))})\b", re.I)
+
+
+def plainly(text: str) -> str:
+    """The same sentence without set phrases."""
+    return IDIOM.sub(lambda m: IDIOMS[m[0].lower()] if m[0][0].islower() else IDIOMS[m[0].lower()].capitalize(), text)
+
+
+HALVES = re.compile(r";\s+|,\s+(?=(?:but|so|yet)\s)", re.I)  # both sides of one of these are sentences by themselves
+
+
+def in_two(text: str, most: int = EASY) -> str:
+    """A long sentence as two short ones, where the words allow it without a change. What is left too long goes to the model."""
+    out = []
+    for x in split(text):
+        halves = HALVES.split(x)
+        if words(x) > most and len(halves) == 2 and all(words(h) >= 4 for h in halves):
+            x = f"{halves[0]}. {halves[1][:1].upper()}{halves[1][1:]}"
+        out.append(x)
+    return " ".join(out)
 
 
 class Shorter(BaseModel):
@@ -97,33 +126,54 @@ def same_thing(new: str, old: str) -> bool:
     return 0 < longest(new) < longest(old) and set(NUMBER.findall(new)) <= set(NUMBER.findall(old)) and offline.overlap(new, old) >= 0.6
 
 
-def _aloud(b: blocks.Script | blocks.Brief) -> list:
-    """What is said aloud: a script, or the lines of a briefing (executive.py)."""
-    return b.sentences if isinstance(b, blocks.Script) else [x for x in (b.so_what, *b.reasons, *b.say, b.pick) if x]
+def _aloud(made: list) -> list:
+    """What is said aloud: the first sentence and the script, or the lines of a briefing (executive.py)."""
+    if script := next((b for b in made if b.type == "script"), None):
+        return [*(x for b in made if b.type == "summary" and not b.own for x in b.sentences), *script.sentences]
+    return [x for b in made if b.type == "brief" for x in (b.so_what, *b.reasons, *b.say, b.pick) if x]
+
+
+def _said_anew(s: State, made: list, new: list) -> State:
+    """The answer with the new words, on the page and in its text."""
+    get_stream_writer()({"type": "blocks", "blocks": blocks.dump(new)})
+    texts = {k: s[k] for k in ("answer", "draft")}
+    for before, now in ((blocks.as_text([a]), blocks.as_text([b])) for a, b in zip(made, new) if a != b):
+        texts = {k: t.replace(before, now, 1) for k, t in texts.items()}
+    return texts | {"answer_blocks": blocks.dump(new)}
 
 
 def shorten(s: State) -> State:
-    """Long sentences again, in one call for all of them. Each keeps its place and its citations, and the check that follows reads the new words."""
+    """Long sentences again. Code takes set phrases out and cuts a sentence in two where it can. The rest goes to the model, in one call for all of them.
+    Each keeps its place and its citations, and the check that follows reads the new words."""
     from .graph import MAX_SECONDS
     made = blocks.read(s.get("answer_blocks"))
-    script = next((b for b in made if b.type in ("script", "brief")), None)
-    if not script or s.get("shortened") or models.is_offline() or time.monotonic() - s["started"] > MAX_SECONDS:
+    if not _aloud(made) or models.is_offline():
         return {}
-    long = {i: x.text for i, x in enumerate(_aloud(script), 1) if counts([x.text])["long"]}
+    spoken, done = any(b.type == "script" for b in made), {}
+    most = EASY if spoken else LONG  # a line of a briefing may be a little longer
+    if spoken:
+        easy = [b.model_copy(deep=True) for b in made]
+        for x in _aloud(easy):
+            x.text = in_two(plainly(x.text))
+        if easy != made:
+            done = _said_anew(s, made, easy)
+            made = easy
+    s = s | done
+    if s.get("shortened") or time.monotonic() - s["started"] > MAX_SECONDS:
+        return done
+    long = {i: x.text for i, x in enumerate(_aloud(made), 1) if counts([x.text], most)["long"]}
     if not long:
-        return {}
+        return done
     nodes._step("write", "Making long sentences easier to say")
     try:
         out = models.ask_json("coach_shorten", Shorten, prompts.get("coach_shorten"), "\n".join(f"{i}. {t}" for i, t in long.items())).sentences
     except Exception as e:  # a long sentence is better than none
         _log.warning("coach.not_shortened", exc=e, component="agent", code=errors.classify(e).code)
-        return {"shortened": True}
+        return done | {"shortened": True}
     better = {x.n: t for x in out if x.n in long and same_thing(t := " ".join(blocks.NUMBERS.sub("", x.text).split()), long[x.n])}
     if not better:
-        return {"shortened": True}
-    new = script.model_copy(deep=True)
+        return done | {"shortened": True}
+    new = [b.model_copy(deep=True) for b in made]
     for i, x in enumerate(_aloud(new), 1):
-        x.text = better.get(i, x.text)
-    after, before, now = [new if b is script else b for b in made], blocks.as_text([script]), blocks.as_text([new])
-    get_stream_writer()({"type": "blocks", "blocks": blocks.dump(after)})
-    return {"shortened": True, "answer_blocks": blocks.dump(after), "answer": s["answer"].replace(before, now), "draft": s["draft"].replace(before, now)}
+        x.text = plainly(better.get(i, x.text)) if spoken else better.get(i, x.text)
+    return done | _said_anew(s, made, new) | {"shortened": True}

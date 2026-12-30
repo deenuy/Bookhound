@@ -74,6 +74,9 @@ export function numbered<T extends { answer: string; blocks?: unknown; sources: 
   return { ...t, answer, sources: list.map((s, i) => ({ ...s, n: i + 1, cited: true })) };
 }
 
+/** Every passage behind some statements, each one time and in the order in which they are read. */
+export const once = (xs: Said[]): Ref[] => [...new Map(xs.flatMap((s) => s.citations ?? []).map((c) => [c.n, c] as const)).values()];
+
 /** The questions to ask next. An answer from before there were labels has the questions alone. */
 export const followUps = (step?: { follow_ups?: FollowUp[]; questions?: string[] }): FollowUp[] => step?.follow_ups ?? step?.questions?.map((q) => ({ label: q, query: q })) ?? [];
 

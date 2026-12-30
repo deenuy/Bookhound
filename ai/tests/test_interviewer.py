@@ -14,6 +14,7 @@ from test_practice import LIST, SIZES
 from bookhound import db, measures, tracing
 from bookhound.agent import ask, blocks, guard, interviewer, rubric
 from bookhound.agent.interviewer import Open, by_rule
+from bookhound.agent.warmth import OFF, Warmth
 from bookhound.config import settings
 from bookhound.retrieval.search import Scope
 from bookhound.server import app
@@ -137,8 +138,9 @@ def test_long_sentences_are_hard_to_listen_to():
 
 
 def test_the_next_question_is_about_the_weakest_line_and_keeps_the_rule():
-    options = [{"about": "why", "question": "Why do ranks compare?"}, {"about": "limits", "question": "Fusion has limits. Which ones?"}, {"about": "what", "question": "What is a rank?"}]
-    assert marks_of(options=options).next == "Why do ranks compare?"  # the one on limits is two sentences, so another good one is asked
+    options = [{"about": "why", "question": "Why can raw scores not be compared?"}, {"about": "limits", "question": "Fusion has limits. Which ones?"}, {"about": "what", "question": "What is a rank?"}]
+    assert marks_of(options=options).next == "What is a rank?"  # the one on limits is two sentences, and the reply has said already why not
+    assert marks_of(options=options, text="Fusion adds up ranks. It needs no scores.").next == "Why can raw scores not be compared?"
     assert marks_of(options=[{"about": "why", "question": "Why?"}, {"about": "limits", "question": "What does fusion lose?"}]).next == "What does fusion lose?"
     assert marks_of(options=[{"about": "why", "question": ASKED}, {"about": "what", "question": "What is a rank?"}], before=["What is a rank?"]).next is None
 
@@ -170,6 +172,14 @@ def test_a_reply_that_leaves_out_the_data_is_not_complete():
     assert rubric.reading(unsure, "The table shows it for size 512.", x) == "right" and rubric.reading(unsure, "The table is nice.", x) == "not_used"
 
 
+def test_what_a_step_says_about_the_table_is_not_lost_when_no_page_backs_it():
+    x, text = PRACTICE | {"measure": ""}, "Chunk size 512 has a recall of 0.78."
+    more = {"data": "right", "worked": [{**say(text, 1), "here": ""}, {**say("Large chunks blur.", 1), "here": "Size 1024 has 0.62"}, {**say("Every team likes 512.", 1), "here": ""}]}
+    b = marks_of(point("Small chunks are found more often."), point("Large chunks blur the vector."), text="I take 512, because it keeps answers whole.", exercise=x, wrong=[text, "Large chunks blur.", "Every team likes 512."], **more)
+    assert [(w.text, w.citations) for w in b.worked] == [(text, []), ("Size 1024 has 0.62", [])] and blocks.as_text([b]).count(blocks.FROM_TABLE) == 2
+    assert marks_of(point("Small chunks are found more often."), point("Large chunks blur the vector."), text="I take 512.", exercise=x, **more).worked[0].citations  # a page that does say it is still named
+
+
 # --- every type of block is checked, or somebody has decided that it needs no check
 
 NO_CHECK = {"passage_quote", "book_list", "abstain", "markdown"}  # compared with the page or the catalogue by code, written by code, or split into sentences by `nodes._claims`
@@ -198,7 +208,7 @@ def conversation(coached):  # noqa: F811
         events, replies = [], {k: v for k, v in more.items() if k[0].isupper()}
         REPLIES.update({"Verdicts": [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})] * 3} | replies)
         SEEN.clear()
-        r = ask(text, Scope(more.get("user", "me")), emit=events.append, thread_id=uuid.UUID(first["id"]), persona="coach", follow_ups=False, reply_to=reply_to, read_as=more.get("read_as", ""))
+        r = ask(text, Scope(more.get("user", "me")), emit=events.append, thread_id=uuid.UUID(first["id"]), persona="coach", follow_ups=False, reply_to=reply_to, read_as=more.get("read_as", ""), warm=more.get("warm", OFF))
         return r, events
     return write
 
@@ -274,6 +284,18 @@ def test_a_question_goes_to_the_coach_and_leaves_the_other_one_open(conversation
     r, _ = conversation("What is a rank?", Plan=[plan("rank fusion", simple=True)], Answer=[spoken()])
     assert r["steps"][0] == {**r["steps"][0], "name": "hear", "read": "question", "reply_to": ASKED} and r["checks"]["answered"] and r["answer_blocks"][1]["type"] == "script"
     assert db.one("SELECT made_with->>'persona' AS p FROM agent_runs WHERE id=%s", (r["id"],))["p"] == "coach" and "Heard" not in names()
+
+
+def test_a_question_gets_its_friendly_lines_while_the_interviewer_waits_and_marks_get_none(conversation):
+    from test_models import plan
+    fine = {"Plan": [plan("rank fusion", simple=True)], "Answer": [spoken()], "warm": Warmth("warm", "Zelda")}
+    done = lambda events: next(e for e in events if e["type"] == "done")  # noqa: E731
+    _, events = conversation("What is a rank?", **fine)
+    assert events[0]["opening"]["text"] and done(events)["closing"]["id"].startswith("coach.")
+    _, events = conversation("It uses the ranks", Heard=[json.dumps({"reads_as": "question"})], **fine)
+    assert "opening" not in events[0] and done(events)["closing"]["text"]  # only the model could tell, and by then the first line would come late
+    _, events = conversation(REPLY, Marking=[form()], **fine)
+    assert "opening" not in events[0] and "closing" not in done(events)
 
 
 @pytest.mark.parametrize("said, read", [("explanation", "explanation"), ("question", "question"), ("unsure", "question"), (None, "question")])

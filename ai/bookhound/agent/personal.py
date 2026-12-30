@@ -85,7 +85,7 @@ PERSONAS: dict[str, Persona] = {who: Persona(note="", sets=frozenset({"length", 
 AGENTS = [{"id": "coach", "handle": "coach", "name": "Interview coach", "about": "Answers that you can say aloud, and then a question to check what you understood", "personas": ["coach", "interviewer"], "asks": True,
            "talk": [{"value": "short", "name": "30 seconds"}, {"value": "long", "name": "2 minutes"}]},
           {"id": "exec", "handle": "exec", "also": ["cxo", "cfo"], "name": "Executive advisor", "about": "A short briefing for a decision, and then a question that a CFO would ask", "personas": ["exec", "cfo"], "asks": True, "talk": [], "who": "your CFO", "shows": True}]
-WRITERS = {"coach": "Interview coach", "interviewer": "Interviewer", "exec": "Executive advisor", "cfo": "CFO"}
+WRITERS = {"coach": "Interview coach", "interviewer": "Interview coach", "exec": "Executive advisor", "cfo": "CFO"}
 HANDLE = re.compile(r"^\s*@(\w+)\b[\s,:]*")
 HANDLES = {h: a["id"] for a in AGENTS for h in (a["handle"], *a.get("also", ()))}
 

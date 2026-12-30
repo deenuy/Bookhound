@@ -84,7 +84,7 @@ def test_the_parts_of_a_design_stand_in_the_usual_order_and_an_empty_one_is_left
     made = blocks.Maker(EVIDENCE).make("spoken_design", f)
     script = made[1]
     assert [(p.title, p.start) for p in script.parts] == [("Requirements", 0), ("Trade-offs", 2)] and [s.text for s in script.sentences][0] == "It must be fast."
-    assert blocks.as_text([script]) == "**Requirements**\n\nIt must be fast [1]. It must be right [2].\n\n**Trade-offs**\n\nIt costs memory [1]."
+    assert blocks.as_text([script]) == "**Requirements**\n\nIt must be fast. It must be right.\n\n**Trade-offs**\n\nIt costs memory.\n\nSources: [1][2]"  # nothing to read out between the words
     assert blocks.refs(made) == {1, 2} and len(blocks.statements(script)) == 3 and kinds.problems("spoken_design", blocks.dump(made)) == []
 
 
@@ -101,7 +101,7 @@ def test_only_long_sentences_are_asked_for_again_and_keep_their_source(coached):
     better = "Fusion uses ranks. The raw scores of a keyword list and a vector list differ."
     r, _ = coached("How does rank fusion work?", spoken(LINES[0], LONG, *LINES[1:]), Shorten=[json.dumps({"sentences": [{"n": 2, "text": better}, {"n": 1, "text": "Something else."}]})])
     script = r["answer_blocks"][1]["sentences"]
-    assert [s["text"] for s in script] == [LINES[0], better, *LINES[1:]] and script[1]["citations"][0]["n"] == 1 and "nobody can add them" not in r["answer"] and "differ [1]." in r["answer"]
+    assert [s["text"] for s in script] == [LINES[0], better, *LINES[1:]] and script[1]["citations"][0]["n"] == 1 and "nobody can add them" not in r["answer"] and better in r["answer"]
     assert len(asked("Shorten")) == 1 and LINES[0] not in asked("Shorten")[0]["messages"][-1]["content"]
     assert better in asked("Verdicts")[0]["messages"][-1]["content"]  # the check reads what the reader reads
 
@@ -109,6 +109,25 @@ def test_only_long_sentences_are_asked_for_again_and_keep_their_source(coached):
 @pytest.mark.parametrize("new", ["Ranks win 40 percent of the time.", "Cheese is made from milk.", LONG + " And more.", ""])
 def test_a_shorter_sentence_that_says_something_else_is_not_taken(new):
     assert not coach.same_thing(new, LONG)
+
+
+def test_set_phrases_are_said_in_plain_words():
+    assert coach.plainly("Under the hood, fusion adds ranks.") == "Inside, fusion adds ranks." and coach.plainly("It has a sweet spot.") == "It has a best point."
+    assert coach.plainly("The hood is under the box.") == "The hood is under the box."
+    assert not [x for x in coach.IDIOMS.values() if coach.IDIOM.search(x)] and all(k == k.lower() for k in coach.IDIOMS)
+
+
+def test_code_cuts_a_long_sentence_where_both_halves_can_stand_alone():
+    x = "Fusion adds the ranks of both of the lists, but it can not see how large the gap was."
+    assert coach.in_two(x) == "Fusion adds the ranks of both of the lists. But it can not see how large the gap was."
+    assert coach.in_two("It is fast, but it is dear.") == "It is fast, but it is dear." and coach.in_two(LONG) == LONG
+
+
+def test_what_code_can_make_easy_to_say_costs_no_model_call(coached):
+    x = "Under the hood, fusion adds the ranks of both of the lists, but it can not see how large the gap was."
+    r, _ = coached("How does rank fusion work?", spoken(x, *LINES))
+    first = r["answer_blocks"][1]["sentences"][0]["text"]
+    assert first.startswith("Inside, fusion") and ". But it" in first and first in r["answer"] and not asked("Shorten")
 
 
 def test_a_model_that_can_not_shorten_costs_nothing(coached):

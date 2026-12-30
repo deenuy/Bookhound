@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Block, drawable, followUps, notes, numbered, spoken } from "../answer.ts";
+import { type Block, drawable, followUps, notes, numbered, once, spoken } from "../answer.ts";
 
 const c = [{ n: 1, document_id: 7, page: 3 }], s = { text: "A delta is land.", citations: c };
 const ALL = [
@@ -71,4 +71,5 @@ test("a script says how long it takes, and its notes are read like those of a su
   assert.equal(spoken([{ text: "word ".repeat(66) }, { text: "Two words." }]), "68 words, about 30 seconds");
   assert.equal(spoken([{ text: "word ".repeat(270) }]), "270 words, about 2 minutes");
   assert.deepEqual(notes("", [{ type: "script", sentences: [says(2), says(1)] }], FOUND).list.map((x) => x.n), [2, 1]);
+  assert.deepEqual(once([says(2, 1), says(1), says(9)]).map((c) => c.n), [2, 1, 9], "under the script each source stands once");
 });

@@ -154,6 +154,7 @@ class Mistake(Said):
 class Method(Said):
     """One step of the worked answer. The passages back `text`. `here` reads the made-up table and has no source."""
     here: str = ""
+    reads: bool = False   # `text` says what the table holds. A page can not back that, so it stays without a citation when the check refuses it
 
 
 class Mark(BaseModel):
@@ -620,6 +621,11 @@ def _marks(citations: list[CitationRef]) -> str:
     return "".join(f"[{c.n}]" for c in citations)
 
 
+def _once(xs: list[Said]) -> list[CitationRef]:
+    """Every passage behind these statements, each one time and in the order in which they are read."""
+    return list({c.n: c for x in xs for c in x.citations}.values())
+
+
 def _cited(text: str, citations: list[CitationRef]) -> str:
     """The numbers stand before the full stop, where every answer has them."""
     if not (marks := _marks(citations)):
@@ -684,6 +690,7 @@ def statements(b: Block) -> list[Said]:
 MARK_NAMES = {"correct": "Correct", "complete": "Complete", "why": "Explains why", "limits": "Names limits", "clear": "Clear to listen to", "data": "Reads the data",
               "first": "Decision first", "reason": "Business reason", "cost": "Cost of a mistake", "numbers": "Numbers right", "change": "Says what would change your mind"}
 MARKED = "A model compared your reply with the passages, and it can be wrong."
+FROM_TABLE = "(from the made-up table)"
 DOUBTED = "This allows no exception, and no page that was read backs it."
 SHOWN = "These points come from the pages. No reply was marked."
 
@@ -693,7 +700,7 @@ def _marked(b: Marks) -> str:
     parts = [f"**{b.question}**" + (f"\n\n{b.total} of {b.most}" if b.most else ""), "\n".join(f"- {MARK_NAMES[m.name]}: {'not judged' if m.score is None else f'{m.score} of 4'}. {m.reason}" for m in b.marks)]
     for title, lines in (("What was right", [line(p) for p in b.points if p.said == "yes"]), ("What is missing" if b.marks else "What the pages say", [line(p) + (" You said a part of it." if p.said == "partly" else "") for p in b.points if p.said in ("no", "partly")]),
                          ("What to correct", [line(p) for p in b.points if p.said == "opposite"] + [f"{line(m)} You wrote “{m.said}”" for m in b.mistakes] + [f"- {DOUBTED} You wrote “{x}”" for x in b.doubts]),
-                         ("Say this next time", [line(b.better)] if b.better else []), ("The worked answer", [f"{line(w)} {w.here}".rstrip() for w in b.worked] + ([f"- {b.result}"] if b.result else [])),
+                         ("Say this next time", [line(b.better)] if b.better else []), ("The worked answer", [f"{line(w)} {w.here}".rstrip() + (f" {FROM_TABLE}" if w.text and not w.citations else "") for w in b.worked] + ([f"- {b.result}"] if b.result else [])),
                          ("Next question", [b.next] if b.next else [])):
         if lines:
             parts.append(f"**{title}**\n\n" + "\n".join(lines))
@@ -727,7 +734,7 @@ def as_text(blocks: list[Block]) -> str:
             out.append(" ".join(_cited(s.text, s.citations) for s in b.sentences))
         elif isinstance(b, Script):
             begins = {p.start: f"\n\n**{p.title}**\n\n" for p in b.parts}
-            out.append("".join(f"{begins.get(i, ' ')}{_cited(s.text, s.citations)}" for i, s in enumerate(b.sentences)).strip())
+            out.append("".join(f"{begins.get(i, ' ')}{s.text}" for i, s in enumerate(b.sentences)).strip() + (f"\n\nSources: {marks}" if (marks := _marks(_once(b.sentences))) else ""))
         elif isinstance(b, Definition):
             out.append(f"**{b.term}**: {_cited(b.definition, b.citations)}")
         elif isinstance(b, Steps):

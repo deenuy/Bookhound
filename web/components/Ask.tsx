@@ -184,7 +184,7 @@ export function Answer({ t, onCite, compact, again, printing, extra, by, voice =
     <section className="turn">
       <h2>{t.question}</h2>
       {by && t.done && <p className={look.by}><Icon name="user" />{by}</p>}
-      {h?.read && t.done && t.question !== SHOW && <p className={look.read}>{h.read === "explanation" ? `Read as your answer to ${voice}.` : `Read as a question. ${upper(voice)} still waits for your answer.`} {onRead && <button type="button" className="link" data-click="coach.read" onClick={() => onRead({ reply_to: h.reply_to!, read_as: h.read === "explanation" ? "question" : "explanation" })}>{h.read === "explanation" ? "It was a question" : "It was my answer"}</button>}</p>}
+      {h?.read && t.done && t.question !== SHOW && <p className={look.read}>{h.read === "explanation" ? `Taken as your answer to ${voice}.` : `Answered as a question of yours. The question from ${voice} is still open.`} {onRead && <button type="button" className="link" data-click="coach.read" onClick={() => onRead({ reply_to: h.reply_to!, read_as: h.read === "explanation" ? "question" : "explanation" })}>{h.read === "explanation" ? "I was asking a question, answer it" : "That was my answer, mark it"}</button>}</p>}
       {t.opening && !c?.outside && <p className={look.warm}>{t.opening.text}</p>}
       <Work t={t} />
       {t.draft && t.opening && !t.answer && !t.blocks?.length && <Waiting since={t.since} opening={t.opening} />}

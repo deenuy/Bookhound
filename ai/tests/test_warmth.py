@@ -179,6 +179,11 @@ def test_a_follow_up_goes_on_without_the_name(on):
     assert second["opening"]["id"].startswith("more.") and "Zelda" not in second["opening"]["text"]
 
 
+def test_each_agent_has_its_own_last_lines(shelf):
+    ends = lambda persona: warmth.Wrapper("Why is fusion useful?", Scope("me"), WARM, uuid.UUID(int=0), 0, persona).closing({"answered": True, "complete": True}, [])["id"].split(".")[0]  # noqa: E731
+    assert [ends(p) for p in ("", "coach", "exec")] == ["ok", "coach", "exec"]
+
+
 def test_a_failure_brings_the_apology_and_its_code(on, monkeypatch):
     monkeypatch.setattr("bookhound.agent.graph.GRAPH", None)
     got = events(on.post("/ask", json={"question": "What is reciprocal rank fusion?"}, headers=ME).text)
