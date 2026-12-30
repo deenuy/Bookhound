@@ -15,7 +15,8 @@ from bookhound.retrieval.search import Scope
 from bookhound.server import app
 
 LINES = ["Fusion adds the ranks of two lists.", "It matters because raw scores do not compare.", "Each list gives a result one over its rank.", "It costs you the size of the gap."]
-NO_PICTURE = json.dumps({"diagram": [], "outline": []})
+NO_FAULT = json.dumps({"rows": [{"n": 1, "fits": "agrees", "why": "", "cites": []}]})
+NO_PICTURE = json.dumps({"parts": [], "diagram": [], "outline": []})
 LONG = "Fusion uses ranks because the raw scores of a keyword list and of a vector list differ so much that nobody can add them up."
 
 
@@ -30,7 +31,7 @@ def coached(live, monkeypatch):  # noqa: F811
 
     def run(question, *forms, verdicts=None, long=False, follow_ups=False, thread=None, **more):
         REPLIES.update({"Plan": [plan("reciprocal rank fusion", simple=True).replace('"q"', json.dumps(question))], "Answer": list(forms),
-                        "Verdicts": verdicts or [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})] * 3, "Drawing": [NO_PICTURE] * 3, **more})
+                        "Verdicts": verdicts or [json.dumps({"verdicts": [{"claim": i, "supported": True, "reason": ""} for i in range(20)]})] * 3, "Drawing": [NO_PICTURE] * 3, "Compared": [NO_FAULT] * 3, **more})
         events = []
         return ask(question, Scope("me"), emit=events.append, persona="coach", long=long, follow_ups=follow_ups, thread_id=thread), events
     return run
@@ -48,7 +49,7 @@ def test_ask_bookhound_has_the_steps_and_the_ways_it_had():
 
 def test_the_coach_adds_steps_around_the_writer_and_shares_the_others():
     ways = {(e.source, e.target) for e in graph.COACH.get_graph().edges}
-    assert {("act", "brief"), ("reflect", "brief"), ("brief", "write"), ("author", "aim"), ("aim", "plan"), ("write", "illustrate"), ("illustrate", "draw"), ("draw", "shorten"), ("shorten", "verify"), ("verify", "write")} <= ways and ("write", "verify") not in ways
+    assert {("act", "brief"), ("reflect", "brief"), ("brief", "write"), ("author", "focus"), ("focus", "plan"), ("write", "illustrate"), ("illustrate", "draw"), ("draw", "shorten"), ("shorten", "verify"), ("verify", "write")} <= ways and ("write", "verify") not in ways
 
 
 @pytest.mark.parametrize("question, kind, long, form", [
@@ -221,6 +222,13 @@ def test_an_arrow_that_breaks_a_limit_is_left_out(bad):
     assert drawn(*FLOW, bad) == drawn(*FLOW)
 
 
+@pytest.mark.parametrize("label, fine", [("feeds", True), ("sends its list to", True), ("is merged with", True), ("also feeds", True), ("misses exact names", False), ("combines results", False)])
+def test_an_arrow_of_the_coach_reads_as_one_sentence(label, fine):
+    assert blocks.reads_as_one(label) == fine
+    made = blocks.Maker(EVIDENCE).make("spoken", json.loads(spoken(diagram=[arrow("Index", label, "Fusion"), *FLOW])))
+    assert len(next(b for b in made if b.type == "diagram").arrows) == (4 if fine else 3)
+
+
 def test_the_limits_of_a_diagram():
     assert drawn(FLOW[0]) is None and drawn() is None and blocks.Maker(EVIDENCE).diagram(None) is None  # one arrow is a sentence
     star = drawn(*(arrow(f"Shard {i}", "feeds", "Merger") for i in range(12)))
@@ -265,7 +273,7 @@ def drawing(monkeypatch, form, picture=True):
     monkeypatch.setattr(coach.nodes, "_step", lambda *a, **k: None)
     monkeypatch.setattr(coach, "get_stream_writer", lambda: lambda e: None)
     calls = []
-    monkeypatch.setattr(coach.models, "ask_json", lambda purpose, schema, *a: calls.append(purpose) or schema.model_validate(form))
+    monkeypatch.setattr(coach.models, "ask_json", lambda purpose, schema, *a: calls.append(purpose) or schema.model_validate({"parts": []} | form))
     made = blocks.Maker(EVIDENCE).make("spoken", json.loads(spoken()))
     s = {"question": "How does fusion work?", "kind": "spoken", "picture": picture, "started": coach.time.monotonic(), "evidence": EVIDENCE, "answer_blocks": blocks.dump(made), "answer": blocks.as_text(made), "draft": blocks.as_text(made)}
     return s | coach.draw(s), calls

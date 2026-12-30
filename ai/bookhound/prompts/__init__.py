@@ -26,7 +26,8 @@ CURRENT = {
     "exec_write": "v2",    # the same form for a briefing on a decision, for the executive advisor
     "exec_board": "v2",    # the questions that a CFO asks after a briefing
     "exec_mark": "v2",     # which points of the passages the reply to such a question has
-    "exercise": "v1",      # a practical question with made-up data, and three plain ones, after an answer of the coach
+    "exercise": "v2",      # a practical question with made-up data, and three plain ones, after an answer of the coach
+    "exercise_check": "v1",  # does a row of that data say the opposite of the pages
     "intent": "v1",        # does the reader explain something to the interviewer, or ask a question
     "mark": "v2",          # which points of the passages does an explanation have, and which of its sentences are right
     "pick_books": "v1",    # which of the books found are about what was asked

@@ -83,6 +83,7 @@ class State(TypedDict, total=False):
     leave: str  # one more line for `reflect`: what is no gap in the library
     most_rounds: int  # fewer rounds of research than graph.MAX_ROUNDS, from a persona
     purpose: str  # one more line for the writer, from a persona
+    ending: str  # the same, behind the passages, where a small model still has it in mind when it starts to write
     aim: str  # what a briefing is for, a word from executive.Aim
     given: list[dict]  # the budget, the people and the time that the reader named (numbers.given)
     typed: str  # the words of the reader in this conversation. When it is there, every number of the answer needs an origin (numbers.py)

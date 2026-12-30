@@ -3,7 +3,7 @@ import json
 
 import pytest
 from test_blocks import say
-from test_coach import asked, coached, spoken  # noqa: F401
+from test_coach import NO_FAULT, asked, coached, spoken  # noqa: F401
 from test_models import REPLIES, SEEN, live  # noqa: F401
 
 from bookhound import db
@@ -55,6 +55,48 @@ def test_a_good_exercise_is_kept_as_it_is_with_its_label_and_its_documents():
 def test_an_exercise_that_is_not_good_is_not_shown(over, says):
     x, wrong = check(over)
     assert x is None and any(says in w for w in wrong), wrong
+
+
+METHODS = SIZES | {"setting": "The people here search for order numbers.", "columns": ["Method", "Exact match", "Finds by meaning", "Joins with"], "question": "Which method would you use here, and why?", "reading": "The word list finds exact numbers.",
+                   "rows": [["Word list", "High", "Low", "None"], ["Vectors", "Low", "High", "None"], ["Both", "Medium-High", "Medium-High", "Ranks"]]}
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"question": "Which method has the highest exact match?"}, "read off"), ({"question": "Which method achieves the best balance of exact match and meaning?"}, "read off"), ({"question": "Which method finds the most by meaning?"}, "read off"), ({"question": "Which method would you choose for exact matches?"}, "read off"),
+    ({"rows": [["Word list", "Low", "Low", "None"], ["Vectors", "Low", "High", "None"], ["Both", "High", "High", "Ranks"]]}, "best at everything"), ({"rows": [["Word list", "High", "3 of them", "None"], ["Vectors", "Low", "many", "None"]]}, "two columns to weigh")])
+def test_a_table_that_answers_the_question_at_one_look_is_refused(over, says):
+    x, wrong = check(over, METHODS)
+    assert x is None and any(says in w for w in wrong), wrong
+
+
+def test_a_choice_that_depends_on_the_need_is_good():
+    assert check({}, METHODS)[1] == [] and check({"question": "Why does the word list miss what vectors find by meaning?"}, METHODS)[1] == []
+    slow = {"columns": ["Method", "Recall", "Latency (ms)"], "rows": [["A", "0.9", "80"], ["B", "0.7", "10"]]}
+    assert numbers.one_look(**slow) == "" and "best at everything" in numbers.one_look(slow["columns"], [["A", "0.9", "10"], ["B", "0.7", "80"]])  # less waiting is better
+
+
+@pytest.mark.parametrize("measure", list(numbers.SPEAKS_OF))
+def test_code_makes_a_table_that_takes_work(measure):
+    for seed in range(40):
+        t = numbers.table_for(measure, seed)
+        answer = numbers.work_out(measure, t["columns"], t["rows"], t["uses"])
+        assert answer and t == numbers.table_for(measure, seed) and not practice.table_faults(t["columns"], t["rows"]) and (answer.value is None or 0 < answer.value < 1)
+
+
+def test_when_the_form_is_not_good_code_makes_the_table_for_a_measure_of_the_pages():
+    bad = Exercise.model_validate(METHODS | {"question": "Which method has the highest exact match?"})
+    x = practice.by_code(bad, EVIDENCE, ["How large should chunks be?"])  # the page speaks of recall
+    assert x["measure"] == "recall" and x["question"] == numbers.question("recall", x["uses"]) and x["reading"].startswith(("1 of", "2 of", "3 of")) and len(x["points"]) == 2
+    assert practice.by_code(bad, [EVIDENCE[0] | {"text": "Small chunks are found more often. Large chunks blur the vector."}], ["Why?"]) is None
+    assert practice.by_code(bad, EVIDENCE, ["Why?", numbers.question("recall", x["uses"]), numbers.question("precision", [])]) is None  # each is asked once
+
+
+def test_a_row_that_says_the_opposite_of_a_page_is_a_fault_only_with_that_page(monkeypatch):
+    said = {}
+    monkeypatch.setattr(practice.models, "ask_json", lambda purpose, schema, *a: schema.model_validate(said))
+    row = lambda n, fits, why="", *cites: {"n": n, "fits": fits, "why": why, "cites": list(cites)}  # noqa: E731
+    said["rows"] = [row(1, "agrees"), row(3, "against", "Small chunks are found more often.", 1), row(2, "against", "I think so.", 9), row(2, "against"), row(8, "against", "Overlap costs storage.", 1), row(2, "not_covered", "Overlap costs storage.", 1)][:5]
+    assert practice.against(METHODS, [e | {"section": ""} for e in EVIDENCE]) == ["row 3 goes against the passages, which say: Small chunks are found more often."]
 
 
 def test_the_same_question_is_not_asked_twice():
@@ -129,6 +171,16 @@ def test_after_two_bad_forms_a_plain_question_is_asked(coached):  # noqa: F811
     _, events = coached("How does rank fusion work?", spoken(), follow_ups=True, Exercise=[bad, bad])
     assert len(asked("Exercise")) == 2 and "could not be used" in asked("Exercise")[1]["messages"][-1]["content"]
     assert "exercise" not in events[-1] and events[-1]["interview"] == [{"about": "why", "question": "Why does fusion use ranks?"}]
+
+
+def test_a_table_against_the_pages_is_made_again_and_one_that_code_can_work_out_is_not_compared(coached):  # noqa: F811
+    good = SIZES | {"points": [say("Fusion uses ranks.", 1), say("Raw scores differ.", 1)]}
+    fault = json.dumps({"rows": [{"n": 1, "fits": "against", "why": "Fusion uses ranks.", "cites": [1]}]})
+    _, events = coached("How does rank fusion work?", spoken(), follow_ups=True, Exercise=[json.dumps(good)] * 2, Compared=[fault, NO_FAULT])
+    assert len(asked("Compared")) == 2 and "goes against the passages" in asked("Exercise")[1]["messages"][-1]["content"] and events[-1]["exercise"]["rows"] == SIZES["rows"]
+    SEEN.clear()
+    coached("How does rank fusion work again?", spoken(), follow_ups=True, Exercise=[json.dumps(good | {k: LIST[k] for k in ("setting", "columns", "rows", "measure", "uses", "reading", "question")})])
+    assert not asked("Compared")
 
 
 def test_passages_without_a_method_lead_to_one_more_search_and_no_third_call(coached, monkeypatch):  # noqa: F811

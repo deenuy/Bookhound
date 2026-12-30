@@ -430,6 +430,17 @@ def _label(x: str) -> str:
     return " ".join(re.sub(r"[^\w\s.,%+/'’-]", " ", NUMBERS.sub("", x)).split()).rstrip(".,")
 
 
+# "Vector search misses exact names Lexical search" is no sentence: the label has an object of its own already.
+JOINS = re.compile(r"\b(?:to|into|with|from|by|for|in|of|as|on|at|onto|through|over|against|between|than|and|via|inside|up)$", re.I)
+BEFORE_VERB = re.compile(r"^(?:is|are|also|then|first|only|both|can|directly|often|later|not|does|do)\b", re.I)
+
+
+def reads_as_one(label: str) -> bool:
+    """Whether a label leads on to the thing at the end of its arrow."""
+    n = len(label.split())
+    return n == 1 or bool(JOINS.search(label)) or (n == 2 and bool(BEFORE_VERB.match(label)))
+
+
 def _connected(arrows: list[Arrow]) -> Diagram | None:
     """The largest group of arrows that hang together, when there are at least two. Loose parts beside it would explain nothing."""
     groups: list[tuple[set[str], list[Arrow]]] = []
@@ -600,7 +611,10 @@ class Maker:
             out.append(Steps(items=steps))
         if script := self.script(f):
             out.append(script)
-        if drawing := self.diagram(f.get("diagram")):
+        arrows = f.get("diagram")
+        if KINDS[kind].prompt == "coach_write" and isinstance(arrows, list):  # somebody says these arrows aloud
+            arrows = [a for a in arrows if not isinstance(a, dict) or not isinstance(a.get("label"), str) or reads_as_one(_label(a["label"]))]
+        if drawing := self.diagram(arrows):
             out.append(drawing)
         if aid := self.aid(f):
             out.append(aid)

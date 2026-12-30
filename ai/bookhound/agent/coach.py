@@ -1,7 +1,7 @@
 """The interview coach: the same answer from the same passages, written to be said aloud.
 
 It has steps of its own in the graph. `brief` stands before the writer and chooses the form: half a minute, two minutes, or the order that a design
-question asks for. `aim` stands before the planner and keeps the reader's own example out of the search. After the writer, `illustrate` works that
+question asks for. `focus` stands before the planner and keeps the reader's own example out of the search. After the writer, `illustrate` works that
 example out, `draw` adds the picture when one is needed and none came, and `shorten` counts. Search, writer and check are the
 ones of Ask Bookhound, so a sentence that the coach gives needs a passage like any other. An analogy and a phrase to remember need none, because they
 are no statements: they stand in a block of their own (blocks.Aid) that says so, and they are never counted as backed.
@@ -35,13 +35,13 @@ PERSONAL = re.compile(r"^(?:tell me about (?:a time|yourself|your)\b|(?:describe
 
 WORKS = re.compile(r"\bhow\b.{0,80}\b(?:works?|happens?|flows?|gets?|fits?|run|built|made|done|move|moves|processe[sd]|combined?|merged?)\b|^how (?:does|do|is|are)\b|\b(?:process|pipeline|workflow|architecture|steps|stages|life ?cycle)\b", re.I)
 BETTER = re.compile(r"\b(?:than|better|worse|instead of|over)\b", re.I)
-PICTURE = "\n`diagram` is needed for this question: draw at least three arrows, from what goes in to what comes out."
+PICTURE = "\n`diagram` is needed for this question: at least three arrows from what goes in to what comes out. The target of an arrow is the source of the next one, with the very same name. A label is one verb, or it ends in a word such as to, into or with: sends its list to, is merged with."
 
 
 # "What are A and B?" asks for two things, and the difference is what helps most.
 BOTH = re.compile(r"\bwhat\s+(?:exactly\s+|really\s+)?(?:is|are)\s+(?!the\b)(?:[\w-]+\s+){0,3}[\w-]+\s+and\s+(?!(?:why|how|when|where|what|who|does|do|is|are)\b)(?:[\w-]+\s+){0,2}[\w-]+\s*\?", re.I)
 # What the first sentence has to do, by what was asked. Without this it often named the subject and gave no answer.
-AIMS = {"better": "The headline gives the reason: what the one does that the other can not do.", "why": "The headline gives the reason, and not a definition.",
+AIMS = {"better": "`headline` is the reason and not a definition: name what the weaker one misses, and what the better one does about it.", "why": "`headline` is the reason and not a definition. It has the word because.",
         "versus": "The headline names the one difference between the two that matters most.", "how": "The headline says what goes in, what happens to it and what comes out.", "what": "The headline says what it is, so that somebody who never heard of it understands."}
 SEARCH = "\nPlan for what this question asks. What was talked about before only explains words such as it or these, and is no part to cover."
 
@@ -75,9 +75,9 @@ def form_for(question: str, kind: str, long: bool) -> str:
     return "spoken_long" if long else "spoken"
 
 
-def aim(s: State) -> State:
+def focus(s: State) -> State:
     """Before the planner: the example with the reader's own numbers is worked out by code, so nobody searches a library for it or misses it there. The topic of the turn before stays out as well."""
-    own = illustration.own_numbers(s["question"])
+    own = [] if models.is_offline() else illustration.own_numbers(s["question"])
     return {"cover": SEARCH if s.get("history") else ""} | ({"counted": own, "question": illustration.without_example(s["question"])} if own else {})
 
 
@@ -89,13 +89,13 @@ def brief(s: State) -> State:
     kind = kinds.of(asked, s["question"], s.get("named"), bool(s["scope"].document_id), s.get("earlier", []))
     form = form_for(asked, kind, s.get("long", False))
     picture = form != "navigational" and needs_picture(asked, form)
-    return {"kind": form, "picture": picture, "purpose": _purpose(asked, form, picture), "shortened": False, "drawn": False}
+    return {"kind": form, "picture": picture, "ending": _purpose(asked, form, picture), "shortened": False, "drawn": False}
 
 
 def _purpose(asked: str, form: str, picture: bool) -> str:
     if form == "navigational":
         return ""
-    return f"\nIn the words of the reader: {json.dumps(asked, ensure_ascii=False)}. The headline answers this, and nothing that was talked about before. {AIMS[asks(asked, form)]}" + (PICTURE if picture else "")
+    return f"\n\nIn the words of the reader: {json.dumps(asked, ensure_ascii=False)}. The headline answers this, and nothing that was talked about before. {AIMS[asks(asked, form)]}" + (PICTURE if picture else "")
 
 
 def own(s: State) -> State:
@@ -128,7 +128,7 @@ IDIOMS = {"under the hood": "inside", "the best of both worlds": "the strengths 
           "out of the box": "without any setup", "at the end of the day": "in the end", "in a nutshell": "in short", "the bottom line is": "the result is", "by and large": "mostly", "a ton of": "a lot of", "tons of": "many", "a piece of cake": "easy",
           "play nicely together": "work together", "plays nicely with": "works with", "play nicely with": "work with", "boils down to": "comes down to", "boil down to": "come down to", "shines when": "works best when", "shine when": "work best when", "shines at": "is best at", "shine at": "are best at", "falls short": "does not do enough", "fall short": "do not do enough",
           "go hand in hand": "belong together", "goes hand in hand": "belongs together", "bridges the gap between": "connects", "bridge the gap between": "connect", "on the fly": "as it runs", "from scratch": "from the start", "a game changer": "a big change", "game changer": "big change",
-          "cut corners": "leave steps out", "the heavy lifting": "most of the work", "heavy lifting": "hard work", "the devil is in the details": "the details decide", "a needle in a haystack": "one small thing among many", "back to square one": "back to the start", "in the long run": "over time"}
+          "cut corners": "leave steps out", "the heavy lifting": "most of the work", "heavy lifting": "hard work", "the devil is in the details": "the details decide", "a needle in a haystack": "one small thing among many", "back to square one": "back to the start", "in the long run": "over time", "cover all bases": "miss less", "covers all bases": "misses less", "covers all the bases": "misses less", "cover all the bases": "miss less"}
 IDIOM = re.compile(rf"\b(?:{'|'.join(re.escape(x) for x in sorted(IDIOMS, key=len, reverse=True))})\b", re.I)
 
 
@@ -192,6 +192,7 @@ def illustrate(s: State) -> State:
 
 
 class Drawing(BaseModel):
+    parts: list[str] = Field(max_length=6)  # named first, so that the arrows can hang together
     diagram: blocks.FIELDS["diagram"][0]
     outline: blocks.FIELDS["outline"][0]
 
@@ -204,7 +205,7 @@ def draw(s: State) -> State:
     if not s.get("picture") or s.get("drawn") or not script or any(b.type in ("diagram", "compare_table") for b in made) or models.is_offline() or time.monotonic() - s["started"] > MAX_SECONDS:
         return {}
     nodes._step("write", "Drawing how it fits together")
-    fields = "\n".join(f"`{name}`: {blocks.FIELDS[name][1]}." for name in Drawing.model_fields)
+    fields = "\n".join(f"`{name}`: {blocks.FIELDS[name][1]}." for name in ("diagram", "outline"))
     cited = sorted(blocks.refs(made))
     pages = "\n\n".join(f"[{n}] {s['evidence'][n - 1]['text']}" for n in cited)
     try:
@@ -213,7 +214,7 @@ def draw(s: State) -> State:
         _log.warning("coach.not_drawn", exc=e, component="agent", code=errors.classify(e).code)
         return {"drawn": True}
     maker = blocks.Maker(s["evidence"])
-    picture = maker.diagram(f["diagram"]) or (blocks.Steps(items=steps) if len(steps := [x for x in maker.all_said(f["outline"]) if x.citations and "NOT_FOUND" not in x.text]) > 1 else None)
+    picture = maker.diagram([a for a in f["diagram"] if blocks.reads_as_one(a["label"])]) or (blocks.Steps(items=steps) if len(steps := [x.model_copy(update={"text": plainly(x.text)}) for x in maker.all_said(f["outline"]) if x.citations and "NOT_FOUND" not in x.text]) > 1 else None)
     if not picture:
         return {"drawn": True}
     return {"drawn": True} | _with(s, made, picture, next((b for b in made if b.type == "illustration"), script))

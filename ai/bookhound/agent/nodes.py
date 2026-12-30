@@ -261,7 +261,7 @@ def _without_echo(text: str) -> str:
 
 def _prompt(s: State, question: str) -> str:
     have = "\n\nWhat the reader has. The page shows it already, so do not repeat it as a reason:\n" + "\n".join(f"- {g['text']}" for g in s["given"]) if s.get("given") else ""
-    return f"Question: {question}{s.get('purpose', '')}{have}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(s.get('named'))}"
+    return f"Question: {question}{s.get('purpose', '')}{have}\n\nPassages:\n{_passages(s['evidence'], by=True)}{_about_the_author(s.get('named'))}{s.get('ending', '')}"
 
 
 def _repairs(s: State, critique: list[dict]) -> str:

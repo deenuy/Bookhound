@@ -17,6 +17,10 @@ INSIDE = re.compile(r",(?!\d{3}(?!\d))|[;:!()\"“”\[\]|\u2013\u2014\n]|\.(?!\
 WANTS_NUMBER = re.compile(r"\bhow (?:many|much)\b|\b(?:calculate|compute|work out|sum|total|average|mean|median|percentage)\b|\bwhat (?:is|are) the (?:\w+ ){0,3}(?:precision|recall|ndcg|score|rate|value|number|reciprocal rank)\b", re.I)
 
 
+# "Which has the highest recall?" is answered by one cell, and "the best balance" by one row.
+READ_OFF = re.compile(r"\b(?:highest|lowest|most|least|fastest|slowest|largest|smallest|biggest|greatest|fewest|cheapest|best (?:balance|overall|mix|combination)|most balanced|overall best|balances? (?:both|best))\b", re.I)
+
+
 DIAGRAM = "Can you explain this diagram in your own words?"  # always the same words, so that a reply to it is known to be about the picture
 
 

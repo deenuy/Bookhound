@@ -2,12 +2,15 @@
 
 The step runs when the answer is saved and shown, so nobody waits for it. It starts from the passages of that answer. When they hold nothing to
 practise on, it searches the library once more. One form carries the practical question and the plain ones, so it takes the place of the
-suggestions and costs no more calls than they do. Code checks the form before anybody sees it. After two tries without a good one, the best plain question is asked instead.
+suggestions. Code checks the form before anybody sees it: one look at the table must not be enough, and a number is asked for only where code can work it out.
+Then a second call compares the rows with the pages, so that nobody learns the opposite of what they say.
+When a form is not good and the passages explain a measure, code makes the table itself. After two tries without a good one, the best plain question is asked instead.
 
 The data is made up and says so wherever it is shown. It is no source, has no citation, and never stands in the text of an answer.
 """
 from dataclasses import replace
 from typing import Literal
+from zlib import crc32
 
 from pydantic import BaseModel, Field
 
@@ -21,7 +24,7 @@ _log = log.get()
 
 LABEL = "Made-up data for practice"
 MAX_CELL = 40     # characters
-MAX_SETTING = 25  # words
+MAX_SETTING = 35  # words, because it also says what the people there need
 PLAIN = 2         # plain questions beside the practical one
 
 
@@ -78,6 +81,10 @@ def check(f: Exercise, evidence: list[dict], before: list[str]) -> tuple[dict | 
         wrong.append(f"the question has to be one sentence that asks one thing in at most {questions.MOST_WORDS} words")
     if not answer and not rubric.names_table(question, x):
         wrong.append("the question names nothing that is in the table")
+    if not answer and (questions.READ_OFF.search(question) or (questions.DECIDES.search(question) and any(offline.overlap(h, question) >= 0.5 for h in columns[1:]))):
+        wrong.append("the question can be read off one cell or one row. Ask for a choice that depends on the need in the setting, or for a cause")
+    elif not answer and questions.DECIDES.search(question) and (easy := numbers.one_look(columns, rows)):
+        wrong.append(easy)
     if questions.asked_before(x["question"], before):
         wrong.append("this question was asked already")
     if not answer:
@@ -87,7 +94,7 @@ def check(f: Exercise, evidence: list[dict], before: list[str]) -> tuple[dict | 
         if reading and not rubric.names_table(reading, x):
             wrong.append("a reply has to need the table, and the reading does not name anything in it")
     if not setting or len(setting.split()) > MAX_SETTING:
-        wrong.append("the setting has to be one short sentence")
+        wrong.append(f"the setting has to be one or two short sentences with at most {MAX_SETTING - 5} words")
     maker = blocks.Maker(evidence)
     known = " ".join([" ".join(e["text"] for e in evidence), x["reading"], *(c for r in rows for c in r)])
     points = [s for p in f.points if (s := maker.said(p.model_dump())) and s.citations and not rubric.made_up(s.text, known)]
@@ -97,6 +104,34 @@ def check(f: Exercise, evidence: list[dict], before: list[str]) -> tuple[dict | 
         wrong.append("the setting gives the answer away")
     x["points"] = [{"text": p.text, "documents": sorted({c.document_id for c in p.citations})} for p in points]
     return (None, wrong) if wrong else (x, [])
+
+
+class RowIn(BaseModel):
+    n: int
+    fits: Literal["agrees", "against", "not_covered"]
+    why: str
+    cites: list[int] = Field(max_length=2)
+
+
+class Compared(BaseModel):
+    rows: list[RowIn] = Field(min_length=1, max_length=5)
+
+
+def against(x: dict, evidence: list[dict]) -> list[str]:
+    """What the pages say against the rows of a table, in words that the model gets back. A fault without a passage counts for nothing. When the comparison fails, the table is not shown."""
+    listing = "\n".join(f"{n}. " + ", ".join(f"{h}: {c}" for h, c in zip(x["columns"], r)) for n, r in enumerate(x["rows"], 1))
+    f = models.ask_json("exercise_check", Compared, prompts.get("exercise_check"), f"Passages:\n{nodes._passages(evidence, 900)}\n\nThe rows, as data:\n{listing}")
+    maker = blocks.Maker(evidence)
+    return [f"row {r.n} goes against the passages, which say: {s.text}" for r in f.rows if r.fits == "against" and 1 <= r.n <= len(x["rows"]) and (s := maker.said({"text": r.why, "cites": r.cites})) and s.citations]
+
+
+def by_code(f: Exercise, evidence: list[dict], before: list[str]) -> dict | None:
+    """A table that code makes, for a measure that the passages explain. Nothing in it can go against a page, and the answer is worked out. The points are those of the form, each with its passage."""
+    text = " ".join(e["text"] for e in evidence)
+    for measure in (m for m, says in numbers.SPEAKS_OF.items() if says.search(text)):
+        if (table := numbers.table_for(measure, crc32(before[0].encode()))) and (x := check(f.model_copy(update=table | {"measure": measure}), evidence, before)[0]):
+            return x
+    return None
 
 
 def plain(f: Exercise, evidence: list[dict], before: list[str]) -> list[dict]:
@@ -137,7 +172,14 @@ def exercise(s: State) -> State:
             break
         simple = simple or plain(f, evidence, before)
         made, wrong = check(f, evidence, before)
-        if made:
+        if made and not made["measure"]:  # where code works out the answer, the rows are only what it counts
+            try:
+                wrong = against(made, evidence)
+            except Exception as e:
+                _log.warning("exercise.not_compared", exc=e, component="agent", code=errors.classify(e).code)
+                wrong = ["the table could not be compared with the passages"]
+            made = None if wrong else made
+        if made := made or by_code(f, evidence, before):
             break
         if attempt == 1 and offline.terms(f.look_for):
             evidence, wrong = _more(_one_line(f.look_for), s, evidence), []
