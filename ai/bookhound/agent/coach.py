@@ -1,8 +1,9 @@
 """The interview coach: the same answer from the same passages, written to be said aloud.
 
-It has two steps of its own in the graph. `brief` stands before the writer and chooses the form: half a minute, two minutes, or the order that a
-design question asks for. `shorten` stands after it and counts. Search, writer and check are the ones of Ask Bookhound, so a sentence that
-the coach gives needs a passage like any other. What no passage backs, such as an analogy, is not offered.
+It has steps of its own in the graph. `brief` stands before the writer and chooses the form: half a minute, two minutes, or the order that a design
+question asks for. After the writer, `draw` adds the picture when one is needed and none came, and `shorten` counts. Search, writer and check are the
+ones of Ask Bookhound, so a sentence that the coach gives needs a passage like any other. An analogy and a phrase to remember need none, because they
+are no statements: they stand in a block of their own (blocks.Aid) that says so, and they are never counted as backed.
 
 Used only when the owner has turned on FEATURE_PERSONA_AGENTS.
 """
@@ -30,6 +31,16 @@ PERSONAL = re.compile(r"^(?:tell me about (?:a time|yourself|your)\b|(?:describe
                       r"|\ba time (?:when|that|where) you\b", re.I)
 
 
+WORKS = re.compile(r"\bhow\b.{0,80}\b(?:works?|happens?|flows?|gets?|fits?|run|built|made|done|move|moves|processe[sd]|combined?|merged?)\b|^how (?:does|do|is|are)\b|\b(?:process|pipeline|workflow|architecture|steps|stages|life ?cycle)\b", re.I)
+BETTER = re.compile(r"\b(?:than|better|worse|instead of|over)\b", re.I)
+PICTURE = "\n`diagram` is needed for this question: draw at least three arrows, from what goes in to what comes out."
+
+
+def needs_picture(question: str, kind: str) -> bool:
+    """How something works, a process, a design or two things beside each other are easier to tell with a picture in mind."""
+    return "design" in kind or "versus" in kind or bool(WORKS.search(question.strip()) or (question.strip().lower().startswith("why") and BETTER.search(question)))
+
+
 def is_on() -> bool:
     return settings().feature_persona_agents and settings().answer_mode == "blocks"
 
@@ -52,7 +63,9 @@ def brief(s: State) -> State:
         return {}
     asked = s.get("asked") or s["question"]
     kind = kinds.of(asked, s["question"], s.get("named"), bool(s["scope"].document_id), s.get("earlier", []))
-    return {"kind": form_for(asked, kind, s.get("long", False)), "shortened": False}
+    form = form_for(asked, kind, s.get("long", False))
+    picture = form != "navigational" and needs_picture(asked, form)
+    return {"kind": form, "picture": picture, "purpose": PICTURE if picture else "", "shortened": False, "drawn": False}
 
 
 def own(s: State) -> State:
@@ -83,7 +96,7 @@ def counts(texts: list[str], most: int = LONG) -> dict[str, float]:
 IDIOMS = {"under the hood": "inside", "the best of both worlds": "the strengths of both", "best of both worlds": "strengths of both", "a silver bullet": "an answer to everything", "silver bullet": "answer to everything",
           "a double-edged sword": "good and bad at once", "double-edged sword": "choice with a price", "the sweet spot": "the best point", "sweet spot": "best point", "rules of thumb": "simple rules", "rule of thumb": "simple rule", "low-hanging fruit": "easy gains",
           "out of the box": "without any setup", "at the end of the day": "in the end", "in a nutshell": "in short", "the bottom line is": "the result is", "by and large": "mostly", "a ton of": "a lot of", "tons of": "many", "a piece of cake": "easy",
-          "boils down to": "comes down to", "boil down to": "come down to", "shines when": "works best when", "shine when": "work best when", "shines at": "is best at", "shine at": "are best at", "falls short": "does not do enough", "fall short": "do not do enough",
+          "play nicely together": "work together", "plays nicely with": "works with", "play nicely with": "work with", "boils down to": "comes down to", "boil down to": "come down to", "shines when": "works best when", "shine when": "work best when", "shines at": "is best at", "shine at": "are best at", "falls short": "does not do enough", "fall short": "do not do enough",
           "go hand in hand": "belong together", "goes hand in hand": "belongs together", "bridges the gap between": "connects", "bridge the gap between": "connect", "on the fly": "as it runs", "from scratch": "from the start", "a game changer": "a big change", "game changer": "big change",
           "cut corners": "leave steps out", "the heavy lifting": "most of the work", "heavy lifting": "hard work", "the devil is in the details": "the details decide", "a needle in a haystack": "one small thing among many", "back to square one": "back to the start", "in the long run": "over time"}
 IDIOM = re.compile(rf"\b(?:{'|'.join(re.escape(x) for x in sorted(IDIOMS, key=len, reverse=True))})\b", re.I)
@@ -106,6 +119,39 @@ def in_two(text: str, most: int = EASY) -> str:
             x = f"{halves[0]}. {halves[1][:1].upper()}{halves[1][1:]}"
         out.append(x)
     return " ".join(out)
+
+
+class Drawing(BaseModel):
+    diagram: blocks.FIELDS["diagram"][0]
+    outline: blocks.FIELDS["outline"][0]
+
+
+def draw(s: State) -> State:
+    """The picture alone, once, when the question needs one and the answer came without it. When no arrows hold together, the same in a few steps. A table shows two things side by side already."""
+    from .graph import MAX_SECONDS
+    made = blocks.read(s.get("answer_blocks"))
+    script = next((b for b in made if b.type == "script"), None)
+    if not s.get("picture") or s.get("drawn") or not script or any(b.type in ("diagram", "compare_table") for b in made) or models.is_offline() or time.monotonic() - s["started"] > MAX_SECONDS:
+        return {}
+    nodes._step("write", "Drawing how it fits together")
+    fields = "\n".join(f"`{name}`: {blocks.FIELDS[name][1]}." for name in Drawing.model_fields)
+    cited = sorted(blocks.refs(made))
+    pages = "\n\n".join(f"[{n}] {s['evidence'][n - 1]['text']}" for n in cited)
+    try:
+        f = models.ask_json("coach_draw", Drawing, prompts.get("coach_draw", fields=fields), f"Question: {s['question']}{PICTURE}\n\nThe words, as data:\n{' '.join(x.text for x in script.sentences)}\n\nPassages:\n{pages}").model_dump()
+    except Exception as e:  # an answer without a picture is still an answer
+        _log.warning("coach.not_drawn", exc=e, component="agent", code=errors.classify(e).code)
+        return {"drawn": True}
+    maker = blocks.Maker(s["evidence"])
+    picture = maker.diagram(f["diagram"]) or (blocks.Steps(items=steps) if len(steps := [x for x in maker.all_said(f["outline"]) if x.citations and "NOT_FOUND" not in x.text]) > 1 else None)
+    if not picture:
+        return {"drawn": True}
+    order = kinds.KINDS[s["kind"]].allowed
+    # What code added at the end, such as a part that is not covered, stays there.
+    new = sorted([*made, picture], key=lambda b: len(order) if getattr(b, "own", False) else order.index(b.type))
+    get_stream_writer()({"type": "blocks", "blocks": blocks.dump(new)})
+    before = blocks.as_text([script])
+    return {"drawn": True, "answer_blocks": blocks.dump(new)} | {k: s[k].replace(before, f"{before}\n\n{blocks.as_text([picture])}", 1) for k in ("answer", "draft")}
 
 
 class Shorter(BaseModel):

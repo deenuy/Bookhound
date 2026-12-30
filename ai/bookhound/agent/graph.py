@@ -104,7 +104,7 @@ def build(before: tuple[Callable, ...] = (), after: tuple[Callable, ...] = (), l
 
 
 GRAPH = build()
-COACH = build(before=(coach.brief,), after=(coach.shorten,), last=practice.exercise)
+COACH = build(before=(coach.brief,), after=(coach.draw, coach.shorten), last=practice.exercise)
 EXECUTIVE = build(ahead=(executive.aim,), before=(executive.frame,), after=(coach.shorten,), last=executive.board)
 GRAPHS = {"coach": COACH, "exec": EXECUTIVE}  # by the id in personal.AGENTS
 
@@ -182,6 +182,8 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     opening = lines and lines.opening()
     emit({"type": "started", "id": rid} | ({"opening": opening} if opening else {}))
     given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]} | ({"door": executive.DOOR} if persona == "exec" else {})
+    if persona == "coach" and not reply and (known := interviewer.other_length(question, long, scope.user, thread_id, scope)):
+        given["known"] = known
     with tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
         for kind, data in _run(rid, given, persona, reply, keep):
             if kind == "values":

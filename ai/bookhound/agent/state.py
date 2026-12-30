@@ -86,4 +86,7 @@ class State(TypedDict, total=False):
     aim: str  # what a briefing is for, a word from executive.Aim
     given: list[dict]  # the budget, the people and the time that the reader named (numbers.given)
     typed: str  # the words of the reader in this conversation. When it is there, every number of the answer needs an origin (numbers.py)
+    known: list[dict]  # the passages of the same answer in its other length, so that nothing is searched twice
+    picture: bool  # the question asks how something works, so the answer needs a diagram
+    drawn: bool  # the one try to draw it after the answer was written is used
     shortened: bool  # the one try to make sentences easier to say is used

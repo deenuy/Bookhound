@@ -106,6 +106,9 @@ def _inside(calls: list[ToolCall], n: authors.Named, question: str, parts: list[
 
 def plan(s: State) -> State:
     q, n = s["question"], _known(s)
+    if s.get("known"):  # the same question in the other length: the pages are there already
+        _step("plan", "The same pages, in the other length", again=True)
+        return {"question": q, "simple": True, "parts": [q], "calls": [], "evidence": s["known"], "notes": [], "rounds": 0, "revisions": 0}
     fallback = Plan(question=q, simple=True, parts=[q], calls=[ToolCall(tool="search_passages", why="find passages on the question", query=q)])
     if models.is_offline():
         pieces = [p.strip(" ?") for p in re.split(r"\?\s+|;|\band (?=how|what|why|when)", q) if len(p.split()) > 2]

@@ -10,7 +10,7 @@ from .retrieval import search
 CHECKS = "4"  # a new number when a rule in measures.of_run, measures.labels or nodes.verify changes
 
 
-PERSONAS = {"coach": ("coach_write", "coach_shorten", "exercise"), "interviewer": ("intent", "mark"),
+PERSONAS = {"coach": ("coach_write", "coach_draw", "coach_shorten", "exercise"), "interviewer": ("intent", "mark"),
             "exec": ("exec_aim", "exec_write", "coach_shorten", "exec_board"), "cfo": ("intent", "mark", "exec_mark")}  # the prompts that a persona has beside the usual ones
 
 

@@ -182,7 +182,7 @@ def test_what_a_step_says_about_the_table_is_not_lost_when_no_page_backs_it():
 
 # --- every type of block is checked, or somebody has decided that it needs no check
 
-NO_CHECK = {"passage_quote", "book_list", "abstain", "markdown"}  # compared with the page or the catalogue by code, written by code, or split into sentences by `nodes._claims`
+NO_CHECK = {"passage_quote", "book_list", "abstain", "markdown", "aid"}  # compared with the page or the catalogue by code, written by code, a picture that says it is from no page, or split into sentences by `nodes._claims`
 
 
 def test_every_type_of_block_was_decided_on():

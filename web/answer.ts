@@ -10,6 +10,7 @@ export type Block =
   | { type: "steps"; items: Said[] }
   | { type: "script"; sentences: Said[]; /** The parts of a long one. `start` is the place of its first sentence */ parts?: { title: string; start: number }[] }
   | { type: "diagram"; arrows: (Said & { source: string; label: string; target: string })[] }
+  | { /** A picture and a phrase to remember. No page says it, so it has no note */ type: "aid"; analogy?: string; mnemonic?: string }
   | { type: "marks"; question: string; points: (Said & { said: "yes" | "partly" | "no" | "opposite" })[]; mistakes: (Said & { said: string })[]; better?: Said | null; worked: (Said & { here?: string })[]; result?: string;
       marks: { name: string; score?: number | null; reason: string }[]; total?: number | null; most?: number | null; next?: string | null }
   | { type: "brief"; mode: "decision" | "explain" | "risk"; so_what?: Said | null; reasons: Said[]; /** A judgement and no statement of a page. It is shown only when `settled`, which says that the reasons were checked */ pick?: { option: string; text: string } | null; /** Why nothing is suggested */ open?: string; needs: string[]; numbers: (Said & { origin: "page" | "yours" })[]; settled?: boolean }
@@ -28,6 +29,7 @@ const CHECKS: Record<Block["type"], (b: any) => boolean> = {
   steps: (b) => all(b.items, said),
   script: (b) => all(b.sentences, said) && (b.parts === undefined || (Array.isArray(b.parts) && b.parts.every((p: any) => text(p?.title) && Number.isInteger(p.start)))),
   diagram: (b) => all(b.arrows, (a) => said(a) && text(a.source) && text(a.label) && text(a.target)),
+  aid: (b) => [b.analogy, b.mnemonic].some((x) => text(x) && x) && [b.analogy, b.mnemonic].every((x) => x == null || text(x)),
   marks: (b) => text(b.question) && [b.points, b.mistakes, b.worked].every((xs) => Array.isArray(xs) && xs.every(said)) && (b.better == null || said(b.better)) && Array.isArray(b.marks) && b.marks.every((m: any) => text(m?.name) && text(m.reason)),
   brief: (b) => ["decision", "explain", "risk"].includes(b.mode) && (b.so_what == null || said(b.so_what)) && (b.pick == null || text(b.pick.text)) && Array.isArray(b.reasons) && b.reasons.every(said) && Array.isArray(b.needs) && b.needs.every(text) && Array.isArray(b.numbers) && b.numbers.every(said),
   abstain: (b) => text(b.reason) && text(b.library_boundary),
@@ -50,7 +52,7 @@ export const inMarks = (b: Extract<Block, { type: "marks" }>): Said[][] => [b.po
 function read(answer: string, shown: Block[] | null): number[] {
   const of = (xs?: { citations?: Ref[] }[]) => (xs ?? []).flatMap((x) => (x.citations ?? []).map((c) => c.n));
   return shown?.flatMap((b) => (b.type === "summary" || b.type === "script" ? of(b.sentences) : b.type === "compare_table" ? of(b.rows.flat()) : b.type === "steps" || b.type === "book_list" ? of(b.items) : b.type === "diagram" ? of(b.arrows)
-    : b.type === "brief" ? of([...(b.so_what ? [b.so_what] : []), ...b.reasons]) : b.type === "marks" ? of(inMarks(b).flat()) : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" ? [] : of([b]))) ?? inText(answer);
+    : b.type === "brief" ? of([...(b.so_what ? [b.so_what] : []), ...b.reasons]) : b.type === "marks" ? of(inMarks(b).flat()) : b.type === "markdown" ? (b.own ? [] : inText(b.text)) : b.type === "abstain" || b.type === "aid" ? [] : of([b]))) ?? inText(answer);
 }
 
 /** The notes of an answer: 1 is the page that is cited first. A page has one note, also when several of its passages are cited.

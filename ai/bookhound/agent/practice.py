@@ -120,7 +120,7 @@ def _more(words: str, s: State, evidence: list[dict]) -> list[dict]:
 
 
 def exercise(s: State) -> State:
-    if not s["evidence"] or s.get("kind") == "navigational":  # a list of books explains nothing
+    if not s["evidence"] or s.get("kind") == "navigational" or s.get("known"):  # a list of books explains nothing, and the other length of an answer has its question already
         return {}
     evidence, before = list(s["evidence"]), [s["question"], *s.get("before", [])]
     made, simple, wrong = None, [], []

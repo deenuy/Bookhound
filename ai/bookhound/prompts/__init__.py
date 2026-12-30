@@ -18,7 +18,8 @@ CURRENT = {
     "reflect": "v1",       # is anything missing
     "write": "v1",         # the answer, with citations. v2 asks for lists, tables and code, and was less reliable (decision 42)
     "write_blocks": "v1",  # the answer as a form, which code turns into blocks. `write` is asked when that fails twice
-    "coach_write": "v1",   # the same form for an answer that is said aloud. Only with FEATURE_PERSONA_AGENTS
+    "coach_write": "v2",   # the same form for an answer that is said aloud. Only with FEATURE_PERSONA_AGENTS
+    "coach_draw": "v1",    # the picture alone, when an answer that needs one came without it
     "coach_shorten": "v1", # long sentences of such an answer again, easier to say
     "exec_aim": "v1",      # what a briefing is for, when fixed rules can not tell
     "exec_write": "v2",    # the same form for a briefing on a decision, for the executive advisor

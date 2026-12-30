@@ -99,6 +99,13 @@ class Diagram(BaseModel):
     arrows: list[Arrow]
 
 
+class Aid(BaseModel):
+    """What helps to picture and to remember an answer. It comes from the model and from no page, so it says that, has no citation and is never counted as backed."""
+    type: Literal["aid"] = "aid"
+    analogy: str = ""
+    mnemonic: str = ""
+
+
 class Pick(BaseModel):
     """What the advisor suggests. It is a judgement and no statement of a page, so it has no citation and is never counted as backed."""
     option: str
@@ -195,7 +202,7 @@ class Markdown(BaseModel):
     own: bool = False
 
 
-Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Diagram | Brief | Marks | Abstain | Markdown, Field(discriminator="type")]
+Block = Annotated[Summary | CompareTable | Definition | PassageQuote | BookList | Steps | Script | Diagram | Aid | Brief | Marks | Abstain | Markdown, Field(discriminator="type")]
 
 
 class AnswerBlocks(BaseModel):
@@ -300,6 +307,9 @@ FIELDS = {
     "beats": (Annotated[list[Beat], Field(min_length=3, max_length=4)], "what to say aloud in two minutes, in three or four parts with twelve to eighteen sentences in all. `title` names the part in one to three words"),
     "design": (Annotated[list[DesignBeat], Field(min_length=2, max_length=len(DESIGN))], f"what to say aloud in two minutes about a design, in this order: {', '.join(DESIGN)}. Leave a part out when no passage backs it"),
     "diagram": (Annotated[list[ArrowIn], Field(max_length=10)], f"only when the passages say how something works from part to part: three to ten arrows that hang together in one picture. `source` and `target` name a part in one to three words, and the same part always with the same words. `label` is what the source does to the target, in at most {MAX_LABEL} words, so that source, label and target read as one sentence. Otherwise empty"),
+    "analogy": (str, "one everyday picture that makes the idea easy to see, in one sentence of at most 15 words that begins with Think of. It is no fact about the subject, and it names no number, no book and no person. Empty when none fits well"),
+    "mnemonic": (str, "three to six words that bring the main idea back to mind, such as Words find names, vectors find meaning. Empty when none fits"),
+    "outline": (Annotated[list[Sentence], Field(max_length=5)], "only when `diagram` stays empty: the same in three to five short steps, from what goes in to what comes out, one sentence each"),
     "points": (Annotated[list[Sentence], Field(min_length=2, max_length=5)], "three to five short facts to remember under pressure, one short sentence each"),
     "so_what": (Sentence, "what the pages mean for the business, in one sentence of at most 18 words"),
     "reasons": (Annotated[list[ReasonIn], Field(min_length=1, max_length=5)], "three to five reasons that decide the question. `side` is `for` when it says what doing it brings the business, and `against` when it says what it costs or what can go wrong. Two or three `for` first, the strongest first, and then one or two `against`. One sentence of at most 15 words each, easy to say in a meeting. Write fewer when the passages hold fewer"),
@@ -389,6 +399,7 @@ BECAUSE = re.compile(r",?\s+(?:because|since)\b.*$", re.I | re.S)
 MONTHS = re.compile(r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\b")
 NUMBERS = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 ALREADY = re.compile(r"\b(?:nothing|as is|status quo|no change|small trial|pilot)\b", re.I)
+NO_AID = re.compile(r"\d|NOT_FOUND|\b(?:passages?|books?|sources?|authors?|librar(?:y|ies)|pages?|according)\b", re.I)
 NOTHING = re.compile(r"^(?:not covered|not (?:stated|mentioned|specified|discussed)|none|n/?a|-|)\.?$", re.I)
 
 
@@ -529,6 +540,14 @@ class Maker:
                 out.append(Arrow(text=s.text[:1].upper() + s.text[1:], citations=s.citations, source=source, label=label, target=target))
         return _connected(out)
 
+    def aid(self, f: dict) -> Aid | None:
+        """A picture and a phrase to remember. One that is too long, has a number or speaks of the library goes, because it would read like a statement of a page."""
+        def fine(x, most: int) -> str:
+            x = " ".join(NUMBERS.sub("", x).split()).strip(" \"“”") if isinstance(x, str) else ""
+            return x if x and len(x.split()) <= most and not NO_AID.search(x) else ""
+        analogy, mnemonic = fine(f.get("analogy"), 25), fine(f.get("mnemonic"), 10)
+        return Aid(analogy=analogy, mnemonic=mnemonic) if analogy or mnemonic else None
+
     def brief(self, kind: str, f: dict) -> Brief | None:
         """The parts of a briefing. A reason inside the suggestion has no citation, so it is cut off there and has to stand among the reasons."""
         if kind not in MODES:
@@ -567,6 +586,8 @@ class Maker:
             out.append(script)
         if drawing := self.diagram(f.get("diagram")):
             out.append(drawing)
+        if aid := self.aid(f):
+            out.append(aid)
         before = {s.text.lower() for b in out for s in statements(b)}
         if more := [s for s in self.all_said(f.get("details") or f.get("points")) if s.text.lower() not in before]:
             out.append(Markdown(text="\n".join(f"- {s.text} {_marks(s.citations)}".rstrip() for s in more), citations=[c for s in more for c in s.citations]))
@@ -707,6 +728,7 @@ def _marked(b: Marks) -> str:
     return "\n\n".join([p for p in parts if p] + [MARKED if b.marks else SHOWN])
 
 
+REMEMBER = "To help you remember, not from your library"
 SUGGESTED = "Suggested from the pages below. The decision is yours."
 HEADS = {"decision": ("So what", "Why"), "case": ("Bottom line for the business", "What it brings"), "explain": ("Bottom line for the business", "What it means"), "risk": ("So what", "What can go wrong")}
 
@@ -748,6 +770,8 @@ def as_text(blocks: list[Block]) -> str:
             out.append("\n".join("- " + ", ".join(filter(None, [b2.title, "by " + " and ".join(b2.authors[:3]) if b2.authors else "", str(b2.year or "")])) + "".join(f" [{c.n}]" for c in b2.citations) for b2 in b.items))
         elif isinstance(b, Diagram):
             out.append("**How it fits together**\n\n" + "\n".join(f"- {_cited(a.text, a.citations)}" for a in b.arrows))
+        elif isinstance(b, Aid):
+            out.append(f"**{REMEMBER}**\n\n" + "\n".join(f"- {x}" for x in (b.analogy, b.mnemonic) if x))
         elif isinstance(b, Brief):
             out.append(_briefed(b))
         elif isinstance(b, Marks):

@@ -99,6 +99,7 @@ const DRAWN: { [T in Block["type"]]: ComponentType<Of<T>> } = {
   steps: ({ b, cite }) => <ol className={css.steps}>{b.items.map((s, i) => <li key={i}><Statement s={s} cite={cite} /></li>)}</ol>,
   script: Script,
   diagram: ({ b, cite }) => <Diagram arrows={b.arrows} outline={<ul>{b.arrows.map((a, i) => <li key={i}><Statement s={a} cite={cite} /></li>)}</ul>} />,
+  aid: ({ b }) => <aside className={css.aid} aria-label="To help you remember"><small>To help you remember, not from your library</small>{b.analogy && <p>{b.analogy}</p>}{b.mnemonic && <p><b>{b.mnemonic}</b></p>}</aside>,
   marks: Marks,
   brief: Brief,
   abstain: ({ b }) => <div className={css.abstain}><Icon name="search" /><div><b>{b.reason}</b><p>{b.library_boundary}</p></div></div>,
