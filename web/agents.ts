@@ -31,3 +31,9 @@ export function pressed(key: string, active: number, count: number): { act: "mov
 
 /** The agent that a saved answer belongs to, so that a conversation goes on with it. */
 export const agentOf = (agents: Agent[], persona?: string | null) => agents.find((a) => !!persona && a.personas.includes(persona));
+
+/** The agent that a text calls by its handle at the start, as in "@coach why?", and the question without it. Null when it calls none. */
+export function called(agents: Agent[], text: string): { agent: string; text: string } | null {
+  const m = /^\s*@([\p{L}\p{N}_-]+)\s+(?=\S)/u.exec(text), who = m && agents.find((a) => [a.handle, ...(a.also ?? [])].some((h) => h.toLowerCase() === m[1].toLowerCase()));
+  return who ? { agent: who.id, text: text.slice(m[0].length).trim() } : null;
+}
