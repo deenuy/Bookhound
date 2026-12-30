@@ -1,41 +1,43 @@
 "use client";
 import Link from "next/link";
 import { Problem, useApi } from "@/components/ui";
-import { cases, GOAL_STATES, inUnit, kindName, of, plural, share, target, type Evaluator, type Scorecard as Card, type Understood } from "./model";
+import { areas, cases, GOAL_STATES, inUnit, kindName, of, plural, range, share, target, when, type Evaluator, type Scorecard as Card, type Understood } from "./model";
 import { Badge, Named, Stat } from "./parts";
 
-/** Each measure with its target and its value now. A target is a proposal and never looks like a result, and what nobody measured says what it needs. */
+/** Each measure with its value, how sure that is, its target and a verdict. A target is a proposal and never looks like a result, and what nobody measured says what it needs. */
 export function Scorecard() {
   const { data, error } = useApi<Card>("/quality/scorecard");
   if (!data) return error ? <Problem text={error} /> : <p className="quiet" role="status">Loading the figures…</p>;
-  const { goals } = data, measured = goals.filter((g) => g.value !== null).length;
-  const has = (s: string) => goals.filter((g) => g.state === s).length;
+  const { goals } = data, measured = goals.filter((g) => g.value !== null).length, has = (s: string) => goals.filter((g) => g.state === s).length;
   return (
     <>
       <section className="qp-card" aria-labelledby="qp-targets">
-        <header className="qp-head"><h2 id="qp-targets">Targets and results</h2><span className="quiet">Your last {data.days} days, or the last test</span></header>
+        <header className="qp-head"><h2 id="qp-targets">Targets and results</h2><span className="quiet">Your last {data.days} days{data.versions > 1 && `, ${data.versions} versions together`}, or the last test</span></header>
         <dl className="qp-stats">
-          <Stat name="Measured" value={of(measured, goals.length)} />
-          <Stat name="Target met" value={has("met")} />
-          <Stat name="Target missed" value={has("missed")} />
-          <Stat name="Too few to judge" value={has("few")} note={`Fewer than ${data.enough} cases. The value is shown, but it can still move a lot.`} />
+          <Stat name="Target met" value={has("met")} note="The whole 95% range is on the right side of the target." />
+          <Stat name="Target missed" value={has("missed")} note="The whole 95% range is on the wrong side of the target." />
+          <Stat name="No verdict" value={measured - has("met") - has("missed")} note="There is a value, and it does not settle the question: too few cases, a range on both sides of the target, no target yet, or a checker that nobody has compared with enough labels." />
+          <Stat name="Not measured" value={goals.length - measured} />
         </dl>
         <div className="qp-scroll">
-          <table className="qp-stack">
-            <thead><tr><th scope="col">Area</th><th scope="col">Measure</th><th scope="col" className="qp-num">Now</th><th scope="col" className="qp-num">Proposed target</th><th scope="col">State</th><th scope="col">Where the value comes from</th></tr></thead>
-            <tbody>{goals.map((g, i) => (
-              <tr key={g.name}>
-                <td data-label="Area">{goals[i - 1]?.dimension === g.dimension ? <span className="quiet qp-same">{g.dimension}</span> : g.dimension}</td>
-                <th scope="row">{g.name}</th>
-                <td className="qp-num" data-label="Now">{inUnit(g.value, g.unit)}{g.value !== null && <small className="quiet qp-count">{cases(g)}</small>}</td>
-                <td className="qp-num" data-label="Proposed target">{target(g)}</td>
-                <td data-label="State"><Badge tone={GOAL_STATES[g.state].tone}>{GOAL_STATES[g.state].words}</Badge></td>
-                <td className="quiet" data-label="Source">{g.value === null ? <>Needs: {g.needs}</> : g.source}</td>
-              </tr>
-            ))}</tbody>
+          <table className="qp-stack qp-goals">
+            <thead><tr><th scope="col">Measure</th><th scope="col" className="qp-num">Result</th><th scope="col" className="qp-num">Proposed target</th><th scope="col">Verdict</th></tr></thead>
+            {areas(goals).map(([area, list]) => (
+              <tbody key={area}>
+                <tr className="qp-group"><th scope="rowgroup" colSpan={4}>{area}</th></tr>
+                {list.map((g) => (
+                  <tr key={g.name}>
+                    <th scope="row">{g.name}<small className="quiet qp-count">{g.value === null ? <>Needs: {g.needs}</> : <>{g.source}{g.at && `. Test of ${when(g.at)}`}</>}</small></th>
+                    <td className="qp-num" data-label="Result"><span className={g.value === null ? "quiet" : "qp-result"}>{inUnit(g.value, g.unit)}</span>{g.value !== null && <small className="quiet qp-count">{[cases(g), range(g)].filter(Boolean).join(", ")}</small>}</td>
+                    <td className="qp-num" data-label="Proposed target">{target(g)}</td>
+                    <td data-label="Verdict"><Badge tone={GOAL_STATES[g.state].tone}>{GOAL_STATES[g.state].words}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </div>
-        <p className="quiet">The targets are proposals. What the checking model says about answers is an estimate until it has been compared with a person, which <Link href="/quality?tab=evaluations#checker">Evaluations</Link> shows.</p>
+        <Method card={data} />
       </section>
       <Understanding u={data.understood} enough={data.enough} />
       <Kinds kinds={data.kinds} days={data.days} />
@@ -43,6 +45,22 @@ export function Scorecard() {
       <Evaluators card={data} />
       {data.unsent > 0 && <p className="qp-warn">{plural(data.unsent, "score")} could not be sent to Langfuse yet. They are kept here and tried again.</p>}
     </>
+  );
+}
+
+/** What a careful reader needs before quoting a figure from this page. */
+function Method({ card }: { card: Card }) {
+  return (
+    <details className="qp-all qp-method">
+      <summary>How these figures are made, and their limits</summary>
+      <div className="qp-allbody">
+        <p><strong>Verdicts.</strong> A target is met or missed only when the whole 95% range is on one side of it. Under {card.enough} cases there is no verdict. Counting can not prove that something never fails, so a target of 100% is at best &ldquo;No failure seen&rdquo;. The targets are proposals and come from no standard.</p>
+        <p><strong>Ranges.</strong> The range of a share is the Wilson score interval. Statements of one answer rise and fall together, so for them whole answers are drawn again, 2,000 times. For the slowest searches, the share that was fast enough is compared with 95%.</p>
+        <p><strong>Who judges.</strong> The model that writes the answers also checks whether a passage backs each statement. It can miss its own mistakes, so &ldquo;Checker not proven&rdquo; stays until enough statements have been labelled by a person, which <Link href="/quality?tab=evaluations#checker">Evaluations</Link> shows.</p>
+        <p><strong>What was counted.</strong> Your own questions and searches, and not a random sample: they include what was asked while trying Bookhound out. {card.versions > 1 && `The answers come from ${card.versions} versions, so they describe no single one. `}The tests on names and titles use the catalogue itself, and say nothing about questions.</p>
+        <p><strong>What is missing.</strong> No figure here says how often an answer is true or complete. That needs test questions with known pages and answers that a person has read.</p>
+      </div>
+    </details>
   );
 }
 

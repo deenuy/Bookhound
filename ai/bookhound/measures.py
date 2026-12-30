@@ -8,6 +8,7 @@ from datetime import datetime
 
 from . import db, evaluate, outbox
 from .config import settings
+from .stats import against, interval, of_groups
 
 # When a score exists. The last kind needs a judgement that code can not make: evaluate.py, which is off until JUDGE_MODEL is set.
 WHEN = {"answer": "After each answer", "test": "In a test, where the right result is known", "trace": "On the trace itself", "evaluator": "By an evaluator, later"}
@@ -61,21 +62,25 @@ STEPS = {
     "verify": "Checks that each citation exists, that a person who is named is in the cited books, and that the passage supports the statement.",
 }
 
-BACKED = "Statements backed by a source"
+BACKED, USABLE, LATER = "Statements backed by a source", "Search plans usable as written", "Later rounds that found more"
+SEARCH_MS = 3000
 # dimension, measure, goal, whether more is better, unit. The goals are proposals: none of them was derived from a measurement.
 GOALS = [
     ("Understanding", "Intent accuracy", .95, True, "share"), ("Understanding", "Author resolution accuracy", .97, True, "share"),
     ("Robustness", "Typo recovery rate", .95, True, "share"),
     ("Retrieval", "Known-book hit rate@5", .98, True, "share"), ("Retrieval", "Passage recall@20", .90, True, "share"),
     ("Ranking", "nDCG@10", .85, True, "score"), ("Ranking", "Author search MRR@5", .95, True, "score"),
-    ("Agent", "Valid tool calls", 1.0, True, "share"), ("Agent", "Recoverable failure recovery", .80, True, "share"),
+    ("Agent", USABLE, 1.0, True, "share"), ("Agent", LATER, .80, True, "share"),
     ("Generation", BACKED, .98, True, "share"), ("Generation", "Format compliance", .95, True, "share"), ("Generation", "Evidence coverage", .90, True, "share"),
     ("Reliability", "False refusal rate", .05, False, "share"), ("Reliability", "Unsupported answer rate", .02, False, "share"),
-    ("Performance", "P95 search latency", 3000, False, "ms"), ("Performance", "P95 agent answer latency", None, False, "ms"),
+    ("Performance", "P95 search latency", SEARCH_MS, False, "ms"), ("Performance", "P95 agent answer latency", None, False, "ms"),
 ]
 ENOUGH = 30  # below this many cases a value is shown, and not judged
 DAYS = 30
-LOOKUPS = "Names and titles taken from the catalogue"
+# What a value stands for, in words that do not promise more than was measured.
+NAMES = "Names from the catalogue, typed exactly. A best case: people type less tidily"
+SLIPS = "The same names with one made-up slip at a random letter. Real slips are rarely in the first letter, so this is harder than life"
+TITLES_ = "Titles from the catalogue, typed exactly. A best case"
 NEEDS = {
     "Intent accuracy": "Answers where you said what you had asked for, on Review answers.",
     "Evidence coverage": "Test questions that list every page a full answer needs.",
@@ -138,6 +143,30 @@ def plans(run: str) -> tuple[int, int]:
     return r["good"], r["n"]
 
 
+# The answers of one reader that count here: not turned away, not a question back, and no marks for a reply.
+OWN_ANSWERS = f"""FROM agent_runs WHERE user_id=%s AND answer IS NOT NULL AND NOT coalesce((checks->>'asked_back')::boolean, false) AND checks->>'outside' IS NULL
+                  AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '{DAYS} days'"""
+SHARES = {"author resolved", "slip recovered", "title in top 5", "refuses when it should not"}  # shares of cases, so the range follows from the count
+BY_MODEL = {BACKED, "Unsupported answer rate"}  # a model gave these
+
+
+def _state(v: dict, goal: float | None, more: bool, trusted: bool) -> str:
+    """What may be said about a value. Its whole range has to be on one side of the goal, because a value that happens to stand on the right side is no result."""
+    if v["value"] is None:
+        return "missing"
+    if goal is None:
+        return "baseline"
+    if not trusted:
+        return "unproven"
+    if v["n"] < ENOUGH:
+        return "few"
+    if "within" in v:  # 95 in 100 are fast enough exactly when the P95 is
+        return against(v["within"], .95, True)
+    if goal == 1:  # no number of cases proves that something never fails
+        return "clean" if v["value"] == 1 else "missed"
+    return against(v["range"], goal, more) if v["range"] else "open"
+
+
 def left_out() -> tuple[list[datetime], list[datetime]]:
     """The times of the test searches in QUALITY_LEAVE_OUT, as starts and ends. A part that can not be read leaves nothing out."""
     spans = []
@@ -181,7 +210,7 @@ def understanding(user: str) -> dict:
 
 def scorecard(user: str) -> dict:
     """Every goal with its value now: from this reader's own answers and searches, or from the last test."""
-    tests = {r["suite"]: r for r in db.rows("SELECT DISTINCT ON (suite) suite, config, metrics, created_at FROM eval_runs WHERE suite IN ('retrieval', 'answers', 'lookups') ORDER BY suite, id DESC")}
+    tests = {r["suite"]: r for r in db.rows("SELECT DISTINCT ON (suite) suite, config, metrics, created_at FROM eval_runs WHERE suite IN ('retrieval', 'answers', 'lookups', 'checker') ORDER BY suite, id DESC")}
     runs = db.one(f"""SELECT count(*) FILTER (WHERE m ? 'recovery_success')::int AS second, count(*) FILTER (WHERE (m->>'recovery_success')::boolean)::int AS recovered,
                              count(*) FILTER (WHERE m ? 'format_compliance')::int AS formed, count(*) FILTER (WHERE (m->>'format_compliance')::boolean)::int AS fitting,
                              coalesce(sum(claims) FILTER (WHERE whole), 0)::int AS claims, coalesce(sum(supported) FILTER (WHERE whole), 0)::int AS supported, coalesce(sum(withdrawn) FILTER (WHERE whole), 0)::int AS withdrawn,
@@ -190,42 +219,49 @@ def scorecard(user: str) -> dict:
                       FROM (SELECT latency_ms, coalesce(checks->'measured', '{{}}') AS m, (checks->>'claims')::int AS claims, (checks->>'supported')::int AS supported,
                                    jsonb_array_length(coalesce(checks->'withdrawn', '[]')) AS withdrawn,
                                    coalesce((checks->>'complete')::boolean AND (checks->>'claims')::int > 0, false) AS whole
-                            FROM agent_runs WHERE user_id=%s AND answer IS NOT NULL AND NOT coalesce((checks->>'asked_back')::boolean, false) AND checks->>'outside' IS NULL AND made_with->>'persona' IS DISTINCT FROM 'interviewer' AND created_at > now() - interval '{DAYS} days') r""", (user,))
+                            {OWN_ANSWERS}) r""", (user,))
     calls = db.one(f"""SELECT count(*) FILTER (WHERE m.ok)::int AS good, count(*)::int AS n FROM model_calls m JOIN agent_runs r ON r.id = m.run_id
                        WHERE r.user_id=%s AND m.purpose IN ('plan', 'reflect') AND m.created_at > now() - interval '{DAYS} days'""", (user,))
-    search = db.one(f"SELECT count(*)::int AS n, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95 FROM searches WHERE user_id=%s AND created_at > now() - interval '{DAYS} days' AND {NOT_LEFT_OUT}", (user, *left_out()))
+    search = db.one(f"SELECT count(*)::int AS n, count(*) FILTER (WHERE latency_ms <= {SEARCH_MS})::int AS fast, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95 FROM searches WHERE user_id=%s AND created_at > now() - interval '{DAYS} days' AND {NOT_LEFT_OUT}", (user, *left_out()))
 
     def tested(suite: str, key: str, size: str, source: str, mode: str | None = None) -> dict:
         r = tests.get(suite)
         m = (r["metrics"].get(mode) or {}) if r and mode else r["metrics"] if r else {}
         if m.get(key) is None:
             return {"needs": f"A run of: bookhound eval {suite}"}
-        return {"value": m[key], "n": r["config"].get(size) or 0, "source": source + (", some not reviewed by a person" if r["config"].get("unreviewed") else ""), "at": r["created_at"]}
+        n, ranges = r["config"].get(size) or 0, r["config"].get("range") or {}
+        return {"value": m[key], "n": n, "range": ranges.get(key) or (interval(round(m[key] * n), n) if key in SHARES and n else None), "source": source + (", some not reviewed by a person" if r["config"].get("unreviewed") else ""), "at": r["created_at"]}
 
     def counted(part: int, whole: int, source: str) -> dict:
-        return {"value": part / whole, "part": part, "n": whole, "source": source} if whole else {"needs": "None yet in your last 30 days."}
+        return {"value": part / whole, "part": part, "n": whole, "range": interval(part, whole), "source": source} if whole else {"needs": "None yet in your last 30 days."}
 
     understood = understanding(user)
     intent = understood["intent"]
-    checker = "Your answers, as the checking model sees them"
+    checker = "Your answers, as judged by the same model that wrote them"
+    trusted = (last := tests.get("checker")) and not last["metrics"].get("note")  # it was compared with enough labels of a person
+    talk = db.rows(f"""SELECT (checks->>'supported')::int AS part, (checks->>'claims')::int + jsonb_array_length(coalesce(checks->'withdrawn', '[]')) AS whole {OWN_ANSWERS}
+                       AND coalesce((checks->>'complete')::boolean AND (checks->>'claims')::int > 0, false)""", (user,))
+    versions = db.one(f"SELECT count(DISTINCT made_with->>'app')::int AS n {OWN_ANSWERS}", (user,))["n"]
     values = {
-        "Author resolution accuracy": tested("lookups", "author resolved", "names", LOOKUPS), "Typo recovery rate": tested("lookups", "slip recovered", "slips", LOOKUPS),
-        "Known-book hit rate@5": tested("lookups", "title in top 5", "titles", LOOKUPS), "Author search MRR@5": tested("lookups", "author search mrr@5", "names", LOOKUPS),
+        "Author resolution accuracy": tested("lookups", "author resolved", "names", NAMES), "Typo recovery rate": tested("lookups", "slip recovered", "slips", SLIPS),
+        "Known-book hit rate@5": tested("lookups", "title in top 5", "titles", TITLES_), "Author search MRR@5": tested("lookups", "author search mrr@5", "names", NAMES),
         "Passage recall@20": tested("retrieval", "recall@20", "questions", "Test questions", "hybrid"), "nDCG@10": tested("retrieval", "ndcg@10", "questions", "Test questions", "hybrid"),
         **({"Intent accuracy": counted(intent["right"], intent["labelled"], "Your answers, compared with what you said on Review answers")} if intent["labelled"] else {}),
-        "Valid tool calls": counted(calls["good"], calls["n"], "Plans in your answers"), "Recoverable failure recovery": counted(runs["recovered"], runs["second"], "Your answers that needed another round"),
+        USABLE: counted(calls["good"], calls["n"], "Plans in your answers. It says that their form was right, and not that the search was a good one"),
+        LATER: counted(runs["recovered"], runs["second"], "Your answers with more than one round. It says that new passages came, and not that they were needed"),
         "Format compliance": counted(runs["fitting"], runs["formed"], "Your answers, checked by code"),
-        BACKED: counted(runs["supported"], runs["claims"] + runs["withdrawn"], checker + ". Statements that were taken out count too"), "Unsupported answer rate": counted(runs["unsupported"], runs["checked"], checker),
+        BACKED: counted(runs["supported"], runs["claims"] + runs["withdrawn"], checker + ". Statements that were taken out count too") | {"range": of_groups([(r["part"], r["whole"]) for r in talk])} if runs["claims"] else {"needs": "None yet in your last 30 days."}, "Unsupported answer rate": counted(runs["unsupported"], runs["checked"], checker),
         "False refusal rate": tested("answers", "refuses when it should not", "answerable", "Test questions"),
-        "P95 search latency": {"value": search["p95"], "n": search["n"], "source": "Your searches"} if search["n"] else {"needs": "None yet in your last 30 days."},
+        "P95 search latency": {"value": search["p95"], "n": search["n"], "source": f"Your searches. {search['fast']} of {search['n']} took {SEARCH_MS // 1000} s or less", "within": interval(search["fast"], search["n"])} if search["n"] else {"needs": "None yet in your last 30 days."},
         "P95 agent answer latency": {"value": runs["p95"], "n": runs["timed"], "source": "Your answers"} if runs["timed"] else {"needs": "None yet in your last 30 days."},
     }
     goals = []
     for dimension, name, goal, more, unit in GOALS:
-        v = {"value": None, "part": None, "n": 0, "source": None, "at": None, "needs": NEEDS.get(name)} | values.get(name, {})
-        v["state"] = "missing" if v["value"] is None else "baseline" if goal is None else "few" if v["n"] < ENOUGH else "met" if (v["value"] >= goal if more else v["value"] <= goal) else "missed"
+        v = {"value": None, "part": None, "range": None, "n": 0, "source": None, "at": None, "needs": NEEDS.get(name)} | values.get(name, {})
+        v["state"] = _state(v, goal, more, trusted or name not in BY_MODEL)
+        v.pop("within", None)
         goals.append({"dimension": dimension, "name": name, "goal": goal, "more": more, "unit": unit, **v})
-    return {"goals": goals, "days": DAYS, "enough": ENOUGH, "evaluators": evaluators(user), "kinds": kinds(user), "understood": understood, "unsent": outbox.stuck()}
+    return {"goals": goals, "days": DAYS, "versions": versions, "enough": ENOUGH, "evaluators": evaluators(user), "kinds": kinds(user), "understood": understood, "unsent": outbox.stuck()}
 
 
 def steps() -> list[dict]:

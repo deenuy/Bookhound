@@ -212,3 +212,16 @@ What was left out: a looser check for the entries of the table. The refused entr
 - Asking again in much the same words, and going to another agent, are counted without a target. Either can have a good reason.
 - "Citation precision" is now "Statements backed by a source", and what was taken out counts too. Before, an answer looked better the more was removed from it.
 - Test searches can be left out by their time. A column in the table of searches would mark them as well, and was not needed for that.
+
+**67. The Quality page says only what its data can carry.** People who do research read it, and a figure without its uncertainty is of no use to them.
+
+- A target counted as met when the value stood on the right side of it. Now the whole 95% range has to. 99% of 200 names is above a target of 97%, but its range begins below it, so the verdict is "Not decided".
+- What a model says about answers has no verdict until that model was compared with enough labels of a person. The model that writes the answers also checks them, and may miss its own mistakes.
+- Statements of one answer rise and fall together, and so do three tries of one question. Whole answers and whole questions are drawn again for their ranges. Counted one by one, they made the ranges too narrow.
+- A target of 100% is never shown as met, because no number of cases proves that something never fails.
+- Below 30 cases the counts are shown in place of a percentage.
+- "Valid tool calls" and "Recoverable failure recovery" promised more than they measure, and have plainer names. Every value says where it comes from and what it does not show.
+- Green is kept for a target that was met. "No fault detected" is grey, because it does not mean that an answer is right.
+- Tests that nobody has run are one list at the end, in place of an empty card for each.
+
+What was left out: one score for the quality of everything. It would hide what has not been measured, and nobody could say what a change of it means.

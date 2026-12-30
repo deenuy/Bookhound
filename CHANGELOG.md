@@ -4,6 +4,30 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.15.0 - 2026-12-30
+
+### New Features
+
+- **Added what Bookhound understood, on the Quality page.** Each question shows what it was taken to ask for, which author or book was recognised, and who answered.
+- **Added counts of how conversations go on.** You see how often a question was asked again in much the same words, went to another agent, or was answered with a question back.
+- **Added two labels to Review answers.** Say what you had asked for, and whose words. The Scorecard then shows precision and recall from your labels, and nothing before there are any.
+- **Added a 95% range to results on the Scorecard,** with the number of cases, where the value comes from, and a note on how the figures are made and what they do not show.
+- **Added the id in front of every question and search on the Quality page,** so that you can say exactly which one you mean.
+
+### UX Improvements
+
+- **Improved the verdicts on targets.** A target is met or missed only when the whole range is on one side of it. What a model says about answers has no verdict until enough labels of a person show that it can be trusted.
+- **Improved the names of measures that promised too much.** "Citation precision" is now "Statements backed by a source", and it also counts what was taken out of an answer.
+- **Improved small numbers.** Below 30 cases you see the counts and not a percentage.
+- **Improved the layout of Quality.** Tables have fewer columns, results stand in groups, the details of an answer are in three parts, and tests that nobody has run are in one list.
+
+### Bug Fixes
+
+- **Fixed the share of catalogue entries that passed the automated checks.** For an older check the page showed the share that had failed.
+- **Fixed ranges that looked too certain** when a test asked each question several times.
+
+The first start adds two empty columns to the table of reviews. Nothing that is there changes. A new setting, `QUALITY_LEAVE_OUT`, can leave test searches out of the figures by their time. It is empty unless you set it.
+
 ## What's New in Bookhound 0.14.1 - 2026-12-30
 
 ### Bug Fixes

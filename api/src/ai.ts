@@ -94,6 +94,8 @@ export async function ai(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>("/similar/:id", forward((r) => `/similar/${Number(r.params.id) || 0}`));
   app.post<{ Params: { name: string } }>("/collections/:name", forward((r) => `/collections/${encodeURIComponent(r.params.name)}`));
 
+  // One row stands for every search with the same words, so it carries the id of the last one.
+  const LAST_ID = "(array_agg(id ORDER BY created_at DESC))[1] AS id";
   app.get("/quality", async (req) => {
     const [[search], evals, stages, missed, queries, decisions, failed, reports] = await Promise.all([
       // zero and clicks are counts beside the rates, so a percentage of 50 searches is never shown alone.
@@ -105,9 +107,9 @@ export async function ai(app: FastifyInstance) {
             FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND NOT ${TESTED}`, [req.user, ...LEAVE_OUT]),
       rows(`SELECT DISTINCT ON (suite) suite, config, metrics, failures, created_at FROM eval_runs ORDER BY suite, id DESC`),
       rows(`SELECT d.stage, count(*)::int AS n FROM documents d WHERE ${VISIBLE} GROUP BY 1`, [req.user]),
-      rows(`SELECT query, count(*)::int AS n, max(results) AS results FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND NOT ${TESTED}
+      rows(`SELECT ${LAST_ID}, query, count(*)::int AS n, max(results) AS results FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND NOT ${TESTED}
             GROUP BY query HAVING bool_and(clicked_rank IS NULL) ORDER BY max(results) = 0 DESC, 2 DESC LIMIT 50`, [req.user, ...LEAVE_OUT]),
-      rows(`SELECT query, count(*)::int AS n, count(*) FILTER (WHERE clicked_rank IS NOT NULL)::int AS clicks, max(results) AS results, max(created_at) AS last
+      rows(`SELECT ${LAST_ID}, query, count(*)::int AS n, count(*) FILTER (WHERE clicked_rank IS NOT NULL)::int AS clicks, max(results) AS results, max(created_at) AS last
             FROM searches WHERE user_id = $1 AND created_at > now() - interval '30 days' AND NOT ${TESTED} GROUP BY query ORDER BY 2 DESC, 1 LIMIT 20`, [req.user, ...LEAVE_OUT]),
       rows(`SELECT kind, count(*)::int AS n, avg(accepted::int)::float AS accepted, avg(((probability >= 0.5) = final)::int) FILTER (WHERE NOT accepted AND final IS NOT NULL)::float AS agreement
             FROM decisions WHERE created_at > now() - interval '30 days' GROUP BY 1`),

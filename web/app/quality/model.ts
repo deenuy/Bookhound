@@ -12,8 +12,8 @@ export type Suite = {
 
 export type Quality = {
   search: { searches: number; zero: number; clicks: number; zero_rate: number | null; click_rate: number | null; click_mrr: number | null; p50: number | null; p95: number | null; /** Test searches that a setting leaves out of all figures */ left_out: number };
-  queries: { query: string; n: number; clicks: number; results: number; last: string }[];
-  missed: { query: string; n: number; results: number }[];
+  queries: { /** The last search with these words */ id: string; query: string; n: number; clicks: number; results: number; last: string }[];
+  missed: { id: string; query: string; n: number; results: number }[];
   evals: Suite[];
   stages: { stage: string; n: number }[];
   decisions: { kind: string; n: number; accepted: number | null; agreement: number | null }[];
@@ -23,11 +23,11 @@ export type Quality = {
   checked_at: string | null;
 };
 
-export type Goal = { dimension: string; name: string; goal: number | null; more: boolean; unit: "share" | "score" | "ms"; value: number | null; /** How many of the n cases, when that was counted */ part: number | null; n: number; source: string | null; at: string | null; needs: string | null;
-  state: "met" | "missed" | "few" | "baseline" | "missing" };
+export type Goal = { dimension: string; name: string; goal: number | null; more: boolean; unit: "share" | "score" | "ms"; value: number | null; /** How many of the n cases, when that was counted */ part: number | null; /** The 95% range, when the run kept one */ range: [number, number] | null; n: number; source: string | null; at: string | null; needs: string | null;
+  state: "met" | "missed" | "open" | "few" | "unproven" | "clean" | "baseline" | "missing" };
 type Verdicts = Record<string, { pass: number; fail: number; unclear: number }>;
 export type Evaluator = { name: "analyst" | "judge"; model: string | null; done: number; failed: number; skipped: number; verdicts: Verdicts; accepted: [number, number]; caught: [number, number]; step_right: [number, number] | null };
-export type Scorecard = { goals: Goal[]; days: number; enough: number; evaluators: null | { answers: number; evaluators: Evaluator[]; differ: [number, number]; steps: [string, number][]; failures: [string, number][] }; unsent: number; kinds: Kinds; understood: Understood; compared: Compared[] };
+export type Scorecard = { goals: Goal[]; days: number; /** How many versions of Bookhound gave the answers */ versions: number; enough: number; evaluators: null | { answers: number; evaluators: Evaluator[]; differ: [number, number]; steps: [string, number][]; failures: [string, number][] }; unsent: number; kinds: Kinds; understood: Understood; compared: Compared[] };
 /** What Bookhound took a question for against what the reader said on Review answers. Precision is right of said, recall is right of meant. */
 export type Understood = { intent: { labelled: number; right: number; kinds: { kind: string; right: number; said: number; meant: number }[] }; named: { labelled: number; right: number; found: number; said: number; meant: number } };
 /** The reader's answers by label. Answers from before the labels are in `answers` and not in `labelled`. */
@@ -39,10 +39,15 @@ export type Compared = { suite: string; questions: number; times: number; before
 export const inUnit = (x: number | null, unit: Goal["unit"]) => (x === null ? "none" : unit === "ms" ? millis(x) : unit === "score" ? x.toFixed(2) : `${Number((x * 100).toFixed(1))}%`);
 export const target = (g: Goal) => (g.goal === null ? "Set from the baseline" : g.goal === 1 && g.unit === "share" ? "100%" : `${g.more ? "at least" : "at most"} ${g.unit === "ms" ? `${g.goal / 1000} s` : inUnit(g.goal, g.unit)}`);
 export const GOAL_STATES: Record<Goal["state"], { words: string; tone: "ok" | "warn" | "none" }> = {
-  met: { words: "Target met", tone: "ok" }, missed: { words: "Target missed", tone: "warn" }, few: { words: "Too few to judge", tone: "none" }, baseline: { words: "Baseline, no target yet", tone: "none" }, missing: { words: "Not measured", tone: "none" },
+  met: { words: "Target met", tone: "ok" }, missed: { words: "Target missed", tone: "warn" }, open: { words: "Not decided", tone: "none" }, few: { words: "Too few cases", tone: "none" },
+  unproven: { words: "Checker not proven", tone: "none" }, clean: { words: "No failure seen", tone: "none" }, baseline: { words: "No target yet", tone: "none" }, missing: { words: "Not measured", tone: "none" },
 };
 /** The cases behind a value, so that a percentage never stands alone. */
 export const cases = (g: Goal) => (g.value === null ? "" : g.part !== null ? of(g.part, g.n) : g.unit === "share" || g.unit === "score" ? `over ${g.n.toLocaleString()}` : plural(g.n, "case"));
+/** The 95% range in the unit of its measure. A time has none: its verdict counts the searches that were fast enough. */
+export const range = (g: Goal) => (g.value === null || g.unit === "ms" ? "" : g.range ? `95% range ${inUnit(g.range[0], g.unit)} to ${inUnit(g.range[1], g.unit)}` : "range not kept");
+/** The goals under the name of their area, in the order in which they came. */
+export const areas = (goals: Goal[]) => [...Map.groupBy(goals, (g) => g.dimension)];
 /** What a question can ask for, by the names in ai/bookhound/agent/kinds.py. One list for each who answers, because an agent has kinds of its own. */
 export const KINDS: Record<string, Record<string, string>> = {
   "": { topical: "An explanation of a subject", definition: "What a term means", comparison: "A comparison", author_scoped: "What an author says", known_item: "Something in one book", summarize_doc: "A summary of a book or chapter",
@@ -74,6 +79,11 @@ export const tabOf = (value: string | null): Tab => (TABS.some(([key]) => key ==
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 /** A share with the counts behind it, so 6% of 50 is never shown without the 3 and the 50. */
 export const share = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "none yet");
+/** Below this many cases a percentage says more than was measured, so the counts are shown instead. The same number as ENOUGH in ai/bookhound/measures.py. */
+export const ENOUGH = 30;
+export const figure = (part: number, whole: number, words: string) => (whole && whole < ENOUGH ? { value: of(part, whole), sub: words } : { value: share(part, whole), sub: `${of(part, whole)} ${words}` });
+/** The start of an id, which is enough to find it again. */
+export const shortId = (id: string) => id.slice(0, 8);
 export const of = (part: number, whole: number) => `${part.toLocaleString()} of ${whole.toLocaleString()}`;
 /** A share that the server has already computed, such as a rate of checked statements. */
 export const rate = (x: number | null | undefined) => (x == null ? "none yet" : `${Math.round(x * 100)}%`);
@@ -108,7 +118,7 @@ export const DEFINE = {
   calibration: "Calibration error: how far the probabilities sit from the share that were right, across five bands. Lower is better.",
   auroc: "AUROC: the chance that a supported claim gets a higher probability than an unsupported one. 0.5 is a coin toss, 1 is perfect.",
   checkerReported: "The checker's own share of supported statements, before it is corrected for its errors.",
-  checkerCorrected: "The share corrected for how often the checker wrongly accepts or rejects, using your own labels, with a likely range.",
+  checkerCorrected: "The share corrected for how often the checker wrongly accepts or rejects, as far as the labelled statements show it (Rogan and Gladen, 1978).",
 } as const;
 
 /** The plain name of each key the evaluations store. An unknown key keeps its own name, so nothing is hidden. */
@@ -221,10 +231,10 @@ export function attention(q: Quality): Item[] {
   const entries = suite(q, "identification")?.metrics.entries ?? 0;
   const found = faults(q, entries);
   if (found.length) {
-    const withFault: number = suite(q, "identification")?.metrics["with a known fault"] ?? found[0].n;
+    const withFault: number | undefined = suite(q, "identification")?.metrics["with a known fault"];
     const named = found.slice(0, 3).map((f) => `${f.name.toLowerCase()} (${f.n.toLocaleString()})`);
     const more = found.length > 3 ? `, and ${found.length - 3} more` : "";
-    items.push({ key: "catalogue", count: withFault, title: `${withFault.toLocaleString()} catalogue entries to look at`, detail: `${named.join("; ")}${more}. An entry can have more than one fault.`, href: "/quality?tab=catalogue", problem: false });
+    items.push({ key: "catalogue", count: withFault ?? found[0].n, title: `${withFault === undefined ? "At least " : ""}${(withFault ?? found[0].n).toLocaleString()} catalogue entries to look at`, detail: `${named.join("; ")}${more}. An entry can have more than one fault.`, href: "/quality?tab=catalogue", problem: false });
   }
   const waiting = count(q, "added") + count(q, "identified") + count(q, "extracted");
   if (waiting) items.push({ key: "waiting", count: waiting, title: `${waiting.toLocaleString()} not ready yet`, detail: "Waiting to be processed, or in progress", href: "/ingestion", problem: false });
@@ -237,6 +247,12 @@ export function mixedMissed(missed: Quality["missed"], size = 8) {
   const some = missed.filter((m) => m.results > 0).sort((a, b) => b.n - a.n);
   const first = none.slice(0, size / 2);
   return [...first, ...some, ...none.slice(first.length)].slice(0, size);
+}
+
+/** How many catalogue entries passed, exact when the run kept the count. An older run kept only the share that passed. */
+export function passed(m: Suite["metrics"]) {
+  const fault: number | undefined = m["with a known fault"];
+  return fault === undefined ? { value: rate(m["without a known fault"]), sub: "That run kept the share and not the count" } : { value: share(m.entries - fault, m.entries), sub: `${of(m.entries - fault, m.entries)} with no fault the checks can see` };
 }
 
 export type Readiness = { area: string; ran: string | null; size: string; status: string; detail?: string; ready: boolean | null };
@@ -285,15 +301,6 @@ export function retrievalColumns(run: Suite) {
 
 export const METHODS: Record<string, string> = { keyword: "Keyword only", meaning: "Meaning only", hybrid: "Both, hybrid" };
 export const FAILED_AT_NAME = (cause: string) => FAILED_AT[cause] ?? cause;
-export const DEV = {
-  retrieval: "bookhound eval retrieval",
-  answers: "bookhound eval answers",
-  decisions: "bookhound eval decisions",
-  checker: "bookhound eval checker",
-  identification: "bookhound eval identification",
-  reports: "bookhound eval reports",
-} as const;
-
 export type RunRow = { id: string; question: string; at: string; ms: number | null; tokens_in: number; tokens_out: number; calls: number; calls_failed: number; claims: number | null; supported: number | null;
   failure: string; outcome: string | null; outlier: string | null; measured: Record<string, number | boolean>; vote: number; reasons: string[]; reviewed: boolean | null; personal: boolean; version: string | null; trace: string | null;
   kind: string | null; named: string | null; names: string[]; withdrawn: number; persona: string; meant: string | null; follows: string };
@@ -311,7 +318,7 @@ export const measure = (v: number | boolean) => (v === true ? "yes" : v === fals
 /** Of all statements that were written. Those taken out because no passage backed them count too, or an answer would look better the more was removed. */
 export const backed = (x: { claims: number | null; supported: number | null; withdrawn: number }) => (x.claims !== null && x.claims + x.withdrawn > 0 ? of(x.supported ?? 0, x.claims + x.withdrawn) + (x.withdrawn ? `, ${x.withdrawn} taken out` : "") : "none to check");
 const RESULTS: Record<string, { words: string; tone: "ok" | "warn" | "problem" | "none" }> = {
-  none: { words: "No fault found", tone: "ok" }, unsupported: { words: "Unsupported statement", tone: "warn" }, wrong_author: { words: "Wrong credit", tone: "problem" },
+  none: { words: "No fault detected", tone: "none" }, unsupported: { words: "Unsupported statement", tone: "warn" }, wrong_author: { words: "Wrong credit", tone: "problem" },
   not_finished: { words: "Check did not finish", tone: "warn" }, stopped: { words: "No answer", tone: "problem" }, running: { words: "Being answered", tone: "none" },
   outside: { words: "Turned away", tone: "none" }, asked_back: { words: "Asked back", tone: "none" }, marked: { words: "Reply marked", tone: "none" },
 };

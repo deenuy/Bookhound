@@ -87,6 +87,9 @@ test("the reader sees only their own searches and reports, and the rates come wi
   assert.deepEqual(data.reports, [{ cause: "not processed", reported: 1, fixed: 0 }], "only Ann's report");
   const mine = data.queries.find((x: any) => x.query === htmlQuery);
   assert.deepEqual(mine && { n: mine.n, clicks: mine.clicks, results: mine.results }, { n: 2, clicks: 0, results: 0 }, "the HTML-like query is kept as typed");
+  const [{ id: last }] = await q(`SELECT id FROM searches WHERE user_id = $1 AND query = $2 ORDER BY created_at DESC LIMIT 1`, [ann, htmlQuery]);
+  assert.equal(mine.id, last, "a query is shown with the id of its last search");
+  assert.equal(data.missed.find((x: any) => x.query === htmlQuery)?.id, last);
 });
 
 test("documents are counted and listed only when the reader may see them", async () => {

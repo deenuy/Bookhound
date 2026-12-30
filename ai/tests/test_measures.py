@@ -68,9 +68,30 @@ def test_the_scorecard_counts_only_the_readers_own_answers(library, answers):
     card = measures.scorecard("score-ann")
     by = {g["name"]: g for g in card["goals"]}
     assert (by[measures.BACKED]["value"], by[measures.BACKED]["part"], by[measures.BACKED]["n"]) == (.9, 18, 20) and by["Unsupported answer rate"]["value"] == .5
-    assert (by["Valid tool calls"]["value"], by["Valid tool calls"]["n"]) == (.5, 2) and (by["Recoverable failure recovery"]["value"], by["Recoverable failure recovery"]["n"]) == (1, 1)
+    assert (by[measures.USABLE]["value"], by[measures.USABLE]["n"]) == (.5, 2) and (by[measures.LATER]["value"], by[measures.LATER]["n"]) == (1, 1)
     assert 1000 < by["P95 agent answer latency"]["value"] <= 3000 and by["P95 agent answer latency"]["state"] == "baseline"
-    assert by["Valid tool calls"]["state"] == "few"  # two cases are shown and not judged
+    assert by[measures.USABLE]["state"] == "few"  # two cases are shown and not judged
+    assert by[measures.USABLE]["range"][0] < .5 < by[measures.USABLE]["range"][1] and "within" not in by["P95 search latency"] and card["versions"] == 0
+    assert by[measures.BACKED]["state"] == by["Unsupported answer rate"]["state"] == "unproven"  # a model says so, and nobody has shown that it can be believed
+
+
+def test_a_target_is_met_or_missed_only_when_the_whole_range_is_on_one_side():
+    from bookhound.stats import against, interval
+    say = lambda hits, n, goal, more=True, trusted=True: measures._state({"value": hits / n, "n": n, "range": interval(hits, n)}, goal, more, trusted)  # noqa: E731
+    assert say(200, 200, .98) == "met" and say(138, 167, .95) == "missed" and say(198, 200, .97) == "open"  # 99% stands above 97%, and its range does not
+    assert say(0, 200, .05, False) == "met" and say(40, 200, .05, False) == "missed" and say(29, 29, .5) == "few"
+    assert say(109, 109, 1) == "clean" and say(108, 109, 1) == "missed"  # that something never fails can not be shown by counting
+    assert say(200, 200, .98, trusted=False) == "unproven" and against([.9, .95], .95, True) == "open"
+    slow = {"value": 5400, "n": 53, "range": None}
+    assert measures._state(slow | {"within": interval(40, 53)}, 3000, False, True) == "missed" and measures._state(slow | {"value": 2900, "within": interval(51, 53)}, 3000, False, True) == "open"
+
+
+def test_statements_of_one_answer_are_not_counted_as_if_they_were_independent():
+    from bookhound.stats import interval, of_groups
+    talks = [(10, 10)] * 18 + [(0, 10)] * 2  # 180 of 200, and all that is wrong is in two answers
+    low, high = of_groups(talks)
+    assert low < interval(180, 200)[0] and high > interval(180, 200)[1] and low <= .9 <= high
+    assert of_groups([(8, 8)] * 5) == interval(5, 5) and of_groups([(0, 3)] * 5) == interval(0, 5) and of_groups([]) is None and of_groups([(0, 0)]) is None
 
 
 def test_what_nobody_measured_is_empty_and_says_what_it_needs(library):
@@ -139,7 +160,7 @@ def test_names_are_the_same_when_a_person_writes_less_of_them():
 
 def test_understanding_is_counted_from_the_readers_labels_only(library, answers):
     assert measures.understanding("score-ann") == {"intent": {"labelled": 0, "right": 0, "kinds": []}, "named": {"labelled": 0, "right": 0, "found": 0, "said": 0, "meant": 0}}
-    said = lambda run, kind, named, **more: db.rows("UPDATE agent_runs SET checks = checks || %s WHERE id=%s", (Jsonb({"labels": {"answer_kind": kind, "named": named, "intent": "library"}} | more), run))  # noqa: E731
+    said = lambda run, kind, named, **more: db.rows("UPDATE agent_runs SET checks = checks || %s WHERE id=%s", (Jsonb({"labels": {"answer_kind": kind, "named": named, "intent": "library", "outcome": "answered"}} | more), run))  # noqa: E731
     meant = lambda run, kind, named: db.rows("INSERT INTO reviews (run_id, good, kind, named) VALUES (%s, true, %s, %s)", (run, kind, named))  # noqa: E731
     said(answers[0], "comparison", "known", authors=["Ann Gardener"]), said(answers[1], "comparison", "none"), said(answers[2], "topical", "none")
     meant(answers[0], "comparison", "Gardener"), meant(answers[1], "definition", "Tom Baker"), meant(answers[2], "topical", "")
