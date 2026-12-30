@@ -150,13 +150,18 @@ def planned(p: blocks.Pick, known: str, has: list[dict]) -> blocks.Pick:
     known += " " + " ".join(str(numbers.IN_WORDS[w]) for w in re.findall(r"[a-z]+", known.lower()) if w in numbers.IN_WORDS)
     # "Ten questions" and "three weeks" are numbers too. "Ask two suppliers" is a way to speak.
     in_digits = lambda x: re.sub(r"([A-Za-z]+)(?=(\s+(?:day|week|month|quarter|year)s?\b)?)", lambda m: str(n) if (n := numbers.IN_WORDS.get(m[1].lower(), 0)) > 3 or n and m[2] else m[1], x)  # noqa: E731
-    fine = lambda x: x if x and not numbers.unknown(in_digits(x), known) else ""  # noqa: E731
+    fine = lambda x: x if x and not numbers.unknown(in_digits(x), known) and numbers.times(x) <= numbers.times(known) else ""  # noqa: E731
     half, money = next((g["text"].removeprefix(HALF) for g in has if g["text"].startswith(HALF)), ""), _money(has)
     look = f"Decide again after {half}, half of your time, before {'the rest of the ' + money if money else 'the rest'} is spent." if half and not rubric.WAITS.search(p.option) else ""
-    return p.model_copy(update={"first": fine(p.first), "stop": (x := STOPS.sub("", fine(p.stop)))[:1].upper() + x[1:], "measures": [m[:1].lower() + m[1:] if m[1:2].islower() else m for m in p.measures if fine(m) and (not blocks.TECHNICAL.search(m) or blocks.COSTS.search(m))] or [STILL], "look": look})
+    # "Build it now" beside "decide again after six weeks" says two things, so the hurry goes and the steps stay.
+    text = f"{HURRIES.sub('', p.text).strip()} {IN_STEPS}" if look and not (TRIES.search(p.option) or TRIES.search(p.text)) else p.text
+    return p.model_copy(update={"text": text, "first": fine(p.first), "stop": (x := STOPS.sub("", fine(p.stop)))[:1].upper() + x[1:], "measures": [m[:1].lower() + m[1:] if m[1:2].islower() else m for m in p.measures if fine(m) and (not blocks.TECHNICAL.search(m) or blocks.COSTS.search(m))] or [STILL], "look": look})
 
 
-STOPS = re.compile(r"^stop (?:if|when|once|as soon as)\s+", re.I)
+STOPS = re.compile(r"^(?:stop|pause|end|halt|cancel)(?: (?:it|this|the (?:trial|project|work)))? (?:if|when|once|as soon as)\s+", re.I)
+HURRIES = re.compile(r",?\s*\b(?:right now|right away|now|immediately|at once|straight away|today)\b", re.I)
+IN_STEPS = "Start small, and decide halfway."
+OFTEN, EACH = re.compile(r"\b(?:monthly|a month|each month|per month|volume|how (?:many|often)|number of)\b", re.I), re.compile(r"\bcosts?\b.*\b(?:per|each|one|an?|unresolved|failed|missed)\b", re.I)
 STILL = "how often the problem still happens"
 HALF = "half of the time is "
 NEEDED = ("How often the problem happens now, each month", "What it costs you each time")  # without these two nobody can say whether it pays off
@@ -169,7 +174,7 @@ def _money(has: list[dict]) -> str:
 def aloud(p: blocks.Pick, has: list[dict]) -> dict:
     """The first and the last line for the meeting. Code writes them from the plan, so there is always a decision to say, short enough to say it."""
     half = next((g["text"].removeprefix(HALF) for g in has if g["text"].startswith(HALF)), "")
-    first = "I recommend that we wait." if rubric.WAITS.search(p.option) else "I recommend a small trial before the full work." if TRIES.search(p.option) else f"I recommend this option: {p.option}."
+    first = "I recommend that we wait." if rubric.WAITS.search(p.option) else "I recommend a small trial before the full work." if TRIES.search(p.option) else f"I recommend this option{', in steps' if p.look else ''}: {p.option}."
     last = f"We decide again after {half}." if p.look else f"We judge it by {p.measures[0]}." if p.measures else ""
     return {"opening": first, "closing": last if len(last.split()) <= blocks.SAID_ALOUD else ""}
 
@@ -222,7 +227,9 @@ def settle(s: State) -> State:
     # The sentence is gone, and what it wanted to say is asked for without its number.
     figures = [f"A figure for this: {numbers.WRITTEN.sub('…', c['text'])}" for c in withdrawn if c.get("reason", "").startswith(numbers.UNKNOWN)]
     has, unclear = brings(s.get("given", [])) if left.mode in ("decision", "case") else ([], [])
-    left.needs = [*figures, *unclear, *(n for n in left.needs if n not in figures)][:MOST_NEEDS]
+    # The model's own words for the two facts that decide it are nearer to the question than the fixed ones.
+    unclear = [n for n in unclear if not (n in NEEDED and any((OFTEN, EACH)[NEEDED.index(n)].search(x) for x in left.needs))]
+    left.needs = [*figures, *unclear, *(n[:1].upper() + n[1:] for n in left.needs if n not in figures)][:MOST_NEEDS]
     left.given = [blocks.Has(**g) for g in has]
     cells = [c for row in table.rows for c in row[1:]] if table else []
     said = [*blocks.statements(left), *cells]

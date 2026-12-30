@@ -170,6 +170,7 @@ ROLE = r"(?:engineers?|developers?|people|persons?|analysts?|designers?|scientis
 SPAN = r"(?P<unit>day|week|month|quarter|year)s?"
 PEOPLE = re.compile(rf"\b(?P<n>{_N})\s+(?P<who>(?:[a-z-]+\s+)?{ROLE})\b(?:\s+(?:for|over|during)\s+(?P<t>{_N})\s+{SPAN}\b)?", re.I)
 TIME = re.compile(rf"\b(?:for|in|within|over|have|has|got|and)\s+(?P<t>{_N})\s+{SPAN}\b", re.I)
+LASTS = re.compile(rf"\b(?P<t>{_N})[\s-]+{SPAN}\b", re.I)
 WEEKS = {"week": 1, "month": 52 / 12, "quarter": 13, "year": 52}
 
 
@@ -182,6 +183,11 @@ class Given:
 def _count(written: str) -> float:
     n = IN_WORDS.get(written.lower(), 0) or _worth(written)
     return n if isinstance(n, float | int) else 0
+
+
+def times(text: str) -> set[tuple[float, str]]:
+    """Every length of time in a text. The two of "two engineers" is no origin for "two months"."""
+    return {(_count(m["t"]), m["unit"].lower()) for m in LASTS.finditer(text)}
 
 
 def _many(n: float, one: str) -> str:

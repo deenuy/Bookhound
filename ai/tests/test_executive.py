@@ -130,7 +130,7 @@ def test_the_origin_of_each_number_is_shown():
 
 def test_a_suggestion_stands_on_checked_reasons_and_says_what_it_is():
     b, out = settled()
-    assert b.settled and b.pick.text == "Buy the managed platform." and b.open == "" and b.needs == [*executive.NEEDED, "licence price for each user"]  # no amount and no date is asked for by the model
+    assert b.settled and b.pick.text == "Buy the managed platform." and b.open == "" and b.needs == [*executive.NEEDED, "Licence price for each user"]  # no amount and no date is asked for by the model
     assert out["answer"].startswith("**Recommendation**\n\nBuy the managed platform.\n\n- First: ") and blocks.SUGGESTED in out["answer"] and "It costs 12,000 a year [1]." in out["answer"]
 
 
@@ -145,6 +145,16 @@ def test_to_leave_things_as_they_are_is_always_an_option_and_is_no_statement():
     made = blocks.Maker(PAGES).make("brief", FORM | {"options": [*FORM["options"], option("Do nothing", say("It is free", 1))]})
     assert made[1].columns == ["", "Build", "Buy", blocks.SMALL_TRIAL, blocks.DO_NOTHING] and [r[0].text for r in made[1].rows] == list(blocks.ASPECTS)
     assert len(blocks.statements(made[1])) == 3 and made[1].rows[0][4].text == "No change"
+
+
+def test_a_plan_in_steps_is_in_no_hurry_and_brings_no_time_of_its_own():
+    given = numbers.given(HAVE)
+    known = "\n".join([HAVE, *(g.text for g in given)])
+    b, _ = settled(typed=known, given=given, pick=FORM["pick"] | {"text": "Buy the managed platform now.", "stop": "Pause if requests do not drop within two months."})
+    assert b.pick.text == f"Buy the managed platform. {executive.IN_STEPS}" and b.pick.opening == "I recommend this option, in steps: Buy."
+    assert b.pick.stop == ""  # two engineers are no origin for two months
+    b, _ = settled(typed=known, given=given, pick=FORM["pick"] | {"stop": "Pause if requests do not drop within three months."})
+    assert b.pick.stop == "Requests do not drop within three months."
 
 
 def test_the_plan_is_drawn_and_said_when_the_pages_give_no_picture():
@@ -204,7 +214,7 @@ def test_a_case_for_the_board_says_first_what_it_brings():
 
 def test_what_an_engineer_would_look_up_is_not_asked_of_a_board():
     b, _ = settled(needs=["embedding model", "vector index price", "requests each month"])
-    assert b.needs == [*executive.NEEDED, "vector index price", "requests each month"]
+    assert b.needs == [executive.NEEDED[1], "Vector index price", "Requests each month"]
     for q, ok in (("Why must we normalise scores?", False), ("How do weaker models cut API costs?", False), ("What does one failure cost us today?", True), ("What would make you stop this project?", True)):
         assert executive.of_a_cfo(q) is ok
 
