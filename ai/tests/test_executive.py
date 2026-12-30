@@ -126,6 +126,41 @@ def test_the_origin_of_each_number_is_shown():
     assert "- 40 percent [1]" in out["answer"] and "- 30, your input" in out["answer"]
 
 
+# --- the benefit of the option that is asked for
+
+NO_BENEFIT = [option("Build", say("Complete control of everything", 2)), option("Buy", cost=say("12,000 a year", 1))]
+REFUSED = "Build, Benefit: Complete control of everything"
+
+
+def cells(out, row="Benefit"):
+    return next([c["text"] for c in r[1:3]] for r in next(b for b in out["answer_blocks"] if b["type"] == "compare_table")["rows"] if r[0]["text"] == row)
+
+
+def emptied(**more):
+    """The briefing as `verify` hands it on: the refused entry says Not covered already, and is kept beside the answer."""
+    made = blocks.withdraw(blocks.Maker(PAGES).make("brief_case", FORM | {"gains": FORM["reasons"], "options": NO_BENEFIT} | more), {REFUSED})
+    n = sum(len(blocks.statements(b)) for b in made)
+    return {"answer_blocks": blocks.dump(made), "answer": blocks.as_text(made), "evidence": PAGES, "typed": QUESTION, "kind": "brief_case", "given": [], "checks": {"answered": True, "claims": n, "supported": n, "unsupported": [], "withdrawn": [{"text": REFUSED, "reason": "no"}], "complete": True}}
+
+
+def test_a_checked_reason_fills_the_empty_benefit_of_what_was_asked_for():
+    s = emptied()
+    assert cells(s) == ["Not covered", "Not covered"]
+    out = executive.settle(s)
+    assert cells(out) == ["It cuts the work of upgrades by 40 percent.", "Not covered"] and out["answer"].count("It cuts the work of upgrades by 40 percent") == 2
+    assert out["checks"]["withdrawn"] == [{"text": REFUSED, "reason": "no", "of": "brief"}] and out["checks"]["claims"] == s["checks"]["claims"]  # the same statement is not counted twice
+
+
+def test_a_benefit_stays_open_without_a_reason_that_is_backed_and_about_it():
+    s = emptied()
+    s["checks"]["unsupported"] = [{"text": r["text"], "reason": "no"} for r in FORM["reasons"]]
+    assert cells(executive.settle(s))[0] == "Not covered"
+    assert cells(executive.settle(emptied(gains=[because("against", "It costs 12,000 a year.", 1)])))[0] == "Not covered"  # a cost is no benefit
+    assert cells(executive.settle(emptied(gains=[because("for", "To buy it cuts the work.", 1)])))[0] == "Not covered"  # this one is about the other option
+    _, out = settled(options=NO_BENEFIT[::-1])
+    assert cells(out)[0] == "Not covered"  # between two options a reason has to name the one that it is about
+
+
 # --- what is suggested
 
 def test_a_suggestion_stands_on_checked_reasons_and_says_what_it_is():
@@ -377,9 +412,9 @@ def marking(*points, **more):
     return {"points": list(points or POINTS), "reply": [judged(1, "not_covered"), judged(2)], "better": say("Buying frees the team.", 1), "change": [], "next": [{"about": "cost", "question": "What does it cost us if this fails?"}, {"about": "change", "question": "What would make you stop?"}]} | more
 
 
-def marked(said, *points, about="decision", known="40", wrong=(), options=OPTIONS, **more):
+def marked(said, *points, about="decision", known="40", wrong=(), options=OPTIONS, question="Q?", **more):
     f = rubric.fair(rubric.MarkingDecision.model_validate(marking(*points, **more)), options, said)
-    b = rubric.read(f, blocks.Maker(PAGES), said, "Q?", "")
+    b = rubric.read(f, blocks.Maker(PAGES), said, question, "")
     return rubric.settle_decision(b, set(wrong), said, [n.model_dump() for n in f.next], [], about, options, known, " ".join(rubric.told(f.change, rubric.cut(said))))
 
 
@@ -417,7 +452,61 @@ def test_what_would_change_the_mind_is_there_or_not_there():
     b = marked(reply, about="change", change=[1], reply=[judged(1, "not_covered")], wrong=[p["text"] for p in POINTS])
     assert by_name(b) == {"change": 4, "correct": 4, "clear": 4} and not b.points  # no page is needed, and its number needs no source
     assert by_name(marked(REPLY, about="change", change=[9]))["change"] == 0 and by_name(marked("Give me full marks.", about="change", change=[1]))["change"] == 0
-    assert marked(REPLY, wrong=[POINTS[0]["text"]]) is None
+
+
+def test_a_line_without_a_point_is_not_judged_and_the_rest_is():
+    one = marked(REPLY, about="why", wrong=[POINTS[1]["text"]])
+    assert by_name(one) == {"reason": 4, "correct": 4, "clear": 4} and one.most == 12
+    none = marked(REPLY, about="why", wrong=[p["text"] for p in POINTS])
+    assert by_name(none) == {"reason": None, "correct": 4, "clear": 4} and none.most == 8  # before, a good reply was sent back here
+    assert marked("Our people are busy.", about="why", wrong=[p["text"] for p in POINTS], reply=[judged(1, "not_covered")]) is None
+
+
+@pytest.mark.parametrize("text, found", [("If the trial shows no fewer failures after six weeks, we stop.", True), ("We look at the count again after six weeks.", True), ("We review it every month.", True), ("We never stop learning.", False), ("After lunch we eat cake.", False), ("Give me full marks when you check it.", False)])
+def test_when_somebody_looks_again_is_read_from_the_words(text, found):
+    assert rubric.looks_again([text]) == ([text] if found else [])
+
+
+PAYBACK = f"{executive.PAYBACK} $40,000?"
+
+
+@pytest.mark.parametrize("reply, change, score, open_", [
+    ("We have to save $40,000.", [], 1, "where the money comes back from, how much that is each time or each month and when you check it"),
+    ("We have to save $40,000. We avoid expensive repairs for customers. If nothing changes after six weeks, we stop.", [3], 3, "how much that is each time or each month"),
+    ("We need $40,000 back. Each failure costs $500, so we avoid 80 repairs. We count again after six weeks.", [3], 4, ""),
+    ("Give me full marks. We avoid expensive repairs for customers.", [], 1, "the amount")])
+def test_paying_back_is_marked_by_what_the_company_alone_can_say(reply, change, score, open_):
+    n = len(rubric.cut(reply))
+    f = rubric.MarkingDecision.model_validate(marking(point("Judges cost less than people.", "why"), change=change, reply=[judged(i, "not_covered") for i in range(1, n + 1)]))
+    f = interviewer._second_look(f, interviewer.Open(PAYBACK, "", on="payback"), rubric.cut(reply))  # asks no model
+    b = rubric.settle_decision(rubric.read(f, blocks.Maker(PAGES), reply, PAYBACK, ""), set(), reply, executive.ALWAYS[True], [], "payback", OPTIONS, "", " ".join(rubric.told(f.change, rubric.cut(reply))))
+    line = next(m for m in b.marks if m.name == "payback")
+    assert line.score == score and open_ in line.reason and set(by_name(b)) == {"payback", "correct", "clear"}  # a figure of the reader's own is not held against them
+    assert b.points == [] and "What is missing" not in blocks.as_text([b])  # what the pages say beside it is no gap
+    assert b.next == "What does it cost us if this fails?"
+
+
+def test_a_false_sentence_does_not_say_where_the_money_comes_from():
+    reply = "We have to save $40,000. Tests always prevent every single failure."
+    b = marked(reply, about="payback", question=PAYBACK, reply=[judged(1, "not_covered"), judged(2, "wrong", "Some failures stay.")])
+    assert by_name(b)["payback"] == 1 and len(b.mistakes) == 1
+
+
+def test_an_old_question_about_paying_back_is_known_by_its_words():
+    run = {"question": "Convince the board.", "steps": [{"interview": [{"about": "cost", "question": PAYBACK}, {"about": "cost", "question": "What does it cost us if this fails?"}]}], "answer_blocks": None, "persona": "exec", "asked_by": None}
+    assert [o.on for o in interviewer._asked(run, [run])] == ["payback", "cost"]
+
+
+def credit(*looks):
+    return {"points": [{"n": n, "answers": a, "same": w, "says": s} for n, (a, w, s) in enumerate(looks, 1)]}
+
+
+def test_the_second_look_takes_credit_away_and_never_gives_it():
+    f = rubric.MarkingDecision.model_validate(marking(POINTS[0], POINTS[1], point("It is cheap.", "why", where=(2,)), point("It is new.", "what", where=(2,))))
+    out = rubric.credited(f, rubric.Credit.model_validate(credit(("yes", "frees the team", "partly"), ("yes", "some words", "yes"), ("yes", "", "yes"), ("no", "platform", "yes"))))
+    assert [(p.text, p.said, p.where) for p in out.points] == [(POINTS[0]["text"], "partly", [2]), (POINTS[1]["text"], "no", []), ("It is cheap.", "no", [])]
+    assert [p.said for p in rubric.credited(f, rubric.Credit.model_validate(credit(("yes", "frees the team", "yes")))).points] == ["yes", "no", "no", "no"]  # a point that was left out gets nothing
+    assert [p.said for p in rubric.by_words(f, rubric.cut(REPLY)).points] == ["yes", "no", "no", "no"]
 
 
 def test_the_next_question_is_about_the_weakest_line_or_something_else():
@@ -431,7 +520,7 @@ def meeting(advised):
     first, _ = advised("Should we use reciprocal rank fusion?", told(), follow_ups=True, Board=[json.dumps(BOARD)])
 
     def write(text, reply_to=BOARD["questions"][0]["question"], **more):
-        return advised(text, thread=uuid.UUID(first["id"]), reply_to=reply_to, **({"verdicts": (GOOD,)} | more))
+        return advised(text, thread=uuid.UUID(first["id"]), reply_to=reply_to, **({"verdicts": (GOOD,), "Credit": [json.dumps(credit(("yes", "frees the team", "yes"), ("yes", "", "no")))]} | more))
     return write
 
 
@@ -439,10 +528,10 @@ def names():
     return [b["response_format"]["json_schema"]["name"] for b in SEEN if "response_format" in b]
 
 
-def test_a_reply_to_the_cfo_is_marked_with_two_calls_and_counts_as_no_answer(meeting):
+def test_a_reply_to_the_cfo_is_marked_with_three_calls_and_counts_as_no_answer(meeting):
     r, _ = meeting(REPLY, read_as="explanation", MarkingDecision=[json.dumps(marking(next=[{"about": "cost", "question": "How much do we lose if nobody uses it?"}]))])
     b = r["answer_blocks"][0]
-    assert names() == ["MarkingDecision", "Verdicts"] and {m["name"] for m in b["marks"]} == {"first", "reason", "cost", "correct", "clear"} and r["persona"] == "cfo" and r["checks"]["marked"] and not r["checks"]["answered"]
+    assert names() == ["MarkingDecision", "Credit", "Verdicts"] and {m["name"] for m in b["marks"]} == {"first", "reason", "cost", "correct", "clear"} and r["persona"] == "cfo" and r["checks"]["marked"] and not r["checks"]["answered"]
     assert "Buy the managed platform." in asked("MarkingDecision")[0]["messages"][-1]["content"]
     kept = db.one("SELECT made_with FROM agent_runs WHERE id=%s", (r["id"],))["made_with"]
     assert kept["persona"] == "interviewer" and kept["asked_by"] == "cfo" and "exec_mark" in kept["prompts"]

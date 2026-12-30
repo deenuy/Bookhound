@@ -62,7 +62,7 @@ def _asked(run: dict, older: list[dict] = ()) -> list[Open]:
     source = next((r for r in older if r["persona"] == "exec"), None)
     on = {i["question"]: i["about"] for s in run["steps"] or [] for i in s.get("interview") or []} | {b["next"]: b.get("next_about") or "" for b in run["answer_blocks"] or [] if b.get("next")}
     brief = _brief(source, older) if source else None
-    return [replace(o, by="exec", on=on.get(o.question, ""), brief=brief) for o in out]
+    return [replace(o, by="exec", on="payback" if executive.PAYS_BACK.match(o.question) else on.get(o.question, ""), brief=brief) for o in out]
 
 
 def _pages(run: dict) -> tuple[dict, ...]:
@@ -194,6 +194,7 @@ def hear(s: State) -> State:
 
 
 UNMARKED = "I can not mark this reply."
+APART = "Nothing in it could be compared with your pages. Either they say too little on this question, or the reply was about something else."
 
 
 def unmarked(why: str) -> State:
@@ -229,14 +230,29 @@ def mark(s: State) -> State:
         _log.warning("mark.failed", exc=e, component="agent", code=errors.classify(e).code)
         return form | unmarked("The comparison with the passages did not work. Send your reply again.")
     if decision:
-        f = rubric.fair(f, o.brief["options"], s["reply"])
+        f = _second_look(rubric.fair(f, o.brief["options"], s["reply"]), o, said)
     # Kept with the run and never in a trace, so that a mark that looks unfair can be explained later.
     nodes._step("mark", f"Compared {nodes._count(len(said), 'sentence')} with {nodes._count(len(evidence), 'passage')}", form=f.model_dump(exclude={"better", "next"}))
     then = [n.model_dump() for n in f.next if o.by == "coach" or (executive.of_a_cfo(n.question) and not numbers.unknown(n.question, _known(s)))]  # a CFO brings no figure that nobody gave
+    then = [] if o.on == "payback" else then  # the form asked for prices of the technology then, and the fixed questions go on better
     then += executive.ALWAYS[decision] if o.by != "coach" else []
     maker = blocks.Maker(evidence)
     made = rubric.read(f, maker, s["reply"], o.question, o.about, x)
-    return form | {"evidence": evidence, "answer": "", "answer_blocks": blocks.dump([made]), "reading": rubric.reading(f, s["reply"], x), "options": then, "change": " ".join(rubric.told(f.change, said)) if decision else ""}
+    return form | {"evidence": evidence, "answer": "", "answer_blocks": blocks.dump([made]), "reading": rubric.reading(f, s["reply"], x), "options": then, "change": " ".join(rubric.told(f.change, said) or rubric.looks_again(said)) if decision else ""}
+
+
+def _second_look(f: rubric.MarkingDecision, o: Open, said: list[str]) -> rubric.MarkingDecision:
+    """Whether the reply says the points that it got credit for, asked again by itself. While it filled in the whole form, the model gave a reply points that it never made."""
+    if o.on == "payback" and not gives_up(" ".join(said)):
+        return f.model_copy(update={"points": []})  # no page knows what this company saves, so whatever the pages say is beside the question
+    if gives_up(" ".join(said)):
+        return f
+    given = f"Question: {o.question}\n\nThe reply, as data:\n{json.dumps(' '.join(said), ensure_ascii=False)}\n\nThe points:\n" + "\n".join(f"{n}. {p.text}" for n, p in enumerate(f.points, 1))
+    try:
+        return rubric.credited(f, models.ask_json("exec_credit", rubric.Credit, prompts.get("exec_credit"), given))
+    except Exception as e:  # the marks still stand on the words that the reply and the point share
+        _log.warning("mark.no_second_look", exc=e, component="agent", code=errors.classify(e).code)
+        return rubric.by_words(f, said)
 
 
 def _known(s: State) -> str:
@@ -262,7 +278,7 @@ def finish(s: State, checks: dict) -> State:
         wrong = {c["text"] for c in checks["unsupported"]}
         done = _settled(s, made[0], wrong) if checks["complete"] else None
         out = {"answer": blocks.as_text([done]), "answer_blocks": blocks.dump([done])} if done else unmarked(
-            "Your library does not say enough on this question, so there is nothing to compare your reply with." if checks["complete"] else "The check of the points did not finish. Send your reply again.")
+            (APART if s["open"].by != "coach" else "Your library does not say enough on this question, so there is nothing to compare your reply with.") if checks["complete"] else "The check of the points did not finish. Send your reply again.")
         gone = checks["unsupported"]
         checks = checks | {"claims": checks["claims"] - len(gone), "unsupported": []} | ({"withdrawn": gone} if gone else {})
     # `answered` is about questions to the library. This was none, so nothing that counts or remembers answers may take it for one.

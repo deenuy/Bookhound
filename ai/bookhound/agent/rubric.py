@@ -276,8 +276,9 @@ class MarkingDecision(Marking):
 
 
 # Only the lines that fit the question are marked. Every reply is also read against the pages, for its numbers and for how it sounds.
-FITS = {"decision": ("first", "reason", "cost"), "why": ("reason",), "cost": ("cost",), "change": ("change",)}
-LEADS = {"first": "decision", "reason": "why", "cost": "cost", "change": "change"}  # the line, and what a question on it is about
+FITS = {"decision": ("first", "reason", "cost"), "why": ("reason",), "cost": ("cost",), "change": ("change",), "payback": ("payback",)}
+LEADS = {"first": "decision", "reason": "why", "cost": "cost", "change": "change", "payback": "cost"}  # the line, and what a question on it is about
+OWN = ("change", "payback")  # what the company alone can say. No page answers these, so no page is needed to mark them
 CHOOSING = set(offline.terms("we should would will must choose chose pick take go going recommend prefer instead rather not it them ourselves our my house option better best suggest fund start now first still also say wait nothing hold neither none"))
 COUNTS = re.compile(r"\b\d\s+(?:reasons?|options?|things?|points?|steps?|risks?|ways?)\b", re.I)  # "I have 2 reasons" is no figure
 
@@ -291,6 +292,71 @@ def fair(f: MarkingDecision, options: list[str], reply: str) -> MarkingDecision:
     """The form without a fault that is none: the suggestion of a briefing is a judgement, so choosing something else goes against no page."""
     choice = {n for n, x in enumerate(cut(reply), 1) if only_a_choice(x, options)}
     return f.model_copy(update={"reply": [t.model_copy(update={"holds": "not_covered"}) if t.n in choice else t for t in f.reply]})
+
+
+# --- does the reply really say it
+
+class CreditIn(BaseModel):
+    n: int = Field(description="The number of the point")
+    answers: Literal["yes", "no"] = Field(description="Whether the point helps to answer the question. No when it is about something else")
+    same: str = Field(description="The words of the reply that say the point, copied. Empty when no words of it do")
+    says: Literal["yes", "partly", "no"] = Field(description="Whether somebody who heard only the reply would know the point from it")
+
+
+class Credit(BaseModel):
+    points: list[CreditIn] = Field(min_length=1, max_length=5)
+
+
+def credited(f: MarkingDecision, c: Credit) -> MarkingDecision:
+    """The form with the second look at each point. A point beside the question goes. Credit is only ever taken away here and never given."""
+    seen, out = {x.n: x for x in reversed(c.points)}, []
+    order = ("no", "partly", "yes")
+    for n, p in enumerate(f.points, 1):
+        x = seen.get(n)
+        if x and x.answers == "no":
+            continue
+        said = min(p.said, x.says if x and x.same.strip() else "no", key=order.index)
+        out.append(p.model_copy(update={"said": said, "where": p.where if said != "no" else []}))
+    return f.model_copy(update={"points": out})
+
+
+def by_words(f: MarkingDecision, said: list[str]) -> MarkingDecision:
+    """Without the second look, credit only for a point that shares enough words with the sentences it was found in."""
+    fine = lambda p: offline.overlap(p.text, " ".join(told(p.where, said))) >= 0.4  # noqa: E731
+    return f.model_copy(update={"points": [p if p.said == "no" or fine(p) else p.model_copy(update={"said": "no", "where": []}) for p in f.points]})
+
+
+# --- "What do we have to save to pay back $40,000?"
+
+BRINGS = re.compile(r"\b(?:avoid\w*|sav(?:e|es|ed|ing|ings)|prevent\w*|catch\w*|caught|fewer|less|lower\w*|reduc\w*|cut(?:s|ting)?|earn\w*|gain\w*|win|keep\w*|sell\w*|faster|sooner|instead of|no longer)\b", re.I)
+UNITS = re.compile(r"\b(?:each|every|per|an?)\s+(?:\w+\s+)?(?:day|week|month|quarter|year|failure|request|case|call|ticket|mistake|error|answer|customer|repair|incident)s?\b|\b(?:monthly|weekly|yearly|a time)\b", re.I)
+
+
+LOOKS = re.compile(r"\b(?:stops?|pause|end it|check|review|measure|count|decide|compare|look (?:at|again|back)|reconsider)\b", re.I)
+WHEN = re.compile(r"\b(?:if|when|once|unless|until|after|every|each|by the end of|monthly|weekly)\b", re.I)
+
+
+def looks_again(said: list[str]) -> list[str]:
+    """The sentences that say when somebody stops or looks again. The model left them out again and again, and their words are plain enough for code."""
+    return [x for x in said if on_subject(x) and LOOKS.search(x) and WHEN.search(x)]
+
+
+def paid_back(b: blocks.Marks, question: str, reply: str, change: str) -> blocks.Mark:
+    """Four things make this answer whole: the amount, where the money comes back from, how much that is each time or each month, and when somebody looks whether it did."""
+    wrong = {m.said for m in b.mistakes} | set(b.doubts)
+    mine = [x for x in cut(reply) if x not in wrong and on_subject(x)]
+    asked, told = set(numbers.amounts(question)), COUNTS.sub("", reply)
+    new = lambda x: set(offline.terms(x)) - set(offline.terms(question)) - CHOOSING - {offline.stem(w) for w in ("total", "need", "back", "money", "least")}  # noqa: E731
+    has = {"the amount": bool(asked & set(numbers.amounts(told))),
+           "where the money comes back from": any(BRINGS.search(x) and len(new(x)) > 1 for x in mine if x != change),
+           "how much that is each time or each month": any(UNITS.search(x) and set(numbers.amounts(x)) - asked for x in mine),
+           "when you check it": bool(change)}
+    good, open_ = [k for k, v in has.items() if v], [k for k, v in has.items() if not v]
+    return blocks.Mark(name="payback", score=len(good), reason=" ".join(filter(None, [f"You said {_and(good)}." if good else "", f"Still open: {_and(open_)}." if open_ else ""])))
+
+
+def _and(xs: list[str]) -> str:
+    return xs[0] if len(xs) == 1 else f"{', '.join(xs[:-1])} and {xs[-1]}"
 
 
 def names_choice(text: str, options: list[str]) -> bool:
@@ -309,7 +375,11 @@ def marks_on_decision(b: blocks.Marks, reply: str, about: str, options: list[str
     for name, mine, none in (("reason", [p for p in b.points if p.about != "limits"], "The passages give no reason for the business."), ("cost", [p for p in b.points if p.about == "limits"], "The passages do not say what a mistake costs.")):
         if name in lines:
             out.append(blocks.Mark(name=name, score=_whole(_part(mine)) if mine else None, reason=_of(mine) if mine else none))
-    if "change" in lines:
+    if "payback" in lines:  # its numbers are the reader's own, so no page and no briefing has to hold them
+        paid = paid_back(b, b.question, reply, change)
+        good += paid.score > 0
+        out.append(paid)
+    elif "change" in lines:
         out.append(blocks.Mark(name="change", score=MOST if says else 0, reason=f"You said it: “{change}”" if says else "You did not say what would change your mind."))
     elif numbers.amounts(told := COUNTS.sub("", reply)):  # a limit that somebody sets for themselves needs no source, so it is not asked for one
         odd = numbers.unknown(told, known)
@@ -325,7 +395,8 @@ def marks_on_decision(b: blocks.Marks, reply: str, about: str, options: list[str
 def settle_decision(b: blocks.Marks, wrong: set[str], reply: str, options: list[dict], before: list[str], about: str, choices: list[str], known: str, change: str) -> blocks.Marks | None:
     """As `settle`, for a reply about a decision. What would change somebody's mind stands in no page, so that question can be marked without one."""
     left = _backed(b, wrong)
-    if len(left.points) < ENOUGH and about != "change":
+    # With one point left, or with a fault that a page proves, there is something to say. A line without a point is not judged, and the rest is.
+    if not (left.points or left.mistakes or left.doubts or left.holds) and about not in OWN:
         return None
     left.marks = marks_on_decision(left, reply, about, choices, known, change)
     good = [o for o in options if questions.one_question(o["question"]) and not questions.asked_before(o["question"], [*before, b.question])]

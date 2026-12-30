@@ -193,3 +193,12 @@ What was left out of all three:
 - A checkpointer for the graph, and a table for it. Each answer keeps its question, steps, blocks and passages already, and that is all a later turn needs.
 - A search or a check in parallel for each part. One small model answers one call at a time, so nothing would be faster.
 - Voice output, and stories about work that the reader did not write.
+
+**65. A reply to the CFO gets credit only for what it says, and a question that no book can answer is marked without one.** In two real runs a reply got credit for a point that it never made. The model fills in a long form in one go, and it said yes to points that only belonged to the same subject. The question was what has to be saved to pay back the money. No page knows that, so the points came from beside it.
+
+- A second and narrow call looks at the points alone: does this one answer the question, and which words of the reply say it. It can take credit away and never give any. When the call fails, a point keeps its credit only if it shares enough words with the reply. In the first trials the call took a few seconds to half a minute, depending on what else the computer did.
+- What has to be saved is marked by code from the words of the reply: the amount, where the money comes back from, how much that is each time or each month, and when somebody looks whether it did. The reader's own figures are not held against them there, because nobody else can have them. No second call is made for it.
+- When too few points are left, that line is not judged and the others are. Before, a good reply was sent back without any marks.
+- The table of a briefing said "Not covered" for the benefit of the very thing that was asked for, while a checked reason above it named one. Code now puts that reason there, with its pages. Between two options from the books the reason has to name the option. Without such a reason the entry stays open.
+
+What was left out: a looser check for the entries of the table. The refused entries promised complete coverage, and no page did.

@@ -210,6 +210,22 @@ def origins(said: list[blocks.Said], evidence: list[dict]) -> list[blocks.Number
     return list(out.values())
 
 
+def with_benefit(t: blocks.CompareTable, b: blocks.Brief) -> blocks.CompareTable | None:
+    """The table with the benefit of the option that the question asks for, when its own entry was refused or never written. A reason for it that the check has read says the same,
+    so the empty place was only a gap between two parts of one page. None when there is nothing to fill in, or no such reason."""
+    row = next((i for i, r in enumerate(t.rows) if r[0].text == blocks.ASPECTS[0]), None)
+    if row is None or len(t.columns) < 2 or t.columns[1] in blocks.ALWAYS_THERE or t.rows[row][1].text != "Not covered":
+        return None
+    name, others = t.columns[1], [c for c in t.columns[2:] if c not in blocks.ALWAYS_THERE]
+    # In a case for a board every reason speaks for the spending. Between two options it has to name the one that it is about.
+    about = lambda r: not any(offline.overlap(o, r.text) == 1 for o in others) and (b.mode == "case" or offline.overlap(name, r.text) == 1)  # noqa: E731
+    reason = next((r for r in b.reasons if r.side == "for" and r.citations and about(r)), None)
+    if not reason:
+        return None
+    rows = [[blocks.Said(text=reason.text, citations=reason.citations) if (i, k) == (row, 1) else c for k, c in enumerate(r)] for i, r in enumerate(t.rows)]
+    return t.model_copy(update={"rows": rows})
+
+
 def settle(s: State) -> State:
     """The finished briefing, once `verify` has read every reason and no second draft is left. It runs inside that step, because an answer is saved as soon as it is checked.
     What no page backs goes, and a figure that was missing is asked for. Then code decides whether anything may be suggested."""
@@ -231,6 +247,14 @@ def settle(s: State) -> State:
     unclear = [n for n in unclear if not (n in NEEDED and any((OFTEN, EACH)[NEEDED.index(n)].search(x) for x in left.needs))]
     left.needs = [*figures, *unclear, *(n[:1].upper() + n[1:] for n in left.needs if n not in figures)][:MOST_NEEDS]
     left.given = [blocks.Has(**g) for g in has]
+    if table and (full := with_benefit(table, left)):
+        everything = [full if x is table else x for x in everything]
+        s = s | {"answer": s["answer"].replace(blocks.as_text([table]), blocks.as_text([full]))}
+        # The page counts what stands empty in the table. This one no longer does, so it counts as a statement that went.
+        refused = f"{full.columns[1]}, {blocks.ASPECTS[0]}: "
+        checks["withdrawn"] = [c | {"of": "brief"} if c["text"].startswith(refused) and "of" not in c else c for c in checks.get("withdrawn", [])] or None
+        checks = {k: v for k, v in checks.items() if v is not None}
+        table = full
     cells = [c for row in table.rows for c in row[1:]] if table else []
     said = [*blocks.statements(left), *cells]
     if left.mode in ("decision", "case"):
@@ -269,6 +293,8 @@ ABOUT = {
     True: "`about`: `decision` asks which option they choose and what they do first, `why` asks for the business reason, `cost` asks what a mistake would cost, and `change` asks what would change their mind. Take three different ones.",
     False: "`about`: `what` asks to say it simply for the business, `why` asks why it matters, and `limits` asks where it fails or what it costs. Take each one once.",
 }
+PAYBACK = "What do we have to save to pay back"
+PAYS_BACK = re.compile(rf"{PAYBACK}\b", re.I)
 ALWAYS = {True: [{"about": "cost", "question": "What does it cost us if this fails?"}, {"about": "change", "question": "What would make you change this decision?"}, {"about": "decision", "question": "What would you do first if we approve this?"}],
           False: [{"about": "what", "question": "What does this mean for the business?"}, {"about": "why", "question": "Why does this matter to us now?"}, {"about": "limits", "question": "What can go wrong for us?"}]}  # for the places that the model leaves empty
 # "Why must we normalise scores?" is a question for an engineer, and "How do weaker models cut costs?" one for a book. A CFO asks about us, and about money, risk, time or the choice.
@@ -306,7 +332,7 @@ def board(s: State) -> State:
     except Exception as e:  # the briefing is on the screen, and one question needs no model
         _log.warning("exec.no_questions", exc=e, component="agent", code=errors.classify(e).code)
     if decision and (money := _money(s.get("given") or [])):  # the first question of every board, and no model has to think of it
-        found = [{"about": "cost", "question": f"What do we have to save to pay back {money}?"}, *(q for q in found if q["about"] != "cost")]
+        found = [{"about": "cost", "question": f"{PAYBACK} {money}?"}, *(q for q in found if q["about"] != "cost")]
     if asked := choose([*found, *ALWAYS[decision]], before, f"{s.get('typed', '')} {blocks.NUMBERS.sub('', s['answer'])}"):
         nodes._step("suggest", "A question to practise", interview=asked)
     return {}

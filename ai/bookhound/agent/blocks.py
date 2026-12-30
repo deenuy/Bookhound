@@ -182,7 +182,7 @@ class Method(Said):
 
 
 class Mark(BaseModel):
-    name: Literal["correct", "complete", "why", "limits", "clear", "data", "first", "reason", "cost", "numbers", "change"]  # the last five are for a decision
+    name: Literal["correct", "complete", "why", "limits", "clear", "data", "first", "reason", "cost", "numbers", "change", "payback"]  # the last six are for a decision
     score: int | None = None  # 0 to 4, worked out by code. None: not judged, and left out of the total
     reason: str
 
@@ -744,7 +744,7 @@ def statements(b: Block) -> list[Said]:
 
 
 MARK_NAMES = {"correct": "Correct", "complete": "Complete", "why": "Explains why", "limits": "Names limits", "clear": "Clear to listen to", "data": "Reads the data",
-              "first": "Decision first", "reason": "Business reason", "cost": "Cost of a mistake", "numbers": "Numbers right", "change": "Says what would change your mind"}
+              "first": "Decision first", "reason": "Business reason", "cost": "Cost of a mistake", "numbers": "Numbers right", "change": "Says what would change your mind", "payback": "How it pays back"}
 MARKED = "A model compared your reply with the passages, and it can be wrong."
 FROM_TABLE = "(from the made-up table)"
 DOUBTED = "This allows no exception, and no page that was read backs it."

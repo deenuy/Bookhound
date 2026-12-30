@@ -42,7 +42,7 @@ function Script({ b, cite }: Of<"script">) {
 }
 
 const RUBRIC: Record<string, string> = { correct: "Correct", complete: "Complete", why: "Explains why", limits: "Names limits", clear: "Clear to listen to", data: "Reads the data",
-  first: "Decision first", reason: "Business reason", cost: "Cost of a mistake", numbers: "Numbers right", change: "Says what would change your mind" };
+  first: "Decision first", reason: "Business reason", cost: "Cost of a mistake", numbers: "Numbers right", change: "Says what would change your mind", payback: "How it pays back" };
 const PARTS = ["What was right", "What is missing", "What to correct", "Say this next time", "The worked answer"];
 
 /** What the interviewer says to a reply. Code made the marks from the points, and the page says that a model compared them. */
