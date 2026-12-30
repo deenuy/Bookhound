@@ -225,3 +225,10 @@ What was left out: a looser check for the entries of the table. The refused entr
 - Tests that nobody has run are one list at the end, in place of an empty card for each.
 
 What was left out: one score for the quality of everything. It would hide what has not been measured, and nobody could say what a change of it means.
+
+**68. The Quality page has four tabs, one for each question that a reader has.** There were seven, named after how the figures are made, so the results about answers stood on three of them.
+
+- Overview: what needs a person, and which targets are met. Answers: are they good. Search: does it find things. Library: are the entries and documents sound.
+- A test stands beside the real use that it is about. A click rate says little without the test that knows the right page, and the page now shows that this test is missing where the click rate is read.
+- The picture of the stages went away, because Ingestion shows it with more detail. The documents that failed stay, with their reasons.
+- Links to the seven tabs still work and open the tab that has the content now.

@@ -106,7 +106,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `OCR_MODEL` | empty | A second reader for scanned pages, such as `glm-ocr` |
 | `MIN_SIMILARITY` | `0.5` | A match by meaning below this is dropped. The value fits the default embedding model, so measure again with `bookhound eval retrieval` after a change of model |
 | `RERANK_MODEL` | empty | Reorders the best results, such as `BAAI/bge-reranker-v2-m3` |
-| `JUDGE_MODEL` | empty | Reads finished answers when the computer is free, and says whether they are right. Best from another family than `CHAT_MODEL`, such as `gemma4:12b`. Results are on **Quality**, **Scorecard**. See [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md) |
+| `JUDGE_MODEL` | empty | Reads finished answers when the computer is free, and says whether they are right. Best from another family than `CHAT_MODEL`, such as `gemma4:12b`. Results are on **Quality**, **Answers**. See [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md) |
 | `QUALITY_LEAVE_OUT` | empty | Times of test searches that the search figures on **Quality** leave out, such as `2026-01-31T08:00Z/2026-01-31T08:30Z`. Several are divided by a comma. The page says how many are left out, and nothing is deleted. It counts for searches only, not for answers |
 | `ANSWER_MODE` | `blocks` | `blocks` gives each question the form that fits it, such as a table for a comparison or a list of books. `prose` writes running text only |
 | `FOLLOW_UPS` | `on` | After an answer, suggests up to three questions to ask next. It is one more call to `CHAT_MODEL`, made after the answer is saved and shown |
@@ -128,7 +128,7 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** and **Conversations** on the Quality page then link each answer to its trace |
+| `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** and the conversations on the Quality page then link each answer to its trace |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | off | Traces of each AI step. See the [tracing guide](TRACING-GUIDE.md) |
 | `TRACE_CONTENT` | `false` | `true` sends questions and passages to Langfuse too, and not only timings |
 | `NATS_URL`, `NATS_TOKEN` | off | Clicks through an event stream. See the [clicks guide](CLICKSTREAM-GUIDE.md) |

@@ -32,7 +32,7 @@ flowchart LR
 | A page where a person reads answers | Done: **Quality**, then **Review answers**, with the first step that failed |
 | Claims checked against their passages | Done for every answer, not for a sample |
 | Test questions, tuning and held out halves | Done. Approved questions join those from the file in `DATA_DIR` |
-| Comparing two versions | Done: `bookhound eval compare`, and **Quality**, then **Scorecard** |
+| Comparing two versions | Done: `bookhound eval compare`, and **Quality**, then **Answers** or **Search** |
 | Model, prompts, version and state of the library for each answer | Done, in `made_with`. Answers from before it say nothing |
 | A correction by the reader | Done, beside the comment |
 | Candidates, duplicates, right pages | Done, on the page **Review answers** |

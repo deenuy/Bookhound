@@ -2,7 +2,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { atDepth, DECISION_NAMES, DEFINE, DEPTHS, FAILED_AT_NAME, METHODS, METRIC_NAMES, millis, of, plural, rate, retrievalColumns, suite, when, type Quality, type Suite } from "./model";
-import { Badge, Dev, Named, Stat } from "./parts";
+import { Badge, Card, Dev, Named, Stat } from "./parts";
 
 const COUNTS = new Set(["labels to improve it", "labels held out", "claims in real answers", "labels", "labelled"]);
 const questionCount = (run: Suite) => (run.config.questions === undefined ? "" : plural(run.config.questions, "question"));
@@ -17,16 +17,15 @@ function Reviewed({ run }: { run: Suite }) {
 /** A 95% range for a share, written as percentages. */
 const band = (r: [number, number] | undefined) => (r ? `${rate(r[0])} to ${rate(r[1])}` : null);
 
-/** One part of the evaluation picture: its state, two to four main figures, and every other figure in a closed part. */
+/** One test: its state, two to four main figures, and every other figure in a closed part. */
 function Part({ id, title, state, figures, note, all }: { id: string; title: string; state: ReactNode; figures: ReactNode; note?: ReactNode; all?: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="qp-part">
-      <h2 id={`${id}-title`}>{title}</h2>
-      <div className="qp-state">{state}</div>
+    <Card id={id} title={title}>
+      {state}
       <dl className="qp-stats">{figures}</dl>
       {note}
       {all && <details className="qp-all"><summary>Show all figures</summary><div className="qp-allbody">{all}</div></details>}
-    </section>
+    </Card>
   );
 }
 
@@ -156,7 +155,7 @@ function Failures({ q }: { q: Quality }) {
   const causes: Record<string, number> = run.metrics["failure causes"] ?? {};
   const rows = Object.entries(causes).sort((a, b) => b[1] - a[1]);
   const total = rows.reduce((a, [, n]) => a + n, 0);
-  if (!rows.length) return <section id="failures" className="qp-part"><h2>Failure classification</h2><p className="quiet">No answer in the last test failed.</p></section>;
+  if (!rows.length) return <Card id="failures" title="Failure classification"><p className="quiet">No answer in the last test failed.</p></Card>;
   return (
     <Part
       id="failures"
@@ -236,31 +235,34 @@ const TESTS: [suite: string, title: string, tells: string, needs: string][] = [
   ["decisions", "Decision model calibration", "Whether a probability of 0.9 is right nine times in ten. Only needed when a decision model is on.", "The same labelled statements"],
 ];
 
-/** The tests that have a result, each with its state and a few main figures, and then one list of those that have none. */
-export function Evaluations({ q }: { q: Quality }) {
-  const open = TESTS.filter(([name]) => !suite(q, name));
+/** The tests of one tab: those that have a result, and then one list of those that have none. */
+function Tests({ q, of: names, missing, children }: { q: Quality; of: string[]; missing: string; children: ReactNode }) {
+  const open = TESTS.filter(([name]) => names.includes(name) && !suite(q, name));
   return (
-    <div className="qp-evals">
-      <p className="quiet">Each test asks questions whose right answer is known. A figure from it can be repeated, unlike the counts of your own use on the other tabs.</p>
-      <Retrieval q={q} />
-      <Answers q={q} />
-      <Failures q={q} />
-      <Groundedness q={q} />
-      <Decisions q={q} />
+    <>
+      {children}
       {open.length > 0 && (
-        <section aria-labelledby="qp-untested" className="qp-part">
-          <h2 id="qp-untested">Not measured yet</h2>
-          <p className="quiet">Until these have run, nothing on this page says how often search finds the right page or how often an answer is right.</p>
+        <Card id="untested" title="Not measured yet">
+          <p className="quiet">{missing}</p>
           <div className="qp-scroll"><table className="qp-stack">
             <thead><tr><th scope="col">Test</th><th scope="col">What it would tell</th><th scope="col">What it needs</th></tr></thead>
             <tbody>{open.map(([name, title, tells, needs]) => <tr key={name} id={name}><th scope="row">{title}</th><td data-label="Tells">{tells}</td><td data-label="Needs">{needs}</td></tr>)}</tbody>
           </table></div>
           <Dev>
-            <p>Run these on the computer that holds the library, in the ai folder of the repository. They use the model that search and answers share and can take a long time, so run them when nobody is waiting for an answer.</p>
+            <p>Run {open.length > 1 ? "these" : "this"} on the computer that holds the library, in the ai folder of the repository. It uses the model that search and answers share and can take a long time, so run it when nobody is waiting for an answer.</p>
             <pre><code>{open.map(([name]) => `uv run bookhound eval ${name}`).join("\n")}</code></pre>
           </Dev>
-        </section>
+        </Card>
       )}
-    </div>
+    </>
   );
 }
+
+export const AnswerTests = ({ q }: { q: Quality }) => (
+  <Tests q={q} of={["answers", "checker", "decisions"]} missing="These tests ask questions whose right answer is known. Until answer correctness has run, nothing on this page says how often an answer is right.">
+    <Answers q={q} /><Failures q={q} /><Groundedness q={q} /><Decisions q={q} />
+  </Tests>
+);
+export const SearchTests = ({ q }: { q: Quality }) => (
+  <Tests q={q} of={["retrieval"]} missing="Until this has run, nothing on this page says how often search finds the right page. Clicks and response times do not."><Retrieval q={q} /></Tests>
+);

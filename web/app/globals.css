@@ -270,6 +270,9 @@ dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid va
 .qp-readiness li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); padding: var(--space-3) 0; border-top: 1px solid var(--separator); }
 .qp-readiness li:first-child { border-top: 0; }
 .qp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); margin-top: var(--space-4); }
+.qp-card > h3 { margin: var(--space-5) 0 var(--space-2); font: var(--type-strong); } .qp-card > p + .qp-stats { margin-top: var(--space-4); }
+.qp-contents { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-bottom: var(--space-4); font: var(--type-label); } .qp-contents a { display: inline-flex; align-items: center; min-height: var(--control); text-decoration: none; } .qp-contents a:hover { text-decoration: underline; }
+.qp-card, #tests { scroll-margin-top: var(--space-4); }
 .qp-scroll { overflow-x: auto; margin: var(--space-3) 0 var(--space-4); }
 /* Search quality over time. A method is a colour and a line pattern together, so it reads without colour too. */
 .qp-progress { margin-bottom: var(--space-6); }
@@ -334,13 +337,6 @@ button.qp-sort:hover:not(:disabled) { background: none; text-decoration: underli
 .qp-examples summary { display: inline-flex; min-height: var(--control); align-items: center; cursor: pointer; color: var(--accent); font: var(--type-label); }
 .qp-examples ul { margin: var(--space-2) 0; padding-left: var(--space-5); }
 .qp-examples p { margin: 0; }
-.qp-pipeline { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-4); margin: var(--space-4) 0 var(--space-2); }
-.qp-flow { display: flex; flex: 1 1 480px; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.qp-flow li { display: grid; flex: 1 1 120px; gap: var(--space-1); padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--separator); border-radius: var(--radius-lg); }
-.qp-failedstage { display: grid; flex: 0 0 160px; gap: var(--space-1); padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--separator); border-radius: var(--radius-lg); }
-.qp-failedstage.any { border-color: var(--status-error); }
-.qp-failedstage.any .qp-value { color: var(--status-error); }
-.qp-stage { font: var(--type-label); color: var(--label-secondary); }
 .qpage button.qp-open { display: inline-flex; align-items: flex-start; gap: var(--space-2); text-align: left; white-space: normal; font: var(--type-strong); color: var(--label-primary); } .qp-open .icon { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--label-secondary); transition: rotate .15s; } .qp-open[aria-expanded="true"] .icon { rotate: 90deg; } .qp-open + small { display: block; margin-left: 24px; font: var(--type-caption); }
 .qp-votes, .qp-votes span { display: inline-flex; align-items: center; gap: var(--space-1); } .qp-votes { gap: var(--space-3); } .qp-votes .icon { width: 16px; height: 16px; }
 .qpage .qp-inside > td { padding: var(--space-3) 0 var(--space-4) 24px; } .qpage tr:has(+ .qp-inside) > * { border-bottom-color: transparent; } .qp-answers ol { margin: 0; padding-left: 20px; } .qp-answers li + li { margin-top: var(--space-4); } .qp-answers li > p { margin: 0 0 var(--space-2); }
@@ -353,8 +349,6 @@ button.qp-linkbutton { padding: 0; min-height: var(--control); border: 0; backgr
 button.qp-linkbutton:hover:not(:disabled) { background: none; text-decoration: underline; }
 .qp-part { margin-top: var(--space-6); }
 .qp-part > h2 { margin-top: 0; }
-.qp-state { margin: var(--space-2) 0 0; }
-.qp-state p { margin: 0; }
 .qp-stats { margin: var(--space-4) 0 0; }
 .qp-stats + .qp-warn, .qp-stats + p { margin-top: var(--space-4); }
 .qp-part > p, .qp-part > .qp-warn, .qp-part > .qp-line-gap { margin-top: var(--space-3); }
@@ -363,7 +357,7 @@ button.qp-linkbutton:hover:not(:disabled) { background: none; text-decoration: u
 .qp-all > summary { display: inline-flex; min-height: var(--control); align-items: center; cursor: pointer; color: var(--accent); font: var(--type-label); }
 .qp-all > summary:hover { text-decoration: underline; }
 .qp-allbody { margin-top: var(--space-2); }
-.qp-allbody > h3, .qp-evals h3 { margin: var(--space-5) 0 var(--space-2); font: var(--type-strong); }
+.qp-allbody > h3 { margin: var(--space-5) 0 var(--space-2); font: var(--type-strong); }
 .qp-allbody > p { margin: var(--space-3) 0; }
 .qp-allbody > .qp-list { margin-top: var(--space-2); }
 .qp-allbody > .qp-scroll { margin-top: var(--space-2); }
@@ -374,7 +368,6 @@ button.qp-linkbutton:hover:not(:disabled) { background: none; text-decoration: u
   .qp-pair { grid-template-columns: minmax(0, 1fr); }
   .qp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
   .qp-value { font-size: 24px; }
-  .qp-failedstage { flex: 1 1 100%; }
   .qp-readiness li { flex-direction: column; align-items: flex-start; }
   /* On a phone each row of a table becomes a short block: the row's name first, then each figure with its label. Nothing is cut off. */
   .qpage table.qp-stack, .qpage table.qp-stack tbody { display: block; width: 100%; }

@@ -1,7 +1,7 @@
 // The rules behind the Quality page: which problems are listed, how a share is shown, and what each figure is called.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areas, atDepth, attention, backed, cases, figure, passed, range, shortId, kindName, leftOut, namedAs, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
+import { TABS, areas, atDepth, attention, backed, cases, figure, passed, range, shortId, kindName, leftOut, namedAs, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
 
 const run = (suite: string, metrics: object, config: object = {}, failures: Suite["failures"] = []): Suite => ({ suite, created_at: "2026-12-01T10:00:00Z", config, metrics: metrics as Record<string, any>, failures });
 const empty = (over: Partial<Quality> = {}): Quality => ({
@@ -25,9 +25,14 @@ test("times read as milliseconds below a second and seconds above", () => {
 
 test("an unknown tab opens the overview, so a wrong link never shows an empty page", () => {
   assert.equal(tabOf("search"), "search");
-  assert.equal(tabOf("pipeline"), "pipeline");
   assert.equal(tabOf("traces"), "overview");
+  assert.equal(tabOf("constructor"), "overview", "a name that every object has is no tab");
   assert.equal(tabOf(null), "overview");
+});
+
+test("there are four tabs, and a link to one of the seven from before still leads to its content", () => {
+  assert.deepEqual(TABS.map(([key]) => key), ["overview", "answers", "search", "library"]);
+  assert.deepEqual(["conversations", "evaluations", "scorecard", "catalogue", "pipeline"].map(tabOf), ["answers", "answers", "overview", "library", "library"]);
 });
 
 test("with nothing wrong, Needs attention lists nothing", () => {
@@ -157,7 +162,6 @@ test("a conversation says what it could not check, and never a share of nothing"
   assert.equal(result("none").tone, "none", "that no fault was detected is not a pass, so it is not green");
   assert.equal(result("something_new").words, "something new", "a code that this page does not know is still shown");
   assert.equal(result("outside").words, "Turned away", "a question turned away is not shown as no fault found");
-  assert.equal(tabOf("conversations"), "conversations");
 });
 
 test("what was understood is said in words, and an older answer says that it was not recorded", () => {

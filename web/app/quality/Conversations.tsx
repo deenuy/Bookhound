@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { Problem, useApi } from "@/components/ui";
 import { searchHref } from "@/lib";
 import { AGENTS, backed, followed, kindName, MEASURES, namedAs, of, measure, millis, plural, result, when, type Conversation, type Conversations as Data, type Flow, type RunRow } from "./model";
-import { Asked, Badge, Named, Stat } from "./parts";
+import { Asked, Badge, Card, Named, Stat } from "./parts";
 
 const SHOW = [["all", "All"], ["look", "Needs a look"], ["down", "Thumbs down"]] as const;
 
@@ -17,8 +17,7 @@ export function Conversations() {
   const { data, error } = useApi<Data>(run ? `/quality/conversations?run=${encodeURIComponent(run)}` : `/quality/conversations?show=${show}&offset=${offset}`);
   const isOpen = (c: Conversation) => (run ? !open.includes(c.id) : open.includes(c.id));
   return (
-    <section className="qp-card" aria-labelledby="qp-conversations">
-      <header className="qp-head"><h2 id="qp-conversations">Conversations</h2>{data && <span className="quiet">{run ? <Link href="/quality?tab=conversations">Show all conversations</Link> : plural(data.total, "conversation")}</span>}</header>
+    <Card id="conversations" title="Conversations" side={run ? <Link href="/quality?tab=answers">Show all conversations</Link> : data ? plural(data.total, "conversation") : undefined}>
       {data?.flow && <Turns f={data.flow} />}
       {!run && <div className="qp-sortbar" role="group" aria-label="Which conversations">{SHOW.map(([key, name]) => <button key={key} type="button" className="qp-sort" aria-pressed={show === key} onClick={() => { setShow(key); setOffset(0); }}>{name}</button>)}</div>}
       <Problem text={error} />
@@ -58,7 +57,7 @@ export function Conversations() {
         <button type="button" disabled={offset + data.page >= data.total} onClick={() => setOffset(offset + data.page)}>Older</button>
         <span className="quiet">{offset + 1} to {Math.min(offset + data.page, data.total)} of {data.total}</span>
       </div>}
-    </section>
+    </Card>
   );
 }
 
