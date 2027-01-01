@@ -413,6 +413,7 @@ def test_the_story_and_the_report_hold_what_was_recorded(recording):
     r = ask(ASKED, Scope("me"))
     ask(OUTSIDE, Scope("me"), thread_id=uuid.UUID(r["id"]))
     assert "no summary yet" in story.conversation(r["id"], "me")
+    recording.setattr(settings(), "books_only", True)
     ask(PRICE, Scope("me"), thread_id=uuid.UUID(r["id"]))
     record.close(r["id"], "me")
     told = story.conversation(r["id"], "me")
