@@ -4,6 +4,19 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.17.1 - 2027-01-01
+
+### UX Improvements
+
+- **Improved details on the Quality page.** Rows have the same height, headings stand above their numbers, and text has one size.
+- **Improved the menu in a low window.** It scrolls to the entry of the page that is open, so that you always see where you are.
+
+### Bug Fixes
+
+- **Fixed the keyboard focus after closing conversation details in a narrow window.** It returns to the conversation that you had opened.
+
+There is no change to the database or the settings.
+
 ## What's New in Bookhound 0.17.0 - 2027-01-01
 
 ### New Features
