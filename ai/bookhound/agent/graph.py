@@ -228,7 +228,7 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
 def _cited(state: State) -> dict:
     """For the record: which passage stands behind which statement."""
     checks, wrong = state["checks"], {c["text"] for c in state["checks"].get("unsupported", [])}
-    claims = nodes.cited_statements(state) if state.get("answer_blocks") and checks.get("claims") else []
+    claims = nodes._claims(state) if state.get("answer_blocks") and checks.get("claims") else []
     return {"claims": [c | {"ok": c["text"] not in wrong} for c in claims], "evidence": state["evidence"],
             "cited": blocks.refs(blocks.read(state.get("answer_blocks"))), "complete": checks.get("complete") is not False}
 

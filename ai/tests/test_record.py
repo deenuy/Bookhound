@@ -175,6 +175,14 @@ ask("How do I measure relevance?", Scope("me"), thread_id=uuid.UUID(sys.argv[1])
 """
 
 
+STARTED = """
+from bookhound.server import app
+from fastapi.testclient import TestClient
+with TestClient(app):  # the service starts again, in a program of its own, because its end closes the connections
+    pass
+"""
+
+
 def test_a_crash_loses_nothing_that_was_finished(recording):
     first = ask(ASKED, Scope("me"))
     env = os.environ | {"RECORD_CONVERSATIONS": "on", "DATABASE_URL": settings().database_url, "DATA_DIR": str(settings().data_dir)}
@@ -182,8 +190,8 @@ def test_a_crash_loses_nothing_that_was_finished(recording):
     assert p.returncode == 9, p.stderr[-2000:]
     cut = p.stdout.split()[0]
     assert conversation(first["id"])["ended_at"] is None and not record.close(first["id"], "me"), "an answer seems to be on its way"
-    with TestClient(app):  # the service starts again
-        pass
+    again = subprocess.run([sys.executable, "-c", STARTED], env=env, capture_output=True, text=True, timeout=120)
+    assert again.returncode == 0, again.stderr[-2000:]
     assert conversation(first["id"])["end_reason"] == "crash" and run(cut)["error_code"] == "CUT_OFF" and run(cut)["path"][0] == "guard", "as far as it came"
     assert run(first["id"])["answer"] == first["answer"] and count("citations", "run_id = %s", first["id"]) and count("retrievals", "run_id = %s", cut)
     s = summary(first["id"])
