@@ -1,7 +1,7 @@
 # Services page: bug log
 
 Severity: P0 broken, P1 wrong or unreachable, P2 glitch or UI copy or layout.
-Status: "fixed on branch" means the fix is committed on `fix/qa-services` and not yet on the live server (no release made). "Open" means not fixed here.
+Status: "fixed on branch" means the fix is part of version 0.17.0. "Open" means not fixed here.
 Screenshots: taken in Chrome on the live page and read there. None were saved to disk, so the screenshot column is "none saved".
 
 | ID | Round | Severity | Steps | Expected | Actual | Screenshot | Status | Test |

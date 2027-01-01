@@ -19,7 +19,13 @@ Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes
 - **Improved the other tabs of Quality.** Each part opens by itself, so there is less to scroll. Filters, the open part and the selected conversation stay in the address of the page.
 - **Improved the words on Quality.** Needs review, Repeated questions, Agent changes, Clarifications, Declined and Supported claims take the place of longer names.
 
-No figure, target or verdict is calculated in a new way. There is no change to the database or the settings.
+### Bug Fixes
+
+- **Fixed columns that could not be reached in a narrow window.** On Services the Scan and Restart columns scroll into view, and so does the cost of each day on AI usage.
+- **Fixed missing severities on Services.** More security advisories now show how severe they are, and a scan file that can not be read no longer breaks the page.
+- **Fixed unclear figures on AI usage.** A period without calls costs $0.00 and no longer says "no price", the price fields say that they are dollars, and every step has a plain name.
+
+No figure, target or verdict on Quality is calculated in a new way. There is no change to the database or the settings.
 
 ## What's New in Bookhound 0.16.2 - 2027-01-01
 
