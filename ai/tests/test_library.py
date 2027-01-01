@@ -176,6 +176,7 @@ def test_trace_shows_the_reasoning_behind_a_position(library):
     assert terms["reciprocal"]["in_document"] and terms["reciprocal"]["idf"] > 0 and t["lexical"]["rank"] == 1
     assert t["semantic"]["rank"] >= 1 and set(t["positions"]) == {"keyword", "meaning", "hybrid"}
     assert t["fusion"]["score"] == pytest.approx(t["fusion"]["from_keyword"] + t["fusion"]["from_meaning"], abs=1e-4)
+    assert t["fusion"]["keyword_share"] == 1  # it has every word
 
 
 def test_no_trace_for_a_document_that_must_stay_hidden(library):

@@ -32,7 +32,7 @@ It runs in two forms from the same code.
 - The services run on one Mac mini. The full Mac app has had little testing, and no other Mac has been tried.
 - Automated tests use the offline baseline or a simulated model server. Real Ollama models have not been tested.
 - `web/` has type checks and a build, but no automated tests. The tests in `desktop/test/` run the light Mac app, its install script and the push hook. The full app has none.
-- There is no BM25. Rare words get no extra weight in keyword ranking, which has been measured and matters. A BM25 extension is the next retrieval change to test.
+- There is no BM25. When few passages have every word, passages with any word are ranked with a weight for rare words, as in BM25. Passages with every word are ranked without it, and so are documents found by name.
 - Tables and figures are read as plain text.
 - **Open bug.** With `RERANK_MODEL` set, ordinary search passes passages from collections that opted out of AI to the reranker, which breaks rule 3. The setting is empty by default. Until it is fixed, do not turn the reranker on for a library with an opted-out collection. The fix belongs in `search_passages` in `search.py`, with a test in `ai/tests/test_library.py`.
 

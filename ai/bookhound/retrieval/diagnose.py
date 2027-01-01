@@ -89,7 +89,7 @@ def retrieval_trace(q: str, doc_id: int, user: str) -> dict:
         terms.append({"word": w, "lexemes": lexemes, "passages": r["n"], "idf": round(math.log(1 + (total - r["n"] + 0.5) / (r["n"] + 0.5)), 2), "in_document": r["here"]})
     strict = db.one(f"SELECT count(*) AS n, coalesce(bool_or(c.document_id=%(doc)s), false) AS here FROM chunks c JOIN documents d ON d.id=c.document_id WHERE {where} AND {(every := search.matching(q)).test}", params | {"doc": doc_id} | every.params)
     keyword = search._keyword(q, Scope(user), search.CANDIDATES)
-    k_rank = next((i for i, h in enumerate(keyword, 1) if h["document_id"] == doc_id), None)
+    k_rank, share = next(((i, h.get("share", 1.0)) for i, h in enumerate(keyword, 1) if h["document_id"] == doc_id), (None, 1.0))
     lexical = {"terms": terms, "all_words": strict["n"], "document_has_all": strict["here"], "any_word_used": strict["n"] < 10 and not search.is_exact(q), "rank": k_rank, "candidates": len(keyword)}
 
     semantic = None
@@ -107,11 +107,11 @@ def retrieval_trace(q: str, doc_id: int, user: str) -> dict:
 
     positions = {m: _position(q, user, doc_id, m) for m in ("keyword", "meaning", "hybrid")}
     s_rank = semantic["rank"] if semantic and semantic["candidate"] else None
-    part = lambda r: round(1 / (search.RRF_K + r), 5) if r else 0.0
+    part = lambda r, counts=1.0: round(counts / (search.RRF_K + r), 5) if r else 0.0
     fused = search_passages(q, Scope(user), k=PAGE)
     exact = search.is_exact(q)
-    fusion = {"k": search.RRF_K, "from_keyword": part(k_rank), "from_meaning": 0.0 if exact else part(s_rank), "exact_syntax": exact,
-              "score": round(part(k_rank) + (0.0 if exact else part(s_rank)), 5), "page_needs": round(fused[-1].score, 5) if len(fused) == PAGE and not settings().rerank_model else None}
+    fusion = {"k": search.RRF_K, "keyword_share": round(share, 2), "from_keyword": part(k_rank, share), "from_meaning": 0.0 if exact else part(s_rank), "exact_syntax": exact,
+              "score": round(part(k_rank, share) + (0.0 if exact else part(s_rank)), 5), "page_needs": round(fused[-1].score, 5) if len(fused) == PAGE and not settings().rerank_model else None}
     return {"passages": total, "lexical": lexical, "semantic": semantic, "fusion": fusion, "positions": positions, "page": PAGE,
             "in_reach_of_reranker": bool(positions["hybrid"] and positions["hybrid"] <= search.RERANK_DEPTH)}
 

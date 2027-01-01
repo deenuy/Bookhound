@@ -12,6 +12,14 @@ def test_fusion_rewards_agreement():
     assert order[0] == 2
 
 
+def test_a_passage_with_only_common_words_counts_little():
+    common, rare, close = {"id": 1, "share": 0.1}, {"id": 2, "share": 0.9}, {"id": 3}
+    found = fuse({"keyword_rank": [common, rare], "meaning_rank": [close, {"id": 1}, {"id": 2}]})
+    assert [h["id"] for _, h, _ in found] == [2, 1, 3]
+    assert found[0][0] == 0.9 / 62 + 1 / 63
+    assert [h["id"] for _, h, _ in fuse({"keyword_rank": [common], "meaning_rank": [close]})] == [3, 1]
+
+
 def test_chunks_respect_size_and_skip_contents_pages():
     text = " ".join(f"Sentence number {i} has exactly seven words." for i in range(200))
     chunks = split_page(text)
