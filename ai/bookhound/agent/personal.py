@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
-from .. import db, prompts
+from .. import db, prompts, record
 
 MOST = 300       # characters of each text that a reader may write. With the two choices this is about five sentences, which a small model still follows
 PLANNING = 160   # characters of `about` for the planner, which has to stay quick
@@ -155,9 +155,12 @@ def load(user: str) -> tuple[Profile, str | None]:
 
 
 def save(user: str, p: Profile) -> None:
-    db.rows("""INSERT INTO reader_profiles (user_id, profile) VALUES (%s,%s)
-               ON CONFLICT (user_id) DO UPDATE SET profile=EXCLUDED.profile, updated_at=now()""", (user, Jsonb(p.model_dump(exclude_defaults=True))))
+    kept = p.model_dump(exclude_defaults=True)
+    new = db.one("""INSERT INTO reader_profiles (user_id, profile) VALUES (%s,%s)
+                    ON CONFLICT (user_id) DO UPDATE SET profile=EXCLUDED.profile, updated_at=now() RETURNING xmax = 0 AS x""", (user, Jsonb(kept)))["x"]
+    record.memory("add" if new else "update", "preferences", user, fields=sorted(kept))
 
 
 def forget(user: str) -> None:
-    db.rows("DELETE FROM reader_profiles WHERE user_id=%s", (user,))
+    if db.rows("DELETE FROM reader_profiles WHERE user_id=%s RETURNING user_id", (user,)):
+        record.memory("delete", "preferences", user)

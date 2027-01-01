@@ -709,3 +709,253 @@ CREATE TABLE IF NOT EXISTS practice_questions (
   UNIQUE (user_id, question)
 );
 CREATE INDEX IF NOT EXISTS practice_questions_due ON practice_questions (user_id, due);
+
+-- The record of each conversation with Ask Bookhound: ai/bookhound/record.py writes it and story.py reads it. Off until RECORD_CONVERSATIONS=on.
+-- The questions and answers stay where they always were, in `agent_runs`, and tokens stay in `model_calls`. What follows is only what nobody kept before.
+-- Every row belongs to one reader and goes when the conversation is deleted. No model ever reads these tables. docs/CONVERSATION-RECORD-GUIDE.md.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS path text[];            -- the steps of the graph that ended, in order, written one by one, so that a crash shows how far it came
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS rewritten_query text;   -- the question as the planner made it stand alone. NULL when it is the same
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS first_words_ms int;     -- until the first words of an answer were sent to the page
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS error_code text;        -- a code from errors.py, STOPPED by the reader, or CUT_OFF by a crash
+CREATE INDEX IF NOT EXISTS agent_runs_thread ON agent_runs (thread_id) WHERE thread_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id              uuid PRIMARY KEY REFERENCES agent_runs ON DELETE CASCADE, -- its first question, which is what agent_runs.thread_id of the others says
+  user_id         text NOT NULL,
+  client          text NOT NULL CHECK (client IN ('ask_bookhound_app', 'mcp', 'other')), -- 'mcp' waits for a connector that can ask a whole question
+  device          text NOT NULL DEFAULT '',       -- such as "Chrome on Mac"
+  started_at      timestamptz NOT NULL,
+  ended_at        timestamptz,                    -- a later question opens it again
+  duration_s      numeric GENERATED ALWAYS AS (round(extract(epoch FROM ended_at - started_at), 1)) STORED,
+  end_reason      text CHECK (end_reason IN ('user_closed', 'timeout', 'crash', 'engine_error')),
+  -- What was running at the last question. Each turn has its own in agent_runs.made_with.
+  app_version     text,
+  commit_sha      text,
+  llm_model       text,
+  embedding_model text,
+  reranker_model  text,
+  prompt_version  text,
+  config_hash     text,                           -- of everything in made_with apart from the library and who was asked
+  library_snapshot_id text,                       -- provenance.library(): changes when a book is added, removed or read again
+  test_run_id     bigint,                         -- eval_runs.id. Nothing writes it yet, because tests are not recorded
+  CHECK ((ended_at IS NULL) = (end_reason IS NULL))
+);
+CREATE INDEX IF NOT EXISTS conversations_user ON conversations (user_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS conversations_open ON conversations (started_at) WHERE ended_at IS NULL;
+
+-- One row for each search of the library during an answer. A search on the Search page has its row in `searches`.
+CREATE TABLE IF NOT EXISTS retrievals (
+  id            uuid PRIMARY KEY,
+  run_id        uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
+  user_id       text NOT NULL,
+  query_text    text NOT NULL,
+  target        text NOT NULL CHECK (target IN ('passages', 'documents')), -- documents: by title, author or subject
+  search_type   text NOT NULL CHECK (search_type IN ('vector', 'keyword', 'hybrid')),
+  top_k         int NOT NULL,
+  filters       jsonb NOT NULL DEFAULT '{}',
+  results_count int,                              -- NULL is a search that failed
+  duration_ms   int NOT NULL,
+  vector_ms     int,                              -- the part that pgvector took
+  reranked      boolean NOT NULL DEFAULT false,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS retrievals_run ON retrievals (run_id);
+CREATE INDEX IF NOT EXISTS retrievals_user ON retrievals (user_id, created_at DESC);
+-- Ids, places and scores. The title is read from the catalogue each time, so that a book the reader may no longer open is not named, and the text is in agent_runs.sources.
+-- The ids have no foreign key: the row stays true when a book is removed or read again.
+CREATE TABLE IF NOT EXISTS retrieved_chunks (
+  retrieval_id     uuid NOT NULL REFERENCES retrievals ON DELETE CASCADE,
+  rank             int NOT NULL,
+  document_id      bigint NOT NULL,
+  chunk_id         bigint,                        -- NULL when the search was for documents
+  page             int,
+  section          text NOT NULL DEFAULT '',
+  similarity_score real,                          -- cosine. NULL when the passage was found by its words alone
+  rerank_score     real,
+  used_in_answer   boolean,                       -- cited. NULL until there is an answer
+  PRIMARY KEY (retrieval_id, rank)
+);
+CREATE INDEX IF NOT EXISTS retrieved_chunks_document ON retrieved_chunks (document_id);
+
+-- One row for each passage behind each statement of an answer. The words of the passage are in agent_runs.sources under the same number.
+CREATE TABLE IF NOT EXISTS citations (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  run_id      uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
+  user_id     text NOT NULL,
+  n           int NOT NULL,                       -- the number of the source
+  document_id bigint NOT NULL,
+  chunk_id    bigint,                             -- NULL when a whole page was read
+  page        int NOT NULL,
+  statement   text NOT NULL,                      -- what the answer says there
+  supported   boolean,                            -- by the check inside Ask. NULL when that check did not finish
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS citations_run ON citations (run_id);
+CREATE INDEX IF NOT EXISTS citations_user ON citations (user_id, created_at DESC);
+
+-- Calls of other apps to the MCP connector, which only reads. So it leaves each call as a small file and the worker writes the row (spool.py).
+CREATE TABLE IF NOT EXISTS mcp_calls (
+  id             uuid PRIMARY KEY,
+  user_id        text NOT NULL,                   -- whose library was read: MCP_USER
+  caller         text NOT NULL,                   -- the name of the project's credential in MCP_CLIENTS, or 'local'
+  turn_id        text,                            -- of the calling app, as it sent them in _meta. NULL when it sent none
+  trace_id       text,
+  tool_name      text NOT NULL,
+  args           jsonb NOT NULL DEFAULT '{}',
+  result_summary jsonb NOT NULL DEFAULT '{}',     -- {count, documents: [{document_id, pages}]}. No title and no text
+  status         text NOT NULL CHECK (status IN ('ok', 'refused', 'slow', 'failed')),
+  duration_ms    int NOT NULL,
+  created_at     timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mcp_calls_user ON mcp_calls (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS mcp_calls_trace ON mcp_calls (trace_id) WHERE trace_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS mcp_calls_turn ON mcp_calls (turn_id) WHERE turn_id IS NOT NULL;
+
+-- Everything that Bookhound itself sends to another computer, word for word, apart from the headers, which hold keys, and pictures, which are named by their size.
+CREATE TABLE IF NOT EXISTS egress_log (
+  id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  run_id          uuid REFERENCES agent_runs ON DELETE CASCADE,
+  user_id         text,                           -- NULL is work that no reader asked for
+  destination     text NOT NULL CHECK (destination IN ('web_search', 'book_metadata_api', 'model_service', 'model_download', 'trace_service', 'security_advisories', 'other')),
+  host            text NOT NULL,
+  exact_text_sent text NOT NULL,
+  allowed_by_rule text NOT NULL,                  -- the setting or the button that let it out
+  query           text,                           -- what the reader typed, so that forgetting an online search also forgets this
+  work_id         uuid,                           -- the question or the search it was sent for, as in model_calls.run_id
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS egress_log_run ON egress_log (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS egress_log_time ON egress_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS egress_log_work ON egress_log (work_id) WHERE work_id IS NOT NULL;
+-- A search that is forgotten takes along what was sent for it. A row of `searches` is written after the search, so a foreign key can not do this.
+CREATE OR REPLACE FUNCTION forget_what_was_sent() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM egress_log WHERE work_id = OLD.id;
+  RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER searches_forget_sent AFTER DELETE ON searches FOR EACH ROW EXECUTE FUNCTION forget_what_was_sent();
+
+-- When Ask read or changed what it remembers about a reader. It points at the memory and never copies it, so a fact that was deleted is not kept here.
+CREATE TABLE IF NOT EXISTS memory_changes (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  run_id     uuid REFERENCES agent_runs ON DELETE CASCADE, -- NULL: changed on a page of its own
+  user_id    text NOT NULL,
+  action     text NOT NULL CHECK (action IN ('read', 'add', 'update', 'delete')),
+  store      text NOT NULL CHECK (store IN ('earlier_answers', 'preferences')),
+  runs       uuid[] NOT NULL DEFAULT '{}',        -- the earlier questions that were read
+  fields     text[] NOT NULL DEFAULT '{}',        -- the names of the preferences that were set
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS memory_changes_run ON memory_changes (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS memory_changes_user ON memory_changes (user_id, created_at DESC);
+
+-- Why the same question can get another answer later. Title and collection are kept because the book may be gone, and the collection decides who may read the title.
+CREATE TABLE IF NOT EXISTS library_events (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  event         text NOT NULL CHECK (event IN ('book_added', 'book_removed', 'reindexed', 'embedding_model_changed')),
+  document_id   bigint,
+  title         text,
+  collection    text,
+  index_version text NOT NULL,                    -- embedding model / version of the reader and splitter
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS library_events_time ON library_events (created_at DESC);
+
+-- One sample at the end of each turn.
+CREATE TABLE IF NOT EXISTS system_health (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  conversation_id   uuid NOT NULL REFERENCES conversations ON DELETE CASCADE,
+  run_id            uuid NOT NULL REFERENCES agent_runs ON DELETE CASCADE,
+  sampled_at        timestamptz NOT NULL DEFAULT now(),
+  cpu_pct           real,                         -- of the whole computer, over the turn
+  gpu_pct           real,                         -- always NULL: macOS tells it to an administrator only
+  ram_mb            int,                          -- in use on the whole computer
+  ollama_queue      int,                          -- always NULL: Ollama does not tell it
+  model_load_ms     int,                          -- always NULL: not part of the answers in the OpenAI format
+  pgvector_query_ms int                           -- the slowest of the turn
+);
+CREATE INDEX IF NOT EXISTS system_health_conversation ON system_health (conversation_id);
+
+-- Written when a conversation ends, and again when it goes on and ends later.
+CREATE TABLE IF NOT EXISTS conversation_summary (
+  conversation_id     uuid PRIMARY KEY REFERENCES conversations ON DELETE CASCADE,
+  user_id             text NOT NULL,
+  turns               int NOT NULL,               -- questions, each with its answer
+  questions_answered  int NOT NULL,
+  no_answer_count     int NOT NULL,
+  latency_p50_ms      int,
+  latency_p95_ms      int,
+  latency_max_ms      int,
+  retrievals_total    int NOT NULL,
+  chunks_retrieved    int NOT NULL,
+  chunks_used_pct     real,
+  books_touched       jsonb NOT NULL,             -- [{document_id, count}], the most often found first
+  avg_grounded_pct    real,
+  unsupported_claims_total int NOT NULL,
+  citations_total     int NOT NULL,
+  errors              int NOT NULL,
+  tokens_total        bigint NOT NULL,
+  topics              jsonb NOT NULL,             -- of the books that were cited, from the catalogue
+  summary_text        text NOT NULL,              -- made by code from the counts and the first question. No model writes it
+  follow_ups          jsonb NOT NULL,             -- what Ask suggested last
+  created_at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS conversation_summary_user ON conversation_summary (user_id, created_at DESC);
+
+-- What can be worked out from agent_runs is a view, so that no number is kept twice.
+CREATE OR REPLACE VIEW answer_quality AS
+  SELECT r.id AS run_id, r.user_id, r.created_at,
+         (100.0 * (r.checks->>'supported')::int / nullif((r.checks->>'claims')::int, 0))::real AS grounded_pct,
+         CASE WHEN r.checks ? 'unsupported' THEN r.checks->'unsupported' ELSE '[]' END AS unsupported_claims,
+         (SELECT count(*)::int FROM citations c WHERE c.run_id = r.id) AS citation_count,
+         -- To ask back, to turn away what no book can answer and to mark a reply are not gaps in the library.
+         NOT coalesce((r.checks->>'answered')::boolean, false) AND NOT coalesce((r.checks->>'asked_back')::boolean, false)
+           AND r.checks->>'outside' IS NULL AND NOT coalesce((r.checks->>'marked')::boolean, false) AS no_answer,
+         (SELECT (count(*) FILTER (WHERE v.value = 'pass'))::real / nullif(count(*) FILTER (WHERE v.value IN ('pass', 'fail')), 0)
+          FROM evaluations e, jsonb_each_text(e.verdicts) v WHERE e.run_id = r.id AND e.evaluator = 'judge' AND e.status = 'done') AS judge_score -- the share of its criteria that pass
+  FROM agent_runs r WHERE r.answer IS NOT NULL;
+
+CREATE OR REPLACE VIEW turns AS
+  WITH r AS (SELECT a.*, coalesce(a.thread_id, a.id) AS conversation_id, row_number() OVER (PARTITION BY coalesce(a.thread_id, a.id) ORDER BY a.created_at, a.id) AS place FROM agent_runs a)
+  SELECT r.id AS run_id, r.conversation_id, r.user_id, (r.place * 2 - 1)::int AS seq, 'user' AS speaker, r.question AS text, r.created_at,
+         r.checks->'labels'->>'answer_kind' AS intent, r.rewritten_query, NULL::bigint AS tokens_in, NULL::bigint AS tokens_out,
+         NULL::real AS context_used_pct, NULL::boolean AS context_truncated, NULL::int AS time_to_first_token_ms, NULL::int AS total_latency_ms,
+         NULL::text[] AS langgraph_path, NULL::text AS error_code, NULL::int AS retries, NULL::text AS user_feedback, replace(r.id::text, '-', '') AS trace_id
+  FROM r
+  UNION ALL
+  SELECT r.id, r.conversation_id, r.user_id, (r.place * 2)::int, 'bookhound', r.answer, r.created_at + coalesce(r.latency_ms, 0) * interval '1 millisecond',
+         r.checks->'labels'->>'answer_kind', NULL, m.tokens_in, m.tokens_out, NULL, NULL, r.first_words_ms, r.latency_ms, r.path, r.error_code, m.retries,
+         CASE r.feedback WHEN 1 THEN 'up' WHEN -1 THEN 'down' END, replace(r.id::text, '-', '')
+  FROM r LEFT JOIN LATERAL (SELECT sum(input_tokens) AS tokens_in, sum(output_tokens) AS tokens_out, count(*) FILTER (WHERE NOT ok)::int AS retries FROM model_calls WHERE run_id = r.id) m ON true;
+CREATE INDEX IF NOT EXISTS model_calls_run ON model_calls (run_id) WHERE run_id IS NOT NULL;
+
+-- Triggers, because several programs change the library. The services copy RECORD_CONVERSATIONS to app_state when they start, which is how a trigger knows.
+CREATE OR REPLACE FUNCTION library_event() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  d documents;
+  what text;
+BEGIN
+  BEGIN
+    IF NOT coalesce((SELECT value = 'true' FROM app_state WHERE key = 'record_conversations'), false) THEN RETURN NULL; END IF;
+    IF TG_TABLE_NAME = 'embedding_profile' THEN
+      INSERT INTO library_events (event, index_version) VALUES ('embedding_model_changed', NEW.model || '/' || NEW.dims);
+      RETURN NULL;
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+      d := OLD;
+      what := CASE WHEN OLD.stage = 'ready' THEN 'book_removed' END;
+    ELSIF NEW.stage = 'ready' AND OLD.stage <> 'ready' THEN
+      d := NEW;
+      what := CASE WHEN OLD.ready_at IS NULL THEN 'book_added' ELSE 'reindexed' END;
+    END IF;
+    IF what IS NOT NULL THEN
+      INSERT INTO library_events (event, document_id, title, collection, index_version)
+      VALUES (what, d.id, d.title, d.collection, coalesce(d.embed_model, 'words only') || '/' || coalesce(d.read_version::text, 'unknown'));
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'library event not recorded: %', SQLSTATE;  -- the library keeps going whatever happens here
+  END;
+  RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER documents_library_event AFTER DELETE OR UPDATE OF stage ON documents FOR EACH ROW EXECUTE FUNCTION library_event();
+CREATE OR REPLACE TRIGGER embedding_library_event AFTER INSERT ON embedding_profile FOR EACH ROW EXECUTE FUNCTION library_event();

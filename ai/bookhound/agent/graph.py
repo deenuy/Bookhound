@@ -32,7 +32,7 @@ from collections.abc import Callable
 from langgraph.graph import END, START, StateGraph
 from psycopg.types.json import Jsonb
 
-from .. import db, log, measures, provenance, tracing
+from .. import db, log, measures, provenance, record, tracing
 from ..config import settings
 from ..llm import models
 from ..retrieval.search import Scope
@@ -143,7 +143,7 @@ OWN = own_story()
 
 def _run(rid: str, given: State, persona: str, reply: State | None, keep: bool):
     """The events of the graph that fits. A reply that turns out to be a question goes on to the agent that was asked, as the same answer."""
-    how = {"stream_mode": ["custom", "values"], "config": {"recursion_limit": 20}}
+    how = {"stream_mode": ["custom", "values", "updates"], "config": {"recursion_limit": 20}}
     if reply:
         state = {}
         for kind, data in INTERVIEW.stream(given | reply, **how):
@@ -184,19 +184,30 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
     given = {"question": question, "scope": scope, "page": page, "history": list(history), "started": start, "follow_ups": follow_ups, "personal": notes, "earlier": _earlier(rid, scope, thread_id), "long": long, "before": [o.question for o in ([practised] if practised else asked)]} | ({"door": executive.DOOR} if persona == "exec" else {})
     if persona == "coach" and not reply and (known := interviewer.other_length(question, long, scope.user, thread_id, scope)):
         given["known"] = known
-    with tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
+    with record.turn(rid, scope.user, keep), tracing.withheld(bool(reply)), tracing.trace("ask_bookhound" if keep else "try_preferences", "agent", id=rid, user=scope.user, session=str(thread_id or rid), input=question) as root:
+        if notes.mark:
+            record.memory("read", "preferences")
+        shown = False
         for kind, data in _run(rid, given, persona, reply, keep):
+            if kind == "updates":
+                for node, out in data.items():
+                    record.step(node, out)
+                continue
             if kind == "values":
                 state = data
                 if result is None and state.get("checks") and after_verify(state) != "write":
                     if not asks and not state["checks"].get("marked"):  # the model read it as a question, so the last line can still come
                         lines = warmth.wrap(question, scope, warm, rid, keep, persona)
                     result = _save(rid, question, scope, state, steps, start, keep)
+                    record.answered(lambda state=state: _cited(state))
                     closing = lines and lines.closing(state["checks"], state.get("gaps") or [])
                     root.update(output=state["answer"], metadata={"checks": state["checks"]} | ({"reader": tracing.Code(notes.mark)} if notes.mark else {}) | warmth.codes(warm, opening, closing))  # to compare answers by it
                     result |= {"persona": (replied if state["checks"].get("marked") else persona) or None}
                     emit({"type": "done", **result} | ({"closing": closing} if closing else {}))
                 continue
+            if data["type"] in ("token", "blocks") and not shown:
+                shown = True
+                record.first_words(int((time.monotonic() - start) * 1000))
             if data["type"] == "step":
                 data["ms"] = int((time.monotonic() - start) * 1000)
                 if result and keep:  # the run is stored already, so what comes later is added to it
@@ -212,6 +223,14 @@ def ask(question: str, scope: Scope, page: int | None = None, history: list[dict
             for name, value in (state["checks"]["measured"] | state["checks"]["labels"]).items():
                 tracing.score(name, value)
     return result
+
+
+def _cited(state: State) -> dict:
+    """For the record: which passage stands behind which statement."""
+    checks, wrong = state["checks"], {c["text"] for c in state["checks"].get("unsupported", [])}
+    claims = nodes._claims(state) if state.get("answer_blocks") and checks.get("claims") else []
+    return {"claims": [c | {"ok": c["text"] not in wrong} for c in claims], "evidence": state["evidence"],
+            "cited": blocks.refs(blocks.read(state.get("answer_blocks"))), "complete": checks.get("complete") is not False}
 
 
 def _earlier(rid: str, scope: Scope, thread_id: uuid.UUID | None) -> list[str]:

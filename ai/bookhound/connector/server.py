@@ -12,7 +12,7 @@ from mcp.types import ToolAnnotations
 from .. import db, log, tracing
 from ..config import settings
 from . import access, tools
-from .auth import BearerAuth, parse_clients
+from .auth import SENT, BearerAuth, ids, parse_clients
 
 NAME = "bookhound"
 ANNOTATIONS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
@@ -28,8 +28,22 @@ class ConnectorError(Exception):
     """A setting or state that means the connector must not start. The message says what to change."""
 
 
+class Server(MCPServer):
+    """Notes the ids that came in `_meta`, so that a request can be followed through both apps. The tools know nothing of them, so their definitions stay as they are."""
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            meta = context.request_context.meta
+        except (AttributeError, ValueError):  # called without a request, as in a test
+            meta = None
+        token = SENT.set(ids(meta))
+        try:
+            return await super().call_tool(name, arguments, context)
+        finally:
+            SENT.reset(token)
+
+
 def build() -> MCPServer:
-    server = MCPServer(name=NAME, title="Bookhound library", instructions=INSTRUCTIONS, version=log.VERSION)
+    server = Server(name=NAME, title="Bookhound library", instructions=INSTRUCTIONS, version=log.VERSION)
     for spec in tools.SPECS:
         server.add_tool(spec.fn, name=spec.name, title=spec.title, description=spec.description, annotations=ANNOTATIONS)
     return server

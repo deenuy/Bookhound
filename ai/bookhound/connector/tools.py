@@ -6,15 +6,17 @@ Nothing here writes, starts a job, or reaches the internet. Logs carry the tool 
 import asyncio
 import functools
 import time
+from datetime import UTC, datetime
 from typing import Annotated
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import errors, log
+from .. import errors, log, spool
+from ..config import settings
 from ..retrieval import search
 from . import access, limits
-from .auth import CALLER
+from .auth import CALLER, SENT
 
 _log = log.get()
 
@@ -133,15 +135,19 @@ def _guarded(name: str):
                     result = await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), TOOL_SECONDS)
                 except ToolError as e:
                     _log.info("mcp.tool", tool=name, outcome="refused", ms=_ms(start), client=CALLER.get(), detail=str(e)[:80])
+                    _record(name, kwargs, "refused", start)
                     raise
                 except TimeoutError as e:
                     _log.warning("mcp.tool", exc=e, tool=name, outcome="slow", ms=_ms(start), client=CALLER.get())
+                    _record(name, kwargs, "slow", start)
                     raise ToolError(SLOW) from e
                 except Exception as e:
                     err = errors.classify(e)
                     _log.error("mcp.tool", exc=e, tool=name, outcome="failed", code=err.code, ms=_ms(start), client=CALLER.get())
+                    _record(name, kwargs, "failed", start)
                     raise ToolError(FAILED.format(rid=rid)) from e
                 _log.info("mcp.tool", tool=name, outcome="ok", ms=_ms(start), count=_count(result), client=CALLER.get())
+                _record(name, kwargs, "ok", start, result)
                 return result
         return run
     return wrap
@@ -156,6 +162,24 @@ def _count(result: BaseModel) -> int:
         if hasattr(result, field):
             return len(getattr(result, field))
     return 0
+
+
+def _record(tool: str, args: dict, status: str, start: float, result: BaseModel | None = None) -> None:
+    """Leaves the call for the record of conversations. The worker stores it, because this process never writes to the database.
+    Only numbers of documents and pages are kept of a result, never its text. A failure here never costs the caller its result."""
+    if not settings().record_conversations:
+        return
+    try:
+        turn, trace = SENT.get()
+        pages: dict[int, list[int]] = {}
+        for i in [*getattr(result, "passages", []), *getattr(result, "documents", []), result]:
+            if hasattr(i, "document_id"):
+                pages.setdefault(i.document_id, []).extend([i.page] if hasattr(i, "page") else [p.page for p in getattr(i, "pages", [])])
+        found = {"count": _count(result), "documents": [{"document_id": d, "pages": p} for d, p in pages.items()]} if result else {}
+        spool.drop("call", {"user": settings().mcp_user, "caller": CALLER.get(), "turn_id": turn, "trace_id": trace, "tool": tool, "args": args, "result": found,
+                            "status": status, "ms": _ms(start), "at": datetime.now(UTC).isoformat()})
+    except Exception as e:
+        _log.warning("record.failed", component="mcp", code=type(e).__name__)
 
 
 def _spend(characters: int) -> None:

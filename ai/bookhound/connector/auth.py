@@ -20,7 +20,16 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _HEX = re.compile(r"[0-9a-f]{64}")
 # Which credential the request came with. Each tool call uses its own allowance, so one project can not use up another's.
 CALLER: ContextVar[str] = ContextVar("bookhound_mcp_caller", default="local")
+# The ids under which the calling app keeps its own turn and trace, from `_meta` of the call. Only for the record, and never used to decide anything.
+SENT: ContextVar[tuple[str | None, str | None]] = ContextVar("bookhound_mcp_sent", default=(None, None))
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _log = log.get()
+
+
+def ids(meta: object) -> tuple[str | None, str | None]:
+    """(turn_id, trace_id). Anything that does not look like an id counts as not sent."""
+    get = meta.get if isinstance(meta, dict) else lambda _: None
+    return tuple(v if isinstance(v := get(k), str) and _ID.fullmatch(v) else None for k in ("turn_id", "trace_id"))
 
 
 def token_hash(token: str) -> str:

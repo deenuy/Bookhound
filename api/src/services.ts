@@ -9,6 +9,7 @@ import { COMPONENTS, DATA, KEYS, type Key } from "./services/components.ts";
 import { ServiceError } from "./services/errors.ts";
 import { collect, liveDeps, probeOne, type Deps, type State, versionsOf } from "./services/status.ts";
 import { createRestarter, NOT_HERE } from "./services/restart.ts";
+import { noted } from "./egress.ts";
 import { runCommand, launchdInstalled, startedAt, type Run } from "./services/run.ts";
 import { type Entry, readScan, scanAll, type ScanDeps } from "./services/scan.ts";
 
@@ -60,7 +61,7 @@ export function servicesPlugin(opts: ServicesOptions = {}) {
     // One scan at a time. The scan writes its file once at the end, so the page never reads a half-finished scan.
     let scanning: { started_at: string; who: string; key: Key | null } | null = null;
     const scanDeps = (): ScanDeps => ({
-      fetch: deps.fetch, now, log: app.log, file: scanFile,
+      fetch: noted(deps.fetch, (err) => app.log.warn({ event: "record.failed", component: "scan", err })), now, log: app.log, file: scanFile,
       state: async () => versionsOf(await collect(deps)),
     });
     function startScan(who: string, key: Key | null = null) {

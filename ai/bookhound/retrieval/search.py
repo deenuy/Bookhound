@@ -3,12 +3,13 @@
 Permissions and AI opt-out live in the SQL of every query, never in a filter applied to the results.
 """
 import re
+import time
 from dataclasses import dataclass, field
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from .. import db, tracing
+from .. import db, record, tracing
 from ..config import settings
 from ..llm import models
 
@@ -168,13 +169,14 @@ def _any_word(q: str, scope: Scope, k: int) -> list[dict]:
 
 def _meaning(q: str, scope: Scope, k: int) -> list[dict]:
     where, params = scope.where()
-    vec = models.embed([q], query=True)[0]
+    vec, start = models.embed([q], query=True)[0], time.perf_counter()
     with db.pool().connection() as c, c.transaction():
         c.execute(f"SET LOCAL hnsw.ef_search = {min(max(100, k), 1000)}")
         # Keep scanning past rows the filters remove, instead of returning a short list.
         c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
         hits = c.execute(f"""SELECT {PASSAGE_COLUMNS}, 1 - (c.embedding <=> %(v)s::halfvec) AS similarity FROM chunks c JOIN documents d ON d.id=c.document_id
               WHERE c.embedding IS NOT NULL AND {where} ORDER BY c.embedding <=> %(v)s::halfvec LIMIT %(k)s""", params | {"v": vec, "k": k}).fetchall()
+    record.near(hits, int((time.perf_counter() - start) * 1000))
     return [h for h in hits if h.pop("similarity") >= settings().min_similarity]
 
 
@@ -272,8 +274,8 @@ def search_passages(q: str, scope: Scope, k: int = 10, mode: str = "hybrid", per
     """mode is hybrid, keyword or meaning. The last two exist for the ablation in evals and the switch in the UI."""
     if mode == "hybrid" and is_exact(q):
         mode = "keyword"
-    with tracing.trace("search", "retriever", user=scope.user, input=q, metadata={"k": k}) as t:
-        found = GRAPH.invoke({"q": q, "scope": scope, "mode": mode, "k": k, "per_document": per_document, "depth": depth})["found"]
+    with tracing.trace("search", "retriever", user=scope.user, input=q, metadata={"k": k}) as t, record.search(q, scope, mode, k) as r:
+        found = r.hits = GRAPH.invoke({"q": q, "scope": scope, "mode": mode, "k": k, "per_document": per_document, "depth": depth})["found"]
         t.update(output=[{"document": p.document_id, "page": p.page, "score": round(p.score, 4)} for p in found])
     return found
 
@@ -302,6 +304,12 @@ def _plain(x: str) -> str:
 
 
 def search_library(q: str, scope: Scope, k: int = 8) -> list[dict]:
+    with record.search(q, scope, "hybrid", k, "documents") as r:
+        r.hits = _documents(q, scope, k)
+    return r.hits
+
+
+def _documents(q: str, scope: Scope, k: int) -> list[dict]:
     """Finds documents by name, author or subject. This is what someone wants when they type half a title.
     `match` says how: by "name", which is the title or an author, by its "summary", or by "subject", which is likeness alone."""
     where, params = scope.where()

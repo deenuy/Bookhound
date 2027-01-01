@@ -7,10 +7,10 @@ from functools import lru_cache
 
 import httpx
 import numpy as np
-from openai import APIStatusError, OpenAI
+from openai import APIStatusError, DefaultHttpxClient, OpenAI
 from pydantic import BaseModel, ValidationError
 
-from .. import log
+from .. import log, record
 from ..config import EMBED_DIMS, settings
 from ..tracing import model_call
 from . import offline
@@ -42,7 +42,8 @@ def _count(usage: dict, u) -> None:
 @lru_cache
 def _client(base_url: str, timeout: float = CHAT_TIMEOUT) -> OpenAI:
     # Retries are bounded: two more tries with the SDK's backoff, then the error goes to the caller.
-    return OpenAI(base_url=base_url, api_key=settings().model_api_key, timeout=timeout, max_retries=2)
+    return OpenAI(base_url=base_url, api_key=settings().model_api_key, timeout=timeout, max_retries=2,
+                  http_client=DefaultHttpxClient(event_hooks=record.outgoing("model_service", "MODEL_BASE_URL or EMBED_BASE_URL names a computer outside")))
 
 
 def embed(texts: list[str], query: bool = False) -> np.ndarray:
@@ -107,6 +108,7 @@ def download() -> Iterator[dict]:
         yield {"error": "Ollama is not running"}
         return
     for name in [m["name"] for m in status()["models"] if not m["installed"]]:
+        record.sent("model_download", "registry.ollama.ai", name, "the owner asked for the missing models, and Ollama fetches them")
         with httpx.stream("POST", base + "/api/pull", json={"model": name}, timeout=httpx.Timeout(30, read=300)) as r:
             for line in r.iter_lines():
                 if not line:
@@ -242,6 +244,7 @@ def stream_text(purpose: str, system: str, user: str, **more) -> Iterator[str]:
 @lru_cache
 def _cross_encoder():
     from sentence_transformers import CrossEncoder
+    record.sent("model_download", "huggingface.co", settings().rerank_model, "RERANK_MODEL is set. The library looks there for the model, and may use the copy it has")
     return CrossEncoder(settings().rerank_model, max_length=1024)
 
 

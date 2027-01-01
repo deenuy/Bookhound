@@ -4,7 +4,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from .. import db, errors, evaluate, lifecycle, log, outbox
+from .. import db, errors, evaluate, lifecycle, log, outbox, record
 from ..config import settings
 from ..llm import models
 from . import ingest
@@ -107,6 +107,7 @@ def watch(stop=lambda: False) -> None:
     """The background worker. It looks for new files between documents, so a folder added during a long run shows up at once.
     A database that is restarting is waited for, with a pause that grows to a minute, rather than ending the process."""
     seed_from_settings()
+    record.start()
     last, failures = None, 0
     def report(doing):
         nonlocal last
@@ -115,6 +116,7 @@ def watch(stop=lambda: False) -> None:
     while not stop():
         try:
             outbox.send()
+            record.tend()
             if scan_due_folder():
                 continue
             if get_state("paused", False):

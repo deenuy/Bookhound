@@ -66,7 +66,7 @@ def _directly(query: Query) -> list[Book]:
     url = settings().searxng_url.strip().rstrip("/")
     asked = {"q": query.text, "format": "json", "language": "en"} | ({"engines": ",".join(_engines())} if _engines() else {})
     _, _, data = safe_http.call("GET", f"{url}/search?{urlencode(asked)}", hosts={(urlsplit(url).hostname or "").lower()}, accept={"application/json"},
-                                max_bytes=2_000_000, timeout=TIMEOUT, allow_private=True, follow=False)
+                                max_bytes=2_000_000, timeout=TIMEOUT, allow_private=True, follow=False, purpose="web_search")
     return parse(data.decode("utf-8", "replace"))
 
 

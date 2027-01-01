@@ -368,6 +368,14 @@ Once it is connected, plain requests are enough:
 - "Show the chapters of document 14 with page numbers."
 - "Compare how two of our books explain API security, with short quotes and pages."
 
+### Follow a request through both apps
+
+If your app keeps ids for its own turns, send them in `_meta` with each call: `turn_id` and `trace_id`. They change nothing in the result. When the owner records conversations, Bookhound keeps them beside the call. See the [guide to the record](CONVERSATION-RECORD-GUIDE.md).
+
+```python
+await session.call_tool("bookhound_find_documents", {"query": "retrieval"}, meta={"turn_id": "...", "trace_id": "..."})
+```
+
 ## Errors and what to do
 
 Errors come back as a tool result with `is_error` set, and the message is written for you. Do not retry the same call unchanged.

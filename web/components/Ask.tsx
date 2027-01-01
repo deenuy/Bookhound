@@ -113,6 +113,15 @@ export function Ask({ initial, agent: first = "", run, scope, notebook, page, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run]);
 
+  // Leaving ends the conversation in the record, when that is on. It stops no answer, and the next question opens the conversation again.
+  const thread = useRef<string>(undefined);
+  useEffect(() => { thread.current = turns.find((t) => t.id)?.id; }, [turns]);
+  useEffect(() => {
+    const leave = () => { if (thread.current) navigator.sendBeacon(`/api/conversations/${thread.current}/close`, new Blob(["{}"], { type: "application/json" })); };
+    addEventListener("pagehide", leave);
+    return () => { removeEventListener("pagehide", leave); leave(); };
+  }, []);
+
   // A new question rises to the top while its answer grows, and then stays there. The first move of the reader ends it, so nobody is pulled away from what they read.
   useEffect(() => { if (follow.current && busy) [...(whole.current?.querySelectorAll(".turn") ?? [])].at(-1)?.scrollIntoView({ block: "start" }); }, [turns, busy]);
   useEffect(() => {

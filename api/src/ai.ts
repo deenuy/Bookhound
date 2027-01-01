@@ -2,6 +2,7 @@
 // Every call to the Python service has a time limit, and a failure is logged once and answered with a code.
 import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { deviceOf } from "./account.ts";
 import { rows, VISIBLE } from "./db.ts";
 import { scrub } from "./log.ts";
 
@@ -16,7 +17,7 @@ export const AI_URL = process.env.AI_URL ?? "http://127.0.0.1:8000";
 const TIMEOUT = 60_000, POLL_TIMEOUT = 5_000;
 
 /** The headers every call to the Python service carries. The key is the one the desktop app shares with it. */
-export const aiHeaders = (req: FastifyRequest) => ({ "content-type": "application/json", "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "", "x-request-id": req.id });
+export const aiHeaders = (req: FastifyRequest) => ({ "content-type": "application/json", "x-user": req.user, "x-local-key": process.env.LOCAL_KEY ?? "", "x-request-id": req.id, "x-device": deviceOf(String(req.headers["user-agent"] ?? "")) });
 
 /** One call to the Python service, answered as JSON. A failure is logged and comes back as status 503, never as a thrown error. */
 export async function aiJson(req: FastifyRequest, path: string, timeout = POLL_TIMEOUT, method = "GET"): Promise<{ ok: boolean; status: number; data: any }> {
@@ -85,6 +86,7 @@ export async function ai(app: FastifyInstance) {
   app.post("/names/check", { bodyLimit: 16_000 }, forward(() => "/names/check", { timeout: POLL_TIMEOUT })); // while a question is written
   app.get<{ Params: { id: string } }>("/runs/:id/live", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/live`));
   app.post<{ Params: { id: string } }>("/runs/:id/stop", forward((r) => `/runs/${encodeURIComponent(r.params.id)}/stop`));
+  app.post<{ Params: { id: string } }>("/conversations/:id/close", forward((r) => `/conversations/${encodeURIComponent(r.params.id)}/close`, { timeout: POLL_TIMEOUT })); // the reader left it
   app.get("/health", forward(() => "/health"));
   app.get("/ingestion/stats", forward((r) => `/ingestion/stats?storage=${r.owner}`)); // sizes on the disk are the owner's business
   app.get("/ingestion/flow", forward(() => "/ingestion/flow"));

@@ -73,7 +73,28 @@ def _langfuse():
         return None
     from langfuse import Langfuse
     return Langfuse(public_key=s.langfuse_public_key, secret_key=s.langfuse_secret_key,
-                    base_url=s.langfuse_base_url, mask=None if s.trace_content else _withhold)
+                    base_url=s.langfuse_base_url, mask=None if s.trace_content else _withhold, **({} if is_own(s.langfuse_base_url) else _noted(s)))
+
+
+def _noted(s) -> dict:
+    """For a Langfuse on somebody else's computer: each batch of spans and each score is noted in the egress log as it is sent."""
+    import base64
+
+    import httpx
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
+    from . import record
+    rule, host = "LANGFUSE_BASE_URL names a computer outside", urlsplit(s.langfuse_base_url).hostname or ""
+
+    class Exporter(OTLPSpanExporter):
+        def export(self, spans):
+            for x in spans:  # the id of a trace is the id of the question or search, so what was sent goes when that goes
+                record.sent("trace_service", host, x.to_json(indent=None), rule, work=str(uuid.UUID(int=x.context.trace_id)))
+            return super().export(spans)
+    key = base64.b64encode(f"{s.langfuse_public_key}:{s.langfuse_secret_key}".encode()).decode()
+    return {"httpx_client": httpx.Client(timeout=20, event_hooks=record.outgoing("trace_service", rule)),
+            "span_exporter": Exporter(endpoint=s.langfuse_base_url.rstrip("/") + "/api/public/otel/v1/traces",
+                                      headers={"Authorization": f"Basic {key}", "x-langfuse-public-key": s.langfuse_public_key, "x-langfuse-ingestion-version": "4"})}
 
 
 def client():
@@ -126,6 +147,16 @@ def span(name: str, as_type: str = "span", **kw):
             stopped = e  # raised again once the span is closed, so it does not count as an error
     if stopped:
         raise stopped
+
+
+def is_local() -> bool:
+    """Whether this is the MCP connector, which sends nothing outside and never writes to the database."""
+    return _local
+
+
+def reader() -> str | None:
+    """The reader that the code running now works for, or None."""
+    return (_use.get() or ("", None))[1]
 
 
 def trace_id() -> str | None:
