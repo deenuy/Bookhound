@@ -4,6 +4,14 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.17.2 - 2027-01-01
+
+### Bug Fixes
+
+- **Fixed pages that did not load in new versions of Chrome.** In 0.17.1 a page could stop with "This page couldn't load".
+
+There is no change to the database or the settings.
+
 ## What's New in Bookhound 0.17.1 - 2027-01-01
 
 ### UX Improvements
