@@ -1,67 +1,16 @@
 "use client";
 import Link from "next/link";
-import { areas, cases, GOAL_STATES, inUnit, kindName, of, plural, range, share, target, when, type Evaluator, type Scorecard, type Understood } from "./model";
+import { kindName, of, plural, share, type Evaluator, type Scorecard, type Understood } from "./model";
 import { Badge, Card, Named, Stat } from "./parts";
-
-/** Each measure with its value, how sure that is, its target and a verdict. A target is a proposal and never looks like a result, and what nobody measured says what it needs. */
-export function Targets({ card: data }: { card: Scorecard }) {
-  const { goals } = data, measured = goals.filter((g) => g.value !== null).length, has = (s: string) => goals.filter((g) => g.state === s).length;
-  return (
-    <Card id="targets" title="Targets and results" side={`Your last ${data.days} days${data.versions > 1 ? `, ${data.versions} versions together` : ""}, or the last test`}>
-        <dl className="qp-stats">
-          <Stat name="Target met" value={has("met")} note="The whole 95% range is on the right side of the target." />
-          <Stat name="Target missed" value={has("missed")} note="The whole 95% range is on the wrong side of the target." />
-          <Stat name="No verdict" value={measured - has("met") - has("missed")} note="There is a value, and it does not settle the question: too few cases, a range on both sides of the target, no target yet, or a checker that nobody has compared with enough labels." />
-          <Stat name="Not measured" value={goals.length - measured} />
-        </dl>
-        <div className="qp-scroll">
-          <table className="qp-stack qp-goals">
-            <thead><tr><th scope="col">Measure</th><th scope="col" className="qp-num">Result</th><th scope="col" className="qp-num">Proposed target</th><th scope="col">Verdict</th></tr></thead>
-            {areas(goals).map(([area, list]) => (
-              <tbody key={area}>
-                <tr className="qp-group"><th scope="rowgroup" colSpan={4}>{area}</th></tr>
-                {list.map((g) => (
-                  <tr key={g.name}>
-                    <th scope="row">{g.name}<small className="quiet qp-count">{g.value === null ? <>Needs: {g.needs}</> : <>{g.source}{g.at && `. Test of ${when(g.at)}`}</>}</small></th>
-                    <td className="qp-num" data-label="Result"><span className={g.value === null ? "quiet" : "qp-result"}>{inUnit(g.value, g.unit)}</span>{g.value !== null && <small className="quiet qp-count">{[cases(g), range(g)].filter(Boolean).join(", ")}</small>}</td>
-                    <td className="qp-num" data-label="Proposed target">{target(g)}</td>
-                    <td data-label="Verdict"><Badge tone={GOAL_STATES[g.state].tone}>{GOAL_STATES[g.state].words}</Badge></td>
-                  </tr>
-                ))}
-              </tbody>
-            ))}
-          </table>
-        </div>
-        <Method card={data} />
-      {data.unsent > 0 && <p className="qp-warn">{plural(data.unsent, "score")} could not be sent to Langfuse yet. They are kept here and tried again.</p>}
-    </Card>
-  );
-}
-
-/** What a careful reader needs before quoting a figure from this page. */
-function Method({ card }: { card: Scorecard }) {
-  return (
-    <details className="qp-all qp-method">
-      <summary>How these figures are made, and their limits</summary>
-      <div className="qp-allbody">
-        <p><strong>Verdicts.</strong> A target is met or missed only when the whole 95% range is on one side of it. Under {card.enough} cases there is no verdict. Counting can not prove that something never fails, so a target of 100% is at best &ldquo;No failure seen&rdquo;. The targets are proposals and come from no standard.</p>
-        <p><strong>Ranges.</strong> The range of a share is the Wilson score interval. Statements of one answer rise and fall together, so for them whole answers are drawn again, 2,000 times. For the slowest searches, the share that was fast enough is compared with 95%.</p>
-        <p><strong>Who judges.</strong> The model that writes the answers also checks whether a passage backs each statement. It can miss its own mistakes, so &ldquo;Checker not proven&rdquo; stays until enough statements have been labelled by a person, which <Link href="/quality?tab=answers#checker">Evaluations</Link> shows.</p>
-        <p><strong>What was counted.</strong> Your own questions and searches, and not a random sample: they include what was asked while trying Bookhound out. {card.versions > 1 && `The answers come from ${card.versions} versions, so they describe no single one. `}The tests on names and titles use the catalogue itself, and say nothing about questions.</p>
-        <p><strong>What is missing.</strong> No figure here says how often an answer is true or complete. That needs test questions with known pages and answers that a person has read.</p>
-      </div>
-    </details>
-  );
-}
 
 /** Whether Bookhound understood the question, by the reader's own labels. Counts and not percentages until there are enough of them. */
 export function Understanding({ u, enough }: { u: Understood; enough: number }) {
   const { intent, named } = u, figure = (part: number, whole: number) => (whole < enough ? of(part, whole) : `${share(part, whole)} (${of(part, whole)})`);
   return (
-    <Card id="understood" title="Did it understand the question?" side={`${plural(Math.max(intent.labelled, named.labelled), "answer")} with your label`}>
+    <Card id="understood" title="Detected intent, against your labels" side={`${plural(Math.max(intent.labelled, named.labelled), "answer")} with your label`}>
       {!intent.labelled && !named.labelled ? <p className="quiet">Needs your labels. Only you know what you had asked for, so nothing is shown until you say it on <Link href="/review">Review answers</Link>. About 60 answers give a first, rough figure.</p> : <>
         <div className="qp-scroll"><table className="qp-stack">
-          <thead><tr><th scope="col">What was asked for</th><th scope="col" className="qp-num"><Named name="Precision" note="When Bookhound chose this, how often it was right." /></th><th scope="col" className="qp-num"><Named name="Recall" note="Of the questions that asked for this, how many it saw." /></th></tr></thead>
+          <thead><tr><th scope="col">Detected intent</th><th scope="col" className="qp-num"><Named name="Precision" note="When Bookhound chose this, how often it was right." /></th><th scope="col" className="qp-num"><Named name="Recall" note="Of the questions that asked for this, how many it saw." /></th></tr></thead>
           <tbody>
             {intent.kinds.map((k) => <tr key={k.kind}><th scope="row">{kindName(k.kind)}</th><td className="qp-num" data-label="Precision">{k.said ? figure(k.right, k.said) : "never chosen"}</td><td className="qp-num" data-label="Recall">{k.meant ? figure(k.right, k.meant) : "never asked"}</td></tr>)}
             {named.labelled > 0 && <tr><th scope="row">An author or a book, by name</th><td className="qp-num" data-label="Precision">{named.said ? figure(named.found, named.said) : "never chosen"}</td><td className="qp-num" data-label="Recall">{named.meant ? figure(named.found, named.meant) : "never asked"}</td></tr>}
@@ -73,8 +22,8 @@ export function Understanding({ u, enough }: { u: Understood; enough: number }) 
   );
 }
 
-const LABELS = { answer_kind: "Asked for", named: "Author or book", outcome: "Outcome", intent: "Searched in", topic: "Topic", failure: "Fault that code can prove", outlier: "Unusual" } as const;
-const SAID: Record<string, string> = { asked_back: "asked back", outside: "not for the books", marked: "a reply was marked", known: "found", not_found: "not in your library", library: "the whole library", author: "an author's books", document: "one document", none: "none", all_rounds: "used every round", not_finished: "check did not finish", wrong_author: "wrong credit", unsupported: "unsupported statement" };
+const LABELS = { answer_kind: "Detected intent", named: "Author or book", outcome: "Outcome", intent: "Searched in", topic: "Topic", failure: "Fault that code can prove", outlier: "Unusual" } as const;
+const SAID: Record<string, string> = { asked_back: "clarification", outside: "declined", marked: "a reply was marked", known: "found", not_found: "not in your library", library: "the whole library", author: "an author's books", document: "one document", none: "none", all_rounds: "used every round", not_finished: "check did not finish", wrong_author: "wrong credit", unsupported: "unsupported claim" };
 const said = (code: string, label = "") => (label === "answer_kind" ? kindName(code).toLowerCase() : label === "named" && code === "none" ? "nobody named" : SAID[code] ?? code.replaceAll("_", " "));
 
 /** What kind of answers these were. Counts and not percentages, because there are few of them. */

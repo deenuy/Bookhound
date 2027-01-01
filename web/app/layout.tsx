@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Shell } from "@/components/Shell";
 import { BEFORE_PAINT } from "@/prefs";
-import "@fontsource-variable/google-sans-flex";
 import "@fontsource-variable/literata";
 import "./globals.css";
 import "./notices.css";

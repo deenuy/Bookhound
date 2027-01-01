@@ -1,112 +1,86 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/Icon";
-import { Problem, useApi } from "@/components/ui";
-import { searchHref } from "@/lib";
-import { AGENTS, backed, followed, kindName, MEASURES, namedAs, of, measure, millis, plural, result, when, type Conversation, type Conversations as Data, type Flow, type RunRow } from "./model";
-import { Asked, Badge, Card, Named, Stat } from "./parts";
+import { useApi } from "@/components/ui";
+import { useAddress } from "./address";
+import { Inspect } from "./Inspect";
+import { millis, of, plural, result, when, type Conversation, type Conversations as Data, type Flow } from "./model";
+import { Card, Chips, Inspector, Named, Retry, Skeleton, useWide } from "./parts";
 
-const SHOW = [["all", "All"], ["look", "Needs a look"], ["down", "Thumbs down"]] as const;
+const SHOW = [["all", "All"], ["look", "Needs review"], ["down", "Thumbs down"]] as const;
 
-/** One row for each conversation. The row counts and names the worst, and the answers inside have the scores, because an average would hide the one bad answer. */
+/** The conversations in a list, and everything that was measured about the selected one beside it. The list names the worst fault of each, because an average would hide the one bad answer. */
 export function Conversations() {
-  const run = useSearchParams().get("run");
-  const [show, setShow] = useState<(typeof SHOW)[number][0]>("all"), [offset, setOffset] = useState(0), [open, setOpen] = useState<string[]>([]);
-  const { data, error } = useApi<Data>(run ? `/quality/conversations?run=${encodeURIComponent(run)}` : `/quality/conversations?show=${show}&offset=${offset}`);
-  const isOpen = (c: Conversation) => (run ? !open.includes(c.id) : open.includes(c.id));
-  return (
-    <Card id="conversations" title="Conversations" side={run ? <Link href="/quality?tab=answers">Show all conversations</Link> : data ? plural(data.total, "conversation") : undefined}>
-      {data?.flow && <Turns f={data.flow} />}
-      {!run && <div className="qp-sortbar" role="group" aria-label="Which conversations">{SHOW.map(([key, name]) => <button key={key} type="button" className="qp-sort" aria-pressed={show === key} onClick={() => { setShow(key); setOffset(0); }}>{name}</button>)}</div>}
-      <Problem text={error} />
-      {!data ? !error && <p className="quiet" role="status">Loading the conversations…</p> : !data.conversations.length ? <p className="quiet">{show === "all" ? "No questions were asked yet." : "None. That is good news."}</p> : (
-        <div className="qp-scroll">
-          <table className="qp-stack">
-            <thead><tr>
-              <th scope="col">Conversation</th><th scope="col"><Named name="Understood as" note="What Bookhound took the question for, and whose words it looked for. It decides the form of the answer. Whether that was right is for you to say, on Review answers." /></th>
-              <th scope="col" className="qp-num">Questions</th><th scope="col" className="qp-num"><Named name="Statements backed" note="Statements whose cited passage says the same, of all statements that were written. Those that were taken out for having no passage count too. The model that wrote the answer checks this, so it is an estimate and not a person's verdict." /></th>
-              <th scope="col" className="qp-num">Slowest answer</th><th scope="col" className="qp-num">Tokens</th><th scope="col"><Named name="Result" note="A fault that code can prove, or a model saw. No fault detected does not mean that the answer is right." /></th>
-            </tr></thead>
-            <tbody>{data.conversations.map((c) => {
-              const asked = c.list.filter((a) => a.follows !== "reply"), names = known(asked.filter((a) => a.named !== "none").map(namedAs));
-              return (
-                <Fragment key={c.id}>
-                  <tr>
-                    <th scope="row" className="qp-query-cell">
-                      <button type="button" className="qp-linkbutton qp-open" data-click="conversation" aria-expanded={isOpen(c)} onClick={() => setOpen(open.includes(c.id) ? open.filter((x) => x !== c.id) : [...open, c.id])}><Icon name="next" /><span>{c.list[0] && <Asked id={c.list[0].id} text={c.list[0].question} />}</span></button>
-                      {c.list[0] && <small className="quiet">{when(c.list[0].at)}</small>}
-                    </th>
-                    <td className="qp-meant" data-label="Understood as">{known(asked.map((a) => kindName(a.kind))).join(", ") || "not recorded"}{names.length > 0 && <small className="quiet qp-count">{names.join(", ")}</small>}</td>
-                    <td className="qp-num" data-label="Questions">{c.answers}</td>
-                    <td className="qp-num" data-label="Statements backed">{backed(c)}</td>
-                    <td className="qp-num" data-label="Slowest answer">{millis(c.slowest)}</td>
-                    <td className="qp-num" data-label="Tokens">{(c.tokens_in + c.tokens_out).toLocaleString()}</td>
-                    <td data-label="Result"><span className="qp-results">{(c.failures.length ? c.failures : ["none"]).map((f) => <Badge key={f} tone={result(f).tone}>{result(f).words}</Badge>)}<Votes up={c.up} down={c.down} /></span></td>
-                  </tr>
-                  {isOpen(c) && <tr className="qp-inside"><td colSpan={7}><Inside c={c} /></td></tr>}
-                </Fragment>
-              );
-            })}</tbody>
-          </table>
-        </div>
-      )}
-      {data && !run && data.total > data.page && <div className="qp-actions">
-        <button type="button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - data.page))}>Newer</button>
-        <button type="button" disabled={offset + data.page >= data.total} onClick={() => setOffset(offset + data.page)}>Older</button>
-        <span className="quiet">{offset + 1} to {Math.min(offset + data.page, data.total)} of {data.total}</span>
-      </div>}
-    </Card>
+  const params = useSearchParams(), change = useAddress(), wide = useWide();
+  const run = params.get("run"), show = SHOW.find(([key]) => key === params.get("show"))?.[0] ?? "all", from = Math.max(0, Math.floor(Number(params.get("from"))) || 0);
+  const { data, error, reload } = useApi<Data>(run ? `/quality/conversations?run=${encodeURIComponent(run)}` : `/quality/conversations?show=${show}&offset=${from}`);
+  // With room for both, the newest conversation is open until another one is chosen or the details are closed. Over the page, nothing opens by itself.
+  const pick = params.get("pick"), chosen = pick === "none" ? null : run ? data?.conversations[0]?.id ?? null : pick ?? (wide ? data?.conversations[0]?.id ?? null : null);
+  const listed = data?.conversations.find((c) => c.id === chosen);
+  const other = useApi<Data>(chosen && data && !listed ? `/quality/conversations?run=${encodeURIComponent(chosen)}` : null); // it stays selected when a filter or another page no longer lists it
+  const selected = listed ?? other.data?.conversations.find((c) => c.id === chosen);
+  const [folds, setFolds] = useState<Record<string, boolean>>({ answer: true }); // kept here, so that the same parts are open for the next conversation
+  const close = () => {
+    change({ pick: "none" });
+    requestAnimationFrame(() => document.getElementById(`pick-${chosen}`)?.focus({ preventScroll: true }));
+  };
+  const details = chosen && data && (
+    <Inspector title="Conversation details" wide={wide} onClose={close}>
+      {selected ? <Inspect key={selected.id} c={selected} folds={folds} setFold={(key, on) => setFolds((f) => (f[key] === on ? f : { ...f, [key]: on }))} /> : other.error ? <Retry text="This conversation could not be opened." again={other.reload} /> : other.data ? <p className="quiet">This conversation is no longer kept.</p> : <Skeleton lines={6} what="the conversation" />}
+    </Inspector>
   );
-}
-
-/** Each value once, in the order in which they came, without those that nobody recorded. */
-const known = (values: string[]) => [...new Set(values)].filter((v) => v !== "not recorded");
-
-/** How conversations went on. These are signs and no verdicts, so they are counts without a target. */
-const Turns = ({ f }: { f: Flow }) => (
-  <dl className="qp-stats">
-    <Stat name="Questions" value={f.questions.toLocaleString()} sub={`Last 30 days, ${f.later.toLocaleString()} of them after the first one`} />
-    <Stat name="Asked again" value={of(f.again, f.later)} sub="later questions" note="Much the same words as an earlier question to the same agent in that conversation. It can mean that the answer did not help." />
-    <Stat name="Went to another agent" value={of(f.handed, f.later)} sub="later questions" note="The question before it was answered by somebody else, such as Ask Bookhound and then the Interview Coach. You choose the agent, Bookhound never does." />
-    <Stat name="Asked you back" value={of(f.asked_back, f.questions)} sub="questions" note="The name fitted several authors, so Bookhound asked which one you meant." />
-  </dl>
-);
-
-// An image with a label is read by a screen reader. A label on a plain span is not. Most answers have no vote, and that is not worth a word on every row.
-const Votes = ({ up, down }: { up: number; down: number }) => (!up && !down ? null : <span className="qp-votes">{up > 0 && <span role="img" aria-label={`${up} up`}><Icon name="good" />{up}</span>}{down > 0 && <span role="img" aria-label={`${down} down`}><Icon name="bad" />{down}</span>}</span>);
-
-function Inside({ c }: { c: Conversation }) {
-  const alone = c.list.length === 1;
-  return (
-    <div className="qp-answers">
-      {alone ? <One a={c.list[0]} alone /> : <ol>{c.list.map((a) => <li key={a.id}><One a={a} /></li>)}</ol>}
-      <p className="qp-actions"><Link href={searchHref({ run: c.id })}>Open the conversation</Link>{alone ? c.list[0].trace && <a href={c.list[0].trace} target="_blank" rel="noreferrer">See every step in Langfuse</a> : c.session && <a href={c.session} target="_blank" rel="noreferrer">All its traces in Langfuse</a>}</p>
-    </div>
-  );
-}
-
-type Fact = [name: string, value: string | null | undefined | false];
-
-/** One answer with every measure that it has, under the question that each measure helps to answer. A measure that did not apply is left out, because "did not happen" is not "passed".
- *  The row above says the question, the result and the vote already when the conversation has only this one. */
-function One({ a, alone }: { a: RunRow; alone?: boolean }) {
-  const reply = a.follows === "reply", measured = (...keys: string[]) => keys.filter((k) => a.measured[k] !== undefined).map((k): Fact => [MEASURES[k], measure(a.measured[k])]);
-  const groups: [string, Fact[]][] = [
-    ["What it understood", reply ? [] : [["Answered by", AGENTS[a.persona] ?? a.persona], ["Asked for", kindName(a.kind)], ["You said", a.meant && kindName(a.meant)], ["Author or book", namedAs(a)], ["Follows", followed(a.follows)], ...measured("constraint_preserved")]],
-    ["What it found", [["Statements backed", backed(a)], ["Outcome", a.outcome && (a.outcome === "outside" ? "not for the books" : a.outcome.replaceAll("_", " "))], ...measured("recovery_success", "evidence_gain", "format_compliance", "cells_withdrawn"), ["Your review", a.reviewed !== null && (a.reviewed ? "good" : "not good")]]],
-    ["What it took", [["Time", millis(a.ms)], ["Tokens in", a.tokens_in.toLocaleString()], ["Tokens out", a.tokens_out.toLocaleString()], ["Model calls", a.calls_failed ? `${a.calls}, ${a.calls_failed} failed` : `${a.calls}`], ...measured("arguments_valid"),
-      ["Unusual", a.outlier && a.outlier !== "none" && (a.outlier === "all_rounds" ? "used every round" : a.outlier)], ["Preferences", a.personal ? "used" : "not used"], ["Version", a.version]]],
-  ];
   return (
     <>
-      {!alone && <p><b><Asked id={a.id} text={a.question} /></b> <Badge tone={result(a.failure).tone}>{result(a.failure).words}</Badge> <Votes up={a.vote > 0 ? 1 : 0} down={a.vote < 0 ? 1 : 0} /></p>}
-      {a.reasons.length > 0 && <p className="quiet">You said: {a.reasons.join(", ").replaceAll("_", " ")}</p>}
-      <div className="qp-facts">{groups.filter(([, facts]) => facts.some(([, v]) => v)).map(([title, facts]) => (
-        <section key={title}><h3>{title}</h3><dl>{facts.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl></section>
-      ))}</div>
-      {!alone && a.trace && <a href={a.trace} target="_blank" rel="noreferrer">See every step in Langfuse</a>}
+      {run ? <p className="qp-parts"><Link href="/quality?tab=answers">Show all conversations</Link></p> : data ? data.flow && <Turns f={data.flow} /> : !error && <div className="qp-strip"><Skeleton lines={2} what="the figures" /></div>}
+      <div className={details && wide ? "qp-split" : undefined}>
+        <Card id="conversations" title="Conversations" side={run ? undefined : "All time, newest first"}>
+          {!run && <Chips label="Which conversations" items={SHOW} on={show} onPick={(key) => change({ show: key === "all" ? null : key, from: null })} />}
+          {error && <Retry text={error} again={reload} />}
+          {!data ? !error && <Skeleton lines={8} what="the conversations" /> : !data.conversations.length ? <p className="qp-empty quiet">{EMPTY[from ? "past" : show]}</p>
+            : <ul className="qp-list qp-picks">{data.conversations.map((c) => <Row key={c.id} c={c} on={c.id === chosen} pick={() => change({ pick: c.id })} />)}</ul>}
+          {data && !run && data.total > data.page && <div className="qp-actions">
+            <button type="button" disabled={!from} onClick={() => change({ from: from > data.page ? `${from - data.page}` : null })}>Newer</button>
+            <button type="button" disabled={from + data.page >= data.total} onClick={() => change({ from: `${from + data.page}` })}>Older</button>
+            <span className="quiet">{Math.min(from + 1, data.total)} to {Math.min(from + data.page, data.total)} of {data.total.toLocaleString()}</span>
+          </div>}
+        </Card>
+        {details}
+      </div>
     </>
   );
 }
+
+const EMPTY = { all: "No questions were asked yet. Ask one under New search, and it is listed here.", look: "No conversation needs review. That is no proof that every answer is right: it means that no fault was detected and no thumb went down.", down: "No answer has a thumbs down.", past: "There are no conversations this far back." };
+
+function Row({ c, on, pick }: { c: Conversation; on: boolean; pick: () => void }) {
+  const first = c.list[0];
+  if (!first) return null;
+  const found = (c.failures.length ? c.failures : ["none"]).map(result), bad = found.some((f) => f.tone === "problem" || f.tone === "warn");
+  return (
+    <li>
+      <button type="button" id={`pick-${c.id}`} className="qp-pick" data-click="conversation" aria-pressed={on} onClick={pick}>
+        <span className="qp-pick-text"><strong>{first.question}</strong>
+          <small><time dateTime={first.at}>{when(first.at)}</time><span className={bad ? "qp-bad" : undefined}>{found.map((f) => f.words).join(", ")}</span>{c.answers > 1 && <span>{plural(c.answers, "question")}</span>}</small></span>
+        <Votes up={c.up} down={c.down} />
+        <span className="qp-pick-time"><span className="sr-only">Slowest answer </span>{millis(c.slowest)}</span>
+        <Icon name="next" />
+      </button>
+    </li>
+  );
+}
+
+/** How conversations went on. These are signs and no verdicts, so they are counts without a target. All five are of the same 30 days: each conversation has one first question, and the others are follow-ups. */
+function Turns({ f }: { f: Flow }) {
+  const all: [name: string, value: string, sub?: string, note?: string][] = [
+    ["Conversations", (f.questions - f.later).toLocaleString()], ["Questions", f.questions.toLocaleString()],
+    ["Repeated questions", of(f.again, f.later), "follow-ups", "Much the same words as an earlier question to the same agent in that conversation. It can mean that the answer did not help."],
+    ["Agent changes", of(f.handed, f.later), "follow-ups", "The question before it was answered by another agent, such as Ask Bookhound and then the Interview Coach. You choose the agent, Bookhound never does."],
+    ["Clarifications", of(f.asked_back, f.questions), "questions", "The name fitted several authors, so Bookhound asked which one you meant."],
+  ];
+  return <dl className="qp-strip">{all.map(([name, value, sub, note]) => <div key={name}><dt><Named name={name} note={note} /></dt><dd><span>{value}</span>{sub && <small>{sub}</small>}</dd></div>)}</dl>;
+}
+
+// An image with a label is read by a screen reader. A label on a plain span is not. Most answers have no vote, and that is not worth a word on every row.
+export const Votes = ({ up, down }: { up: number; down: number }) => (!up && !down ? null : <span className="qp-votes">{up > 0 && <span role="img" aria-label={`${up} up`}><Icon name="good" />{up}</span>}{down > 0 && <span role="img" aria-label={`${down} down`}><Icon name="bad" />{down}</span>}</span>);

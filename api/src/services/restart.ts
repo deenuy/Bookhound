@@ -109,7 +109,7 @@ export function createRestarter(d: RestartDeps) {
     if (!keys.length) throw new ServiceError("not_available", 409, NOT_HERE);
     if (!(await d.alive("postgres"))) throw new ServiceError("needs_down", 409, "Bookhound needs PostgreSQL, which does not answer. It is shared with other projects, so start it yourself first.");
     if (planBusy() || keys.some((k) => jobs.get(k)?.state === "restarting")) throw new ServiceError("restart_in_progress", 409, "A restart is already under way. Wait for it to finish.");
-    coolingDown(keys, "Something was");
+    coolingDown(keys, "The services were");
     return structuredClone(startPlan(keys, who, log));
   }
 

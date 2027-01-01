@@ -110,7 +110,7 @@ export default function Services() {
     reload();
   }
 
-  if (!data) return <div className="services"><h1>Services</h1><Problem text={error} /></div>;
+  if (!data) return <div className="services"><h1>Services</h1>{error ? <Problem text={error} /> : <p className="quiet" role="status">Checking the services.</p>}</div>;
   const owner = data.owner;
   const planning = data.plan?.state === "running";
   const name = (key: string) => data.components.find((c) => c.key === key)?.label ?? key;
@@ -131,7 +131,7 @@ export default function Services() {
       </ul>
       {all && (
         <div className="confirm" role="group" aria-label="Confirm restart of everything">
-          <p>Restarts everything Bookhound needs, one after another: {order.map((k) => name(k)).join(", ")}. Each one must answer before the next begins, and a failure stops the rest. Pages lose their connection for a few seconds. PostgreSQL, Colima and Langfuse are left alone.</p>
+          <p>Restarts everything Bookhound needs, one after another: {order.map((k) => name(k)).join(", ")}. Each one must answer before the next begins, and a failure stops the rest. Pages lose their connection for a few seconds. PostgreSQL, Colima, Langfuse and OpenSearch are left alone.</p>
           <button className="main" onClick={restartAll}>Restart all</button> <button onClick={() => setAll(false)}>Cancel</button>
         </div>
       )}
@@ -145,7 +145,8 @@ export default function Services() {
 
       {nowhere && <p className="quiet">{nowhere}</p>}
 
-      <div className="wide" role="region" aria-label="Services" tabIndex={0}>
+      {/* Scan and Restart are the last columns, so a narrow screen must scroll this box rather than clip them. */}
+      <div className="wide" role="region" aria-label="Services" tabIndex={0} style={{ overflowX: "auto" }}>
       <table>
         <thead>
           <tr>
@@ -169,7 +170,7 @@ export default function Services() {
                     <td>
                       {pending && <span role="status">Restarting</span>}
                       {!pending && r?.offered && <span className="act"><button onClick={() => setConfirm(row.key)} disabled={planning} aria-label={`Restart ${row.label}`}>Restart</button>
-                        <Tip label={`About the last restart of ${row.label}`}>{row.started_at ? `Last restart: ${when(row.started_at)}.` : "It is not running."}{!!row.needs?.length && ` Needs ${row.needs.join(", ")} first.`}</Tip></span>}
+                        <Tip label={`About the last restart of ${row.label}`}>{row.started_at ? `Running since ${when(row.started_at)}.` : "It is not running."}{!!row.needs?.length && ` Needs ${row.needs.join(", ")} first.`}</Tip></span>}
                       {!pending && !r?.offered && <small className="quiet">{r?.refusal === nowhere ? "Not here" : r?.note && row.state === "off" ? "Off, so there is nothing to restart." : r?.refusal}</small>}
                       {!pending && !notes[row.key] && r?.job?.state === "done" && r.job.outcome !== "ok" && <><br /><small>{WHY[r.job.code ?? ""] ?? "The last restart did not finish."}</small></>}
                       {notes[row.key] && <><br /><small role="status">{notes[row.key]}</small></>}
@@ -179,7 +180,7 @@ export default function Services() {
                 {owner && confirm === row.key && r?.offered && (
                   <tr><td colSpan={cols}>
                     <div className="confirm" role="group" aria-label={`Confirm restart of ${row.label}`}>
-                      <p>{r.note}{!!row.needs?.length && ` It needs ${row.needs.join(", ")}. Anything of these that is not answering is started first.`}</p>
+                      <p>{r.note}{!!row.needs?.length && ` It needs ${row.needs.join(", ")}. Any of these that is not answering is started first.`}</p>
                       <button className="main" onClick={() => restart(row)}>Restart {row.label}</button> <button onClick={() => setConfirm(null)}>Cancel</button>
                     </div>
                   </td></tr>
@@ -207,7 +208,7 @@ export default function Services() {
           {data.components.filter((c) => c.cve?.state === "stale").map((c) => (
             <p key={c.key} className="quiet">{c.label}: the counts are from {when(c.cve?.scanned_at)}. The last attempt failed ({c.cve?.attempt?.code ?? "unknown"}), so they may be out of date.</p>
           ))}
-          {[...new Set(data.components.flatMap((c) => c.cve?.sources ?? []).filter((x) => x.note).map((x) => x.note!))].map((n) => <p key={n} className="quiet">{n}</p>)}
+          {data.components.filter((c) => c.cve?.sources?.some((x) => x.note)).map((c) => <p key={c.key} className="quiet">{c.label}: {c.cve!.sources!.find((x) => x.note)!.note}</p>)}
           <p className="quiet">
             A count is an advisory that names the installed version of a package or program. It is not proof that the advisory can be used against this computer.
             When the source has not given a severity yet, the note beside Scan says how many are not rated. They are never counted as low.

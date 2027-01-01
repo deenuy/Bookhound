@@ -397,3 +397,30 @@ test("another program on the same port does not count as up", async () => {
   assert.equal((await probeOne(answer(200), "langfuse")).state, "down");
   assert.equal((await probeOne(answer(200, '{"status":"OK","version":"4.106.0"}'), "langfuse")).state, "up");
 });
+
+test("a scan file that can not be read is unreadable, and the page still loads", async () => {
+  const dataDir = scratch();
+  mkdirSync(join(dataDir, "services", "cve-scan.json"), { recursive: true }); // a folder where the file should be
+  assert.deepEqual(await readScan(join(dataDir, "services", "cve-scan.json")), { state: "unreadable", code: "EISDIR" });
+  const { app } = await build({ dataDir });
+  const res = await app.inject({ method: "GET", url: "/api/services", headers: OWNER });
+  assert.equal(res.statusCode, 200);
+  const api = res.json().components.find((c: { key: string }) => c.key === "api");
+  assert.equal(api.cve.state, "unreadable");
+  await app.close();
+});
+
+test("an advisory from a lock file with no label takes the label of its GitHub alias", async () => {
+  const file = join(scratch(), "services", "cve-scan.json");
+  const fetch: typeof globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    const u = String(url);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    if (u.endsWith("/v1/querybatch")) return json({ results: JSON.parse(String(init?.body)).queries.map(() => ({ vulns: [{ id: "PYSEC-1" }] })) });
+    if (u.endsWith("/v1/vulns/PYSEC-1")) return json({ id: "PYSEC-1", aliases: ["GHSA-zzzz-zzzz-zzzz"] });
+    if (u.endsWith("/v1/vulns/GHSA-zzzz-zzzz-zzzz")) return json({ id: "GHSA-zzzz-zzzz-zzzz", database_specific: { severity: "HIGH" } });
+    return json({ vulns: [] }); // the program query finds nothing
+  }) as typeof globalThis.fetch;
+  await scanAll({ fetch, now: () => 0, log: silent, file, state: versionState }, "worker");
+  const got = (await readScan(file)) as { state: "ok"; data: ScanFile };
+  assert.deepEqual(got.data.components.worker?.counts, { critical: 0, high: 1, medium: 0, low: 0, unrated: 0 }, "the label comes from the alias, not unrated");
+});

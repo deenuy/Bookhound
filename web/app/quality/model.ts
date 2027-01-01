@@ -36,18 +36,20 @@ export type Kinds = { answers: number; labelled: number; stopped: number; counts
 export type Compared = { suite: string; questions: number; times: number; before: string; now: string; worse: string[]; better: string[]; passed: [number, number]; changed: string[]; same_library: boolean; verdict: "look" | "ok" };
 
 /** A value or a target in the unit of its measure. One decimal for a share, because 97.6% and 98% are on different sides of a target. */
-export const inUnit = (x: number | null, unit: Goal["unit"]) => (x === null ? "none" : unit === "ms" ? millis(x) : unit === "score" ? x.toFixed(2) : `${Number((x * 100).toFixed(1))}%`);
-export const target = (g: Goal) => (g.goal === null ? "Set from the baseline" : g.goal === 1 && g.unit === "share" ? "100%" : `${g.more ? "at least" : "at most"} ${g.unit === "ms" ? `${g.goal / 1000} s` : inUnit(g.goal, g.unit)}`);
-export const GOAL_STATES: Record<Goal["state"], { words: string; tone: "ok" | "warn" | "none" }> = {
-  met: { words: "Target met", tone: "ok" }, missed: { words: "Target missed", tone: "warn" }, open: { words: "Not decided", tone: "none" }, few: { words: "Too few cases", tone: "none" },
-  unproven: { words: "Checker not proven", tone: "none" }, clean: { words: "No failure seen", tone: "none" }, baseline: { words: "No target yet", tone: "none" }, missing: { words: "Not measured", tone: "none" },
+export const inUnit = (x: number | null, unit: Goal["unit"]) => (x === null ? "-" : unit === "ms" ? millis(x) : unit === "score" ? x.toFixed(2) : `${Number((x * 100).toFixed(1))}%`);
+export const target = (g: Goal) => (g.goal === null ? "Not set yet" : g.goal === 1 && g.unit === "share" ? "100%" : `${g.more ? "≥" : "≤"} ${g.unit === "ms" ? `${g.goal / 1000} s` : inUnit(g.goal, g.unit)}`);
+/** What may be said about a value. `why` is the reason when there is a value and no verdict, because "too few" and "on both sides of the target" ask for different work. */
+export const GOAL_STATES: Record<Goal["state"], { verdict: Verdict; why?: string }> = {
+  met: { verdict: "met" }, missed: { verdict: "missed" }, missing: { verdict: "missing" }, open: { verdict: "none", why: "range on both sides" }, few: { verdict: "none", why: "too few cases" },
+  unproven: { verdict: "none", why: "checker not proven" }, clean: { verdict: "none", why: "no failure seen" }, baseline: { verdict: "none", why: "no target yet" },
 };
+export type Verdict = "met" | "missed" | "none" | "missing";
+export const VERDICTS: Record<Verdict, { words: string; tone: Tone }> = { met: { words: "Met", tone: "ok" }, missed: { words: "Missed", tone: "warn" }, none: { words: "No verdict", tone: "none" }, missing: { words: "Not measured", tone: "none" } };
+export type Tone = "ok" | "warn" | "problem" | "none";
 /** The cases behind a value, so that a percentage never stands alone. */
 export const cases = (g: Goal) => (g.value === null ? "" : g.part !== null ? of(g.part, g.n) : g.unit === "share" || g.unit === "score" ? `over ${g.n.toLocaleString()}` : plural(g.n, "case"));
 /** The 95% range in the unit of its measure. A time has none: its verdict counts the searches that were fast enough. */
 export const range = (g: Goal) => (g.value === null || g.unit === "ms" ? "" : g.range ? `95% range ${inUnit(g.range[0], g.unit)} to ${inUnit(g.range[1], g.unit)}` : "range not kept");
-/** The goals under the name of their area, in the order in which they came. */
-export const areas = (goals: Goal[]) => [...Map.groupBy(goals, (g) => g.dimension)];
 /** What a question can ask for, by the names in ai/bookhound/agent/kinds.py. One list for each who answers, because an agent has kinds of its own. */
 export const KINDS: Record<string, Record<string, string>> = {
   "": { topical: "An explanation of a subject", definition: "What a term means", comparison: "A comparison", author_scoped: "What an author says", known_item: "Something in one book", summarize_doc: "A summary of a book or chapter",
@@ -77,6 +79,19 @@ export type Tab = (typeof TABS)[number][0];
 const MOVED: Record<string, Tab> = { conversations: "answers", evaluations: "answers", scorecard: "overview", catalogue: "library", pipeline: "library" };
 /** Anything that is not a known tab opens the overview, so a wrong link never shows an empty page. */
 export const tabOf = (value: string | null): Tab => (TABS.some(([key]) => key === value) ? (value as Tab) : (value && Object.hasOwn(MOVED, value) && MOVED[value]) || "overview");
+
+/** The parts of a tab, each with the sections that it holds by their id. A link to a section opens its part. */
+export const VIEWS: Record<Exclude<Tab, "overview">, [key: string, name: string, sections: string[]][]> = {
+  answers: [["conversations", "Conversations", ["conversations"]], ["understanding", "Understanding", ["understood", "kinds"]], ["tests", "Tests", ["tests", "answers", "failures", "checker", "decisions", "untested", "before-and-now"]], ["evaluators", "AI evaluators", ["evaluators"]]],
+  search: [["performance", "Performance", ["performance"]], ["queries", "Queries", ["queries", "searches-without-clicks", "reports"]], ["tests", "Tests", ["tests", "retrieval", "untested", "before-and-now"]], ["progress", "Over time", ["search-progress"]]],
+  library: [["catalogue", "Catalogue", ["catalogue"]], ["failed", "Failed documents", ["failed"]], ["collections", "Collections", ["collections"]]],
+};
+/** The part that an address asks for, by its name or else by the section after the #. Anything unknown opens the first part. */
+export function viewOf(tab: Tab, view: string | null, hash = ""): string {
+  if (tab === "overview") return "";
+  const all = VIEWS[tab], section = hash.replace(/^#/, "");
+  return (all.find(([key]) => key === view) ?? all.find(([, , ids]) => ids.includes(section)) ?? all[0])[0];
+}
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 /** A share with the counts behind it, so 6% of 50 is never shown without the 3 and the 50. */
@@ -111,7 +126,7 @@ export const DEFINE = {
   mrr: "Mean reciprocal rank: for each question, 1 divided by the rank of the right page, or 0 when it was not found. Averaged over the questions.",
   ndcg: "Normalised discounted cumulative gain. A right page at rank r scores 1 divided by log2(r + 1). With one right page per question, that is the whole score, averaged over the questions.",
   cites: "Share of questions with an answer in the library whose answer cites the page that holds it.",
-  supported: "Share of the statements in answers that the checker judged backed by the passage they cite. The checker is an AI, so see its own numbers before trusting this.",
+  supported: "Share of the claims in answers that the checker found in the passage they cite. The checker is an AI, so see its own numbers before trusting this.",
   declines: "Share of questions the library can not answer that the agent declined to answer.",
   faultShare: "Share of catalogue entries with this fault. An entry can have more than one fault, so these shares do not add up.",
   passed: "Entries that the automated checks found no fault in. The checks only see some faults: a wrong title that looks right is not one of them.",
@@ -119,14 +134,14 @@ export const DEFINE = {
   brier: "Brier score: the mean squared gap between the probability and what was true. Lower is better, and 0 is perfect.",
   calibration: "Calibration error: how far the probabilities sit from the share that were right, across five bands. Lower is better.",
   auroc: "AUROC: the chance that a supported claim gets a higher probability than an unsupported one. 0.5 is a coin toss, 1 is perfect.",
-  checkerReported: "The checker's own share of supported statements, before it is corrected for its errors.",
-  checkerCorrected: "The share corrected for how often the checker wrongly accepts or rejects, as far as the labelled statements show it (Rogan and Gladen, 1978).",
+  checkerReported: "The checker's own share of supported claims, before it is corrected for its errors.",
+  checkerCorrected: "The share corrected for how often the checker wrongly accepts or rejects, as far as the labelled claims show it (Rogan and Gladen, 1978).",
 } as const;
 
 /** The plain name of each key the evaluations store. An unknown key keeps its own name, so nothing is hidden. */
 export const METRIC_NAMES: Record<string, string> = {
   "cites the right page": "Cites the right page",
-  "statements supported": "Statements supported",
+  "statements supported": "Supported claims",
   "declines when it should": "Declines when it should",
   p50_ms: "Typical time",
   p95_ms: "Slowest 5%",
@@ -136,7 +151,7 @@ export const METRIC_NAMES: Record<string, string> = {
   "rejects bad claims, held out": "Bad claims it rejects, held out",
   "labels to improve it": "Labels used to improve it",
   "labels held out": "Labels held out for testing",
-  "claims in real answers": "Statements in real answers",
+  "claims in real answers": "Claims in real answers",
   "supported, as reported": "Supported, as the checker reports",
   "supported, corrected": "Supported, corrected for its errors",
   "likely range": "Likely range",
@@ -172,15 +187,15 @@ export const CAUSE_NAMES: Record<string, string> = {
 };
 
 export const FAILED_AT: Record<string, string> = {
-  guard: "The guardrail turned it away",
+  guard: "The guardrail declined it",
   extraction: "The page was never read",
   retrieval: "The right page was not found",
   writing: "The right page was in view but not cited",
-  "unsupported statement": "A statement the source does not back",
+  "unsupported statement": "A claim that the source does not support",
   "should have declined": "It answered a question the library can not answer",
 };
 
-export const DECISION_NAMES: Record<string, string> = { support: "Statement support", sufficient: "Enough evidence", doc_type: "Kind of document" };
+export const DECISION_NAMES: Record<string, string> = { support: "Claim support", sufficient: "Enough evidence", doc_type: "Kind of document" };
 /** The step that was running when a document failed. Retry puts it back one stage, so it is named by the step, not the stage. */
 export const FAILED_STEP: Record<string, string> = { identify: "Identifying", extract: "Extracting text", embed: "Indexing by meaning" };
 
@@ -194,7 +209,9 @@ export const FAULTS: Record<string, { name: string; what: string; metadata?: boo
   "year in the future": { name: "Year in the future", what: "The year is more than a year ahead." },
 };
 
-export type Item = { key: string; count: number; title: string; detail: string; href: string; problem: boolean };
+/** `atLeast` is a lower bound: the run kept no exact count. */
+export type Item = { key: string; count: number; atLeast?: boolean; label: string; detail: string; href: string; problem: boolean };
+export const amount = (i: Item) => `${i.count.toLocaleString()}${i.atLeast ? "+" : ""}`;
 
 const mostCommon = (values: (string | null | undefined)[]) => {
   const tally = new Map<string, number>();
@@ -219,15 +236,15 @@ export function attention(q: Quality): Item[] {
   const failed = count(q, "failed");
   if (failed) {
     const why = mostCommon(q.failed.map((f) => f.error));
-    items.push({ key: "failed", count: failed, title: `${plural(failed, "document")} failed`, detail: why ?? "Open the list to see why", href: "/quality?tab=library#failed", problem: true });
+    items.push({ key: "failed", count: failed, label: "Failed documents", detail: why ? `Most common reason: ${why}.` : "Open the list to see why.", href: "/quality?tab=library&view=failed", problem: true });
   }
   const answers = suite(q, "answers");
   const wrong = Object.values<number>(answers?.metrics["failure causes"] ?? {}).reduce((a, n) => a + n, 0);
-  if (wrong > 0) items.push({ key: "answers", count: wrong, title: `${plural(wrong, "answer")} went wrong`, detail: "In the last answer test, by the first step that failed", href: "/quality?tab=answers#answers", problem: false });
+  if (wrong > 0) items.push({ key: "answers", count: wrong, label: "Answers that went wrong", detail: "In the last answer test, by the first step that failed.", href: "/quality?tab=answers&view=tests#failures", problem: false });
   const missed = suite(q, "retrieval")?.failures.length ?? 0;
-  if (missed > 0) items.push({ key: "missed", count: missed, title: `${plural(missed, "question")} the search missed`, detail: "Hybrid search, in the last retrieval test", href: "/quality?tab=search#retrieval", problem: false });
+  if (missed > 0) items.push({ key: "missed", count: missed, label: "Questions that search missed", detail: "Hybrid search, in the last search test.", href: "/quality?tab=search&view=tests#retrieval", problem: false });
   const open = q.reports.reduce((a, r) => a + (r.reported - r.fixed), 0);
-  if (open > 0) items.push({ key: "reports", count: open, title: `${plural(open, "document")} people could not find`, detail: "Open reports, by cause", href: "/quality?tab=search#reports", problem: false });
+  if (open > 0) items.push({ key: "reports", count: open, label: "Documents users couldn\u2019t find", detail: "Your reports that are still open. A report closes when search finds the document on its first page.", href: "/quality?tab=search&view=queries#reports", problem: false });
   // Every catalogue fault is one item, so a long list of faults does not take over the panel.
   const entries = suite(q, "identification")?.metrics.entries ?? 0;
   const found = faults(q, entries);
@@ -235,10 +252,10 @@ export function attention(q: Quality): Item[] {
     const withFault: number | undefined = suite(q, "identification")?.metrics["with a known fault"];
     const named = found.slice(0, 3).map((f) => `${f.name.toLowerCase()} (${f.n.toLocaleString()})`);
     const more = found.length > 3 ? `, and ${found.length - 3} more` : "";
-    items.push({ key: "catalogue", count: withFault ?? found[0].n, title: `${withFault === undefined ? "At least " : ""}${(withFault ?? found[0].n).toLocaleString()} catalogue entries to look at`, detail: `${named.join("; ")}${more}. An entry can have more than one fault.`, href: "/quality?tab=library#catalogue", problem: false });
+    items.push({ key: "catalogue", count: withFault ?? found[0].n, atLeast: withFault === undefined, label: "Catalogue entries requiring review", detail: `${named.join("; ")}${more}. An entry can have more than one fault, so these are not added up.${withFault === undefined ? " The last check kept no exact number of entries, so the largest fault is the least it can be." : ""}`, href: "/quality?tab=library&view=catalogue", problem: false });
   }
   const waiting = count(q, "added") + count(q, "identified") + count(q, "extracted");
-  if (waiting) items.push({ key: "waiting", count: waiting, title: `${waiting.toLocaleString()} not ready yet`, detail: "Waiting to be processed, or in progress", href: "/ingestion", problem: false });
+  if (waiting) items.push({ key: "waiting", count: waiting, label: "Documents not ready yet", detail: "Waiting to be processed, or in progress.", href: "/ingestion", problem: false });
   return items.sort((a, b) => Number(b.problem) - Number(a.problem) || SEVERITY.indexOf(a.key) - SEVERITY.indexOf(b.key));
 }
 
@@ -256,30 +273,30 @@ export function passed(m: Suite["metrics"]) {
   return fault === undefined ? { value: rate(m["without a known fault"]), sub: "That run kept the share and not the count" } : { value: share(m.entries - fault, m.entries), sub: `${of(m.entries - fault, m.entries)} with no fault the checks can see` };
 }
 
-export type Readiness = { area: string; ran: string | null; size: string; status: string; detail?: string; ready: boolean | null };
+/** One kind of evaluation. `why` says what can not be known until it is reliable, and `next` what to do about it. */
+export type Readiness = { area: string; ran: string | null; size: string; status: string; why: string; next: string; href: string; ready: boolean | null };
 
-/** Whether each kind of evaluation has enough behind it to be read. The stored note is quoted as it is, so the target lives in one place. */
+/** Whether each kind of evaluation has enough behind it to be relied on. The server keeps finished runs only, so a test that runs now or that broke is not known here and is not guessed.
+ *  The stored note is quoted as it is, so the number of labels that are needed lives in one place. */
 export function readiness(q: Quality): Readiness[] {
-  const reviewed = (run: Suite | undefined) => {
-    if (!run) return { status: "Not run yet", ready: null };
-    if (run.config.unreviewed === true) return { status: "Includes questions nobody has reviewed", ready: false };
-    if (run.config.unreviewed === false) return { status: "Reviewed questions only", ready: true };
-    return { status: "Not recorded for this run", ready: false };
-  };
   const retrieval = suite(q, "retrieval"), answers = suite(q, "answers"), checker = suite(q, "checker"), decisions = suite(q, "decisions");
-  const test = (area: string, run: Suite | undefined) => ({ area, ran: run ? when(run.created_at) : null, size: run ? plural(run.config.questions ?? 0, "question") : "", ...reviewed(run) });
-  const labelled = (area: string, run: Suite | undefined, held: number | undefined, note: string | undefined) => ({
-    area, ran: run ? when(run.created_at) : null, size: run ? `${(held ?? 0).toLocaleString()} labels held out` : "",
-    status: !run ? "Not run yet" : note ? "Too few labels yet" : "Enough labels for these rates", detail: note, ready: !run ? null : !note,
+  const test = (area: string, run: Suite | undefined, tells: string, command: string, tab: string): Readiness => {
+    const base = { area, ran: run ? when(run.created_at) : null, size: run ? plural(run.config.questions ?? 0, "question") : "", href: `/quality?tab=${tab}&view=tests` };
+    const questions = "Read answers on Review answers and mark good ones as test questions";
+    if (!run) return { ...base, status: "Not run", ready: null, why: `Until this has run, nothing here says ${tells}.`, next: `${questions}, then run: bookhound eval ${command}.` };
+    if (run.config.unreviewed === true) return { ...base, status: "Unreviewed questions", ready: false, why: "The run includes questions whose right answer nobody has confirmed.", next: "Review those questions, then run the test again." };
+    if (run.config.unreviewed === false) return { ...base, status: "Complete", ready: true, why: "Every question was reviewed by a person.", next: `Run it again after a change: bookhound eval ${command}.` };
+    return { ...base, status: "Review not recorded", ready: false, why: "The run did not keep whether a person had reviewed its questions.", next: `Run the test again: bookhound eval ${command}.` };
+  };
+  const labelled = (area: string, run: Suite | undefined, size: string, missing: string, next: string, view: string): Readiness => ({
+    area, ran: run ? when(run.created_at) : null, size: run ? size : "", href: `/quality?tab=answers&view=tests#${view}`,
+    status: !run ? "Not run" : run.metrics.note ? "Insufficient labels" : "Complete", ready: !run ? null : !run.metrics.note, why: !run ? missing : run.metrics.note ?? "There are enough labels from a person for these rates.", next: !run || run.metrics.note ? next : "Run it again after a change of the model or its prompt.",
   });
   return [
-    test("Search, against questions", retrieval),
-    test("Answers, against questions", answers),
-    labelled("Answer checker", checker, checker?.metrics["labels held out"], checker?.metrics.note),
-    {
-      area: "Decision model", ran: decisions ? when(decisions.created_at) : null, size: decisions ? plural(decisions.metrics.labels ?? 0, "label") : "",
-      status: !decisions ? "Not run yet" : decisions.metrics.note ? "Too few labels yet" : "Enough labels for the thresholds", detail: decisions?.metrics.note, ready: !decisions ? null : !decisions.metrics.note,
-    },
+    test("Search tests", retrieval, "how often search finds the right page", "retrieval", "search"),
+    test("Answer tests", answers, "how often an answer is right", "answers", "answers"),
+    labelled("Answer checker", checker, `${(checker?.metrics["labels held out"] ?? 0).toLocaleString()} labels held out`, "Nobody has compared the checker with a person, so its supported claims are an estimate.", "Label more statements, good and bad ones, then run: bookhound eval checker.", "checker"),
+    labelled("Decision model", decisions, plural(decisions?.metrics.labels ?? 0, "label"), "Its probabilities have not been compared with labels. This is needed only when a decision model is on.", "Label more statements, then run: bookhound eval decisions.", "decisions"),
   ];
 }
 
@@ -310,17 +327,17 @@ export type Conversation = { id: string; session: string | null; answers: number
 export type Flow = { questions: number; later: number; again: number; handed: number; asked_back: number };
 export type Conversations = { total: number; page: number; flow: Flow | null; conversations: Conversation[] };
 
-/** The scores that code gives an answer, by their names in ai/bookhound/measures.py. Citation support is left out: it is "statements backed" as a share. */
+/** The scores that code gives an answer, by their names in ai/bookhound/measures.py. Citation support is left out: it is "supported claims" as a share. */
 export const MEASURES: Record<string, string> = {
   arguments_valid: "Plans usable as written", constraint_preserved: "Stayed with the named author or book", recovery_success: "Gap filled by another round", evidence_gain: "Passages found by later rounds",
   format_compliance: "Right form for the question", cells_withdrawn: "Table entries withdrawn",
 };
 export const measure = (v: number | boolean) => (v === true ? "yes" : v === false ? "no" : v.toLocaleString());
 /** Of all statements that were written. Those taken out because no passage backed them count too, or an answer would look better the more was removed. */
-export const backed = (x: { claims: number | null; supported: number | null; withdrawn: number }) => (x.claims !== null && x.claims + x.withdrawn > 0 ? of(x.supported ?? 0, x.claims + x.withdrawn) + (x.withdrawn ? `, ${x.withdrawn} taken out` : "") : "none to check");
-const RESULTS: Record<string, { words: string; tone: "ok" | "warn" | "problem" | "none" }> = {
-  none: { words: "No fault detected", tone: "none" }, unsupported: { words: "Unsupported statement", tone: "warn" }, wrong_author: { words: "Wrong credit", tone: "problem" },
+export const backed = (x: { claims: number | null; supported: number | null; withdrawn: number }) => (x.claims !== null && x.claims + x.withdrawn > 0 ? of(x.supported ?? 0, x.claims + x.withdrawn) + (x.withdrawn ? `, ${x.withdrawn} taken out` : "") : "None to check");
+const RESULTS: Record<string, { words: string; tone: Tone }> = {
+  none: { words: "No fault detected", tone: "none" }, unsupported: { words: "Unsupported claim", tone: "warn" }, wrong_author: { words: "Wrong credit", tone: "problem" },
   not_finished: { words: "Check did not finish", tone: "warn" }, stopped: { words: "No answer", tone: "problem" }, running: { words: "Being answered", tone: "none" },
-  outside: { words: "Turned away", tone: "none" }, asked_back: { words: "Asked back", tone: "none" }, marked: { words: "Reply marked", tone: "none" },
+  outside: { words: "Declined", tone: "none" }, asked_back: { words: "Clarification", tone: "none" }, marked: { words: "Reply marked", tone: "none" },
 };
 export const result = (code: string) => RESULTS[code] ?? { words: code.replaceAll("_", " "), tone: "none" as const };

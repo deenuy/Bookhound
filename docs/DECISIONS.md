@@ -234,3 +234,16 @@ What was left out: one score for the quality of everything. It would hide what h
 - A test stands beside the real use that it is about. A click rate says little without the test that knows the right page, and the page now shows that this test is missing where the click rate is read.
 - The picture of the stages went away, because Ingestion shows it with more detail. The documents that failed stay, with their reasons.
 - Links to the seven tabs still work and open the tab that has the content now.
+
+**69. The Quality page starts with one finding, and the finding comes from the verdicts.** A reader had to compare sixteen rows to see what was wrong.
+
+- The finding is a metric that the server calls missed. Several are shown in the order in which a question passes through them, and not by the size of the gap: points, a score and seconds can not be compared.
+- Without one, the page says how much has no verdict and which evaluation is not reliable. It never says that all is well.
+- A verdict has four words: met, missed, no verdict, not measured. Why there is none stands beside it, because too few cases and a range on both sides of the target ask for different work.
+- A conversation opens beside the list. Its text comes from the route of the saved conversation, which already leaves out what this reader may not open, so there is no second way to an answer.
+- The five counts above the conversations are all of the last 30 days. The list below holds every conversation and says so.
+- Each tab shows one part at a time. A test no longer stands right under the real use that it is about, as in decision 68, and the page is shorter for it.
+
+What the page can not show yet, because no route sends it: what an AI evaluator said about one answer, the model and the prompts of one answer (its trace has them), the names that failed in the test of names, and whether a test runs now or broke. It says none of these and guesses none.
+
+**70. The interface uses the font of the computer.** Google Sans Flex came with the app. The system font is made for the screen that it is on, and there is one file less to load. Literata stays for the text of books. The colours are names in `globals.css`, each with a light and a dark value, and the sizes are in `tokens.css`.

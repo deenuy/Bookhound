@@ -5,7 +5,7 @@ Created and maintained by Deenu Gengiti. https://github.com/deenuy/Bookhound
 The desktop app includes these programs, each under its own licence, which is kept beside the program:
 PostgreSQL (PostgreSQL License), pgvector (PostgreSQL License), CPython (PSF License), Electron (MIT) and Chromium (BSD and others).
 Drawn covers use the font Inter, copyright The Inter Project Authors, under the SIL Open Font License 1.1. Its text is in ai/bookhound/ingestion/fonts/OFL.txt.
-The interface uses the fonts Google Sans Flex and Literata, both under the SIL Open Font License 1.1 (https://openfontlicense.org).
+The interface uses the font Literata, which is under the SIL Open Font License 1.1 (https://openfontlicense.org).
 Formulas are drawn by KaTeX, copyright Khan Academy and other contributors, under the MIT License, with its own fonts.
 Diagrams are drawn by Mermaid, copyright Knut Sveidqvist and other contributors, under the MIT License, and cleaned by DOMPurify, copyright Cure53 and other contributors, used under the Apache License 2.0.
 Python and Node packages keep their licence files in their package folders.
