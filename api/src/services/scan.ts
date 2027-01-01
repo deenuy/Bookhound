@@ -120,7 +120,7 @@ async function osvLock(fetchFn: typeof fetch, pkgs: Pkg[]): Promise<Advisory[]> 
     });
   }
   const out: Advisory[] = [];
-  for (const id of ids.keys()) out.push(fromOsv(await call(fetchFn, `${OSV}/vulns/${encodeURIComponent(id)}`, {})));
+  for (const id of ids.keys()) out.push(fromOsv(await labelled(fetchFn, await call(fetchFn, `${OSV}/vulns/${encodeURIComponent(id)}`, {}))));
   return out;
 }
 
@@ -160,8 +160,14 @@ export type ScanDeps = {
 
 /** Reads the file, or says why it can not be used. A broken file never breaks the page. */
 export async function readScan(file: string): Promise<{ state: "ok"; data: ScanFile } | { state: "missing" } | { state: "unreadable"; code: string }> {
-  const raw = await readFile(file, "utf8").catch((err) => (err.code === "ENOENT" ? null : Promise.reject(err)));
-  if (raw === null) return { state: "missing" };
+  // Any read error, such as a folder in place of the file or no permission, is "unreadable". It must not reject, or the page and the daily scan would fail.
+  let raw: string;
+  try {
+    raw = await readFile(file, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === "ENOENT" ? { state: "missing" } : { state: "unreadable", code: code ?? "read_failed" };
+  }
   try {
     const data = JSON.parse(raw) as ScanFile;
     if (data.schema !== 1 || typeof data.components !== "object" || data.components === null) return { state: "unreadable", code: "wrong_shape" };
