@@ -78,7 +78,7 @@ function Sidebar() {
   useEffect(() => setNav(reading ? "rail" : readPref("nav") ?? "open"), [reading]);
   useEffect(() => setDrawer(false), [path, params]);
   // In a low window the entry of this page can be below the edge of the menu, and the lists that load later push it there.
-  const filled = !!notebooks.data && !!recent.data;
+  const filled = [notebooks.data, recent.data, tags.data, ...agents].filter(Boolean).length;
   useEffect(() => { document.querySelector(".sidebar nav [aria-current]")?.scrollIntoView({ block: "nearest" }); }, [path, filled]); // in braces: a new browser returns a promise here, and React would call it
   useEffect(() => { if (!drawer) return; const f = (e: KeyboardEvent) => e.key === "Escape" && setDrawer(false); addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, [drawer]);
   const toggle = () => { const v = document.documentElement.dataset.nav === "rail" ? "open" : "rail"; setNav(v); if (!reading) savePref("nav", v); };

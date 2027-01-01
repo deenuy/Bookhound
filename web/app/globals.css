@@ -409,7 +409,8 @@ button.qp-linkbutton:hover:not(:disabled) { background: none; text-decoration: u
 .qp-allbody > p { margin: var(--space-3) 0; }
 .qp-allbody > .qp-list { margin-top: var(--space-2); }
 .qp-allbody > .qp-scroll { margin-top: var(--space-2); }
-.qpage .qp-list li:not(.qp-row) { padding: var(--space-2) 0; }
+.qpage .qp-list li:not(.qp-row, :has(> .qp-cover, > .qp-pick)) { padding: var(--space-2) 0; }
+.qpage :is(.qp-icon, .qp-dot, .qp-badge).problem { margin: 0; } /* the margin of .problem is for a message in the text */
 .qpage td.qp-num { white-space: nowrap; }
 @media (max-width: 1000px) {
   .qp-about { grid-template-columns: minmax(0, 1fr); }
