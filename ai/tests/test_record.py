@@ -27,6 +27,7 @@ from test_connector_transport import live, run_http  # noqa: F401
 TABLES = ("conversations", "retrievals", "retrieved_chunks", "citations", "mcp_calls", "egress_log", "memory_changes", "library_events", "system_health", "conversation_summary")
 ASKED = "What is reciprocal rank fusion?"
 OUTSIDE = "How do I prune an apple tree in winter?"
+PRICE = "What was the closing price of gold yesterday?"
 ME = {"x-user": "me"}
 
 
@@ -412,11 +413,13 @@ def test_the_story_and_the_report_hold_what_was_recorded(recording):
     r = ask(ASKED, Scope("me"))
     ask(OUTSIDE, Scope("me"), thread_id=uuid.UUID(r["id"]))
     assert "no summary yet" in story.conversation(r["id"], "me")
+    ask(PRICE, Scope("me"), thread_id=uuid.UUID(r["id"]))
     record.close(r["id"], "me")
     told = story.conversation(r["id"], "me")
     assert all(x in told for x in ("## Turn 1", "## Turn 2", ASKED, OUTSIDE, "### Search 1.1", "### Citations of turn 1", "### Left the computer in turn 1", "user_closed", "## Summary"))
     report = story.report("me")
-    assert all(f"## {name}" in report for name in story.REPORT) and OUTSIDE in report.split("## Questions without")[1].split("\n## ")[0]
+    gaps = report.split("## Questions without")[1].split("\n## ")[0]
+    assert all(f"## {name}" in report for name in story.REPORT) and f"{OUTSIDE} | nothing in the library" in gaps and f"{PRICE} | no book can answer it" in gaps and ASKED not in gaps
 
 
 def test_the_schema_can_be_applied_again(recording):

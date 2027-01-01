@@ -73,7 +73,7 @@ def conversation(id: str, user: str) -> str | None:
             out += ["", f"### Search {n}.{i}: {x['query_text']}", "",
                     f"For {x['target']}, {x['search_type']}{' and reranked' if x['reranked'] else ''}. Found {_cell(x['results_count'])} of at most {x['top_k']} in {x['duration_ms']} ms (pgvector {_ms(x['vector_ms'])})."
                     + (f" Limited to {x['filters']}." if x["filters"] else "")]
-            out += _table(["Rank", "Book", "Page", "Chapter", "Similarity", "Rerank", "Used"], [[k["rank"], title(k["document_id"]), k["page"], k["section"] if k["document_id"] in titles else "", k["similarity_score"], k["rerank_score"],
+            out += _table(["Rank", "Book", "Page", "Passage", "Chapter", "Similarity", "Rerank", "Used"], [[k["rank"], title(k["document_id"]), k["page"], k["chunk_id"], k["section"] if k["document_id"] in titles else "", k["similarity_score"], k["rerank_score"],
                           "-" if k["used_in_answer"] is None else "yes" if k["used_in_answer"] else "no"] for k in chunks if k["retrieval_id"] == x["id"]])
         out += [f"### Citations of turn {n}"]
         out += _table(["Source", "Book", "Page", "Statement", "Supported"], [[k["n"], title(k["document_id"]), k["page"], HIDDEN if hidden else k["statement"], "not checked" if k["supported"] is None else "yes" if k["supported"] else "no"]
@@ -121,9 +121,9 @@ REPORT = {
         SELECT d.title, count(DISTINCT f.search) AS searches, count(f.chunk_id) AS passages, count(*) FILTER (WHERE f.used_in_answer) AS used
         FROM found f JOIN documents d ON d.id = f.document_id WHERE {VISIBLE} GROUP BY d.id, d.title ORDER BY 2 DESC, 3 DESC, 1 LIMIT 10"""),
     "Questions without a good answer": (["Asked", "Question", "Why"], f"""
-        SELECT r.created_at, r.question, concat_ws(', ', CASE WHEN q.no_answer THEN 'nothing in the library' END, CASE WHEN r.error_code <> 'STOPPED' THEN 'error ' || r.error_code END, CASE WHEN r.feedback = -1 THEN 'thumb down' END) AS why
+        SELECT r.created_at, r.question, concat_ws(', ', CASE WHEN q.no_answer THEN 'nothing in the library' END, CASE WHEN r.checks->>'outside' IS NOT NULL THEN 'no book can answer it' END, CASE WHEN r.error_code <> 'STOPPED' THEN 'error ' || r.error_code END, CASE WHEN r.feedback = -1 THEN 'thumb down' END) AS why
         FROM agent_runs r JOIN conversations c ON c.id = coalesce(r.thread_id, r.id) LEFT JOIN answer_quality q ON q.run_id = r.id
-        WHERE r.user_id = %(user)s AND r.created_at >= {SINCE} AND (q.no_answer OR r.error_code <> 'STOPPED' OR r.feedback = -1) ORDER BY 1 DESC LIMIT 20"""),
+        WHERE r.user_id = %(user)s AND r.created_at >= {SINCE} AND (q.no_answer OR r.checks->>'outside' IS NOT NULL OR r.error_code <> 'STOPPED' OR r.feedback = -1) ORDER BY 1 DESC LIMIT 20"""),
     "Answers that the books back least": (["Asked", "Question", "Backed by the books, %", "Statements not backed"], f"""
         SELECT r.created_at, r.question, q.grounded_pct, jsonb_array_length(q.unsupported_claims) AS unsupported
         FROM answer_quality q JOIN agent_runs r ON r.id = q.run_id JOIN conversations c ON c.id = coalesce(r.thread_id, r.id)
