@@ -43,7 +43,7 @@ function Retrieval({ q }: { q: Quality }) {
   return (
     <Part
       id="retrieval"
-      title="Search, against questions"
+      title="Search tests"
       state={<><p className="quiet">{questionCount(run)}, run {when(run.created_at)}, embeddings from {run.config.embed}. <Reviewed run={run} /></p></>}
       figures={<>
         <Stat name="Right page first" value={rate(hyb["recall@1"])} sub={withRange("recall@1", count(hyb["recall@1"]))} note={DEFINE.rightFirst} />
@@ -95,11 +95,11 @@ function Answers({ q }: { q: Quality }) {
   return (
     <Part
       id="answers"
-      title="Answer correctness"
+      title="Answer tests"
       state={<p className="quiet">{questionCount(run)}, run {when(run.created_at)}. <Reviewed run={run} /></p>}
       figures={<>
         <Stat name="Cites the right page" value={rate(m["cites the right page"])} sub={sub("cites the right page")} note={DEFINE.cites} />
-        <Stat name="Statements supported" value={rate(m["statements supported"])} sub={`in the answers to ${questionCount(run)}`} note={DEFINE.supported} />
+        <Stat name="Supported claims" value={rate(m["statements supported"])} sub={`in the answers to ${questionCount(run)}`} note={DEFINE.supported} />
         <Stat name="Declines when it should" value={rate(m["declines when it should"])} sub={sub("declines when it should")} note={DEFINE.declines} />
         <Stat name="Typical time" value={millis(m.p50_ms)} />
       </>}
@@ -124,13 +124,13 @@ function Groundedness({ q }: { q: Quality }) {
   return (
     <Part
       id="checker"
-      title="Groundedness and unsupported claims"
+      title="Answer checker"
       state={<p className="quiet">Run {when(run.created_at)}. The checker is the model that also writes the answers, so these rates are only as good as the labels behind them.</p>}
       figures={<>
-        {held && <><Stat name="Good statements it accepted" value={of(...held.accepts)} sub="held out labels" /><Stat name="Bad statements it caught" value={of(...held.rejects)} sub="held out labels" /></>}
+        {held && <><Stat name="Good claims it accepted" value={of(...held.accepts)} sub="held out labels" /><Stat name="Bad claims it caught" value={of(...held.rejects)} sub="held out labels" /></>}
         {run.metrics.note
-          ? <Stat name="Backed statements, corrected" value="none yet" sub={`Not proven: ${checkerText("labels held out", run.metrics["labels held out"])} labels allow ${run.metrics["likely range"] ?? "anything"}`} note={DEFINE.checkerCorrected} />
-          : <Stat name="Backed statements, corrected" value={checkerText("supported, corrected", run.metrics["supported, corrected"])} sub={run.metrics["likely range"] && `95% range ${run.metrics["likely range"]}`} note={DEFINE.checkerCorrected} />}
+          ? <Stat name="Supported claims, corrected" value="none yet" sub={`Not proven: ${checkerText("labels held out", run.metrics["labels held out"])} labels allow ${run.metrics["likely range"] ?? "anything"}`} note={DEFINE.checkerCorrected} />
+          : <Stat name="Supported claims, corrected" value={checkerText("supported, corrected", run.metrics["supported, corrected"])} sub={run.metrics["likely range"] && `95% range ${run.metrics["likely range"]}`} note={DEFINE.checkerCorrected} />}
       </>}
       note={run.metrics.note && <p className="qp-warn">{run.metrics.note}</p>}
       all={<>
@@ -194,7 +194,7 @@ function Decisions({ q }: { q: Quality }) {
   return (
     <Part
       id="decisions"
-      title="Decision model calibration"
+      title="Decision model"
       state={<p className="quiet">Run {when(run.created_at)}.</p>}
       figures={<>
         {figure("brier", DEFINE.brier)}
@@ -229,10 +229,10 @@ function Decisions({ q }: { q: Quality }) {
 
 /** What each test would tell, for the ones that nobody has run. */
 const TESTS: [suite: string, title: string, tells: string, needs: string][] = [
-  ["retrieval", "Search, against questions", "How often the right page comes first, in the top 5 and further down, for keyword search, meaning search and both together.", "Questions with a known right page"],
-  ["answers", "Answer correctness", "How often an answer cites the right page and declines when it should, and which step broke first when it did not.", "The same questions, asked for real"],
-  ["checker", "Groundedness and unsupported claims", "How often the check behind every answer agrees with a person, and the true share of backed statements.", "Statements that a person has labelled"],
-  ["decisions", "Decision model calibration", "Whether a probability of 0.9 is right nine times in ten. Only needed when a decision model is on.", "The same labelled statements"],
+  ["retrieval", "Search tests", "How often the right page comes first, in the top 5 and further down, for keyword search, meaning search and both together.", "Questions with a known right page"],
+  ["answers", "Answer tests", "How often an answer cites the right page and declines when it should, and which step broke first when it did not.", "The same questions, asked for real"],
+  ["checker", "Answer checker", "How often the check behind every answer agrees with a person, and the true share of supported claims.", "Claims that a person has labelled"],
+  ["decisions", "Decision model", "Whether a probability of 0.9 is right nine times in ten. Only needed when a decision model is on.", "The same labelled claims"],
 ];
 
 /** The tests of one tab: those that have a result, and then one list of those that have none. */
@@ -259,7 +259,7 @@ function Tests({ q, of: names, missing, children }: { q: Quality; of: string[]; 
 }
 
 export const AnswerTests = ({ q }: { q: Quality }) => (
-  <Tests q={q} of={["answers", "checker", "decisions"]} missing="These tests ask questions whose right answer is known. Until answer correctness has run, nothing on this page says how often an answer is right.">
+  <Tests q={q} of={["answers", "checker", "decisions"]} missing="These tests ask questions whose right answer is known. Until the answer tests have run, nothing on this page says how often an answer is right.">
     <Answers q={q} /><Failures q={q} /><Groundedness q={q} /><Decisions q={q} />
   </Tests>
 );

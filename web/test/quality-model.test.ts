@@ -1,7 +1,7 @@
 // The rules behind the Quality page: which problems are listed, how a share is shown, and what each figure is called.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TABS, areas, atDepth, attention, backed, cases, figure, passed, range, shortId, kindName, leftOut, namedAs, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
+import { TABS, VIEWS, viewOf, amount, atDepth, attention, backed, cases, figure, passed, range, shortId, kindName, leftOut, namedAs, measure, result, faults, inUnit, target, millis, mixedMissed, of, queryState, rate, readiness, retrievalColumns, share, tabOf, type Goal, type Quality, type Suite } from "../app/quality/model.ts";
 
 const run = (suite: string, metrics: object, config: object = {}, failures: Suite["failures"] = []): Suite => ({ suite, created_at: "2026-12-01T10:00:00Z", config, metrics: metrics as Record<string, any>, failures });
 const empty = (over: Partial<Quality> = {}): Quality => ({
@@ -48,8 +48,8 @@ test("failed documents are counted once, with the most common reason", () => {
   }));
   assert.equal(items[0].key, "failed");
   assert.equal(items[0].count, 3);
-  assert.equal(items[0].title, "3 documents failed");
-  assert.equal(items[0].detail, "No text was found");
+  assert.equal(`${items[0].label} ${amount(items[0])}`, "Failed documents 3");
+  assert.match(items[0].detail, /No text was found/);
   assert.equal(items[0].problem, true, "a failure is the only item in red");
 });
 
@@ -58,7 +58,7 @@ test("the catalogue faults are one item, and it never adds them up", () => {
   const items = attention(q);
   const group = items.filter((i) => i.key === "catalogue");
   assert.equal(group.length, 1, "one item for all the faults");
-  assert.equal(group[0].title, "600 catalogue entries to look at");
+  assert.equal(amount(group[0]), "600", "an exact count has no plus");
   assert.match(group[0].detail, /no author \(412\)/);
   assert.match(group[0].detail, /can have more than one fault/);
   assert.equal(faults(q, 1060)[0].name, "No author");
@@ -94,28 +94,30 @@ test("a fault the page does not know keeps its own name", () => {
 test("reports that are not fixed count as documents people could not find", () => {
   const items = attention(empty({ reports: [{ cause: "not processed", reported: 4, fixed: 1 }, { cause: "shown", reported: 2, fixed: 2 }] }));
   assert.equal(items.find((i) => i.key === "reports")?.count, 3);
-  assert.equal(items.find((i) => i.key === "reports")?.title, "3 documents people could not find");
+  assert.equal(items.find((i) => i.key === "reports")?.label, "Documents users couldn\u2019t find");
 });
 
 test("answers that went wrong are counted by the first step that broke", () => {
   const items = attention(empty({ evals: [run("answers", { "failure causes": { retrieval: 2, writing: 1 } })] }));
-  assert.equal(items.find((i) => i.key === "answers")?.title, "3 answers went wrong");
+  assert.equal(items.find((i) => i.key === "answers")?.count, 3);
 });
 
 test("readiness says a result used unreviewed questions, and never calls a missing record reviewed", () => {
   const rows = readiness(empty({ evals: [run("retrieval", {}, { questions: 24, unreviewed: true }), run("answers", {}, { questions: 24 })] }));
-  assert.equal(rows[0].status, "Includes questions nobody has reviewed");
+  assert.equal(rows[0].status, "Unreviewed questions");
   assert.equal(rows[0].ready, false);
-  assert.equal(rows[1].status, "Not recorded for this run", "a run from before the flag was kept is not called reviewed");
-  assert.equal(rows[2].status, "Not run yet");
-  assert.equal(rows[3].status, "Not run yet");
+  assert.equal(rows[1].status, "Review not recorded", "a run from before the flag was kept is not called reviewed");
+  assert.equal(rows[2].status, "Not run");
+  assert.equal(rows[3].status, "Not run");
+  assert.equal(rows[3].ready, null, "not run is not the same as not reliable");
+  assert.ok(rows.every((r) => r.why && r.next && r.href), "each row says why and what to do");
 });
 
 test("the checker and the decision model quote their own note as the target", () => {
   const note = "Too few labels to trust these rates. Aim for 30 good and 30 bad claims in the held out half.";
   const rows = readiness(empty({ evals: [run("checker", { "labels held out": 17, note }), run("decisions", { labels: 40, note: "Too few labels to trust these thresholds." })] }));
-  assert.equal(rows[2].status, "Too few labels yet");
-  assert.equal(rows[2].detail, note, "the stored note is quoted, so the target lives in one place");
+  assert.equal(rows[2].status, "Insufficient labels");
+  assert.equal(rows[2].why, note, "the stored note is quoted, so the target lives in one place");
   assert.equal(rows[2].size, "17 labels held out");
   assert.equal(rows[2].ready, false);
   assert.equal(rows[3].ready, false);
@@ -139,13 +141,13 @@ test("a target reads as a target, and a value keeps the decimal that decides", (
   assert.equal(cases(goal({ value: 0.9, part: 18, n: 20 })), "18 of 20");
   assert.equal(cases(goal({ value: 0.826, n: 167 })), "over 167");
   assert.equal(cases(goal({ value: 900, unit: "ms", n: 1 })), "1 case");
-  assert.equal(target(goal({})), "at least 98%");
-  assert.equal(target(goal({ goal: 0.02, more: false })), "at most 2%");
+  assert.equal(target(goal({})), "≥ 98%");
+  assert.equal(target(goal({ goal: 0.02, more: false })), "≤ 2%");
   assert.equal(target(goal({ goal: 1 })), "100%");
-  assert.equal(target(goal({ goal: 3000, more: false, unit: "ms" })), "at most 3 s");
-  assert.equal(target(goal({ goal: null })), "Set from the baseline");
+  assert.equal(target(goal({ goal: 3000, more: false, unit: "ms" })), "≤ 3 s");
+  assert.equal(target(goal({ goal: null })), "Not set yet");
   assert.equal(inUnit(0.976, "share"), "97.6%");
-  assert.equal(inUnit(null, "share"), "none", "not measured is never a zero");
+  assert.equal(inUnit(null, "share"), "-", "not measured is never a zero");
 });
 
 test("a missed question shows at which depth its page was found", () => {
@@ -156,12 +158,12 @@ test("a missed question shows at which depth its page was found", () => {
 test("a conversation says what it could not check, and never a share of nothing", () => {
   assert.equal(backed({ claims: 7, supported: 6, withdrawn: 0 }), "6 of 7");
   assert.equal(backed({ claims: 7, supported: 7, withdrawn: 3 }), "7 of 10, 3 taken out", "an answer does not look better the more was removed");
-  assert.equal(backed({ claims: null, supported: null, withdrawn: 0 }), "none to check");
+  assert.equal(backed({ claims: null, supported: null, withdrawn: 0 }), "None to check");
   assert.equal(measure(true), "yes");
   assert.equal(measure(8), "8");
   assert.equal(result("none").tone, "none", "that no fault was detected is not a pass, so it is not green");
   assert.equal(result("something_new").words, "something new", "a code that this page does not know is still shown");
-  assert.equal(result("outside").words, "Turned away", "a question turned away is not shown as no fault found");
+  assert.equal(result("outside").words, "Declined", "a question that was declined is not shown as no fault found");
 });
 
 test("what was understood is said in words, and an older answer says that it was not recorded", () => {
@@ -185,7 +187,7 @@ test("the catalogue shows the share that passed, also for a run that kept no cou
   assert.equal(passed({ entries: 1060, "without a known fault": 0.642 }).value, "64%", "and not the share that failed");
   assert.deepEqual(passed({ entries: 1000, "with a known fault": 400, "without a known fault": 0.6 }), { value: "60%", sub: "600 of 1,000 with no fault the checks can see" });
   const old = attention(empty({ evals: [run("identification", { entries: 1060, faults: { "no author": 53, "summary is not about the subject": 222 }, "without a known fault": 0.642 })] }));
-  assert.equal(old[0].title, "At least 222 catalogue entries to look at", "the largest fault is not the number of entries with one");
+  assert.equal(amount(old[0]), "222+", "the largest fault is not the number of entries with one");
 });
 
 test("a value has its 95% range in its own unit, and a run without one says so", () => {
@@ -194,6 +196,14 @@ test("a value has its 95% range in its own unit, and a run without one says so",
   assert.equal(range(goal({ unit: "score" })), "95% range 0.96 to 1.00");
   assert.equal(range(goal({ range: null })), "range not kept");
   assert.equal(range(goal({ value: null })) + range(goal({ unit: "ms" })), "");
-  assert.deepEqual(areas([goal({}), goal({ name: "b" }), goal({ dimension: "B" })]).map(([a, l]) => [a, l.length]), [["A", 2], ["B", 1]]);
   assert.equal(shortId("db747202-1111-4222-8333-444455556666"), "db747202");
+});
+
+test("a link to a section opens the part of the tab that holds it, and an unknown one opens the first part", () => {
+  assert.equal(viewOf("answers", null, "#checker"), "tests");
+  assert.equal(viewOf("answers", "understanding", "#checker"), "understanding", "a part that is named wins");
+  assert.equal(viewOf("search", null, "#reports"), "queries");
+  assert.equal(viewOf("library", "tests", ""), "catalogue");
+  assert.equal(viewOf("overview", "tests", ""), "");
+  for (const parts of Object.values(VIEWS)) assert.equal(new Set(parts.flatMap(([, , ids]) => ids)).size, parts.flatMap(([, , ids]) => ids).length, "a section is in one part of its tab");
 });

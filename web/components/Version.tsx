@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 const OWN = process.env.VERSION ?? "";
 const EVERY = 60_000;
 
-/** The version that the server runs now, small beside the name. A page that stays open through an update shows the new number,
+/** The version that the server runs now, small at the foot of the sidebar. A page that stays open through an update shows the new number,
  *  and pressing it loads the new pages, because an open page keeps its old ones. */
 export function Version() {
   const [now, setNow] = useState(OWN);
@@ -20,6 +20,6 @@ export function Version() {
     return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", ask); };
   }, []);
   if (!now) return null;
-  return now === OWN ? <small className="version label" title={`Bookhound ${now}`}>{now}</small>
-    : <button className="plain version label fresh" onClick={() => location.reload()} title={`Bookhound ${now} is installed. Press to load it.`} aria-label={`Bookhound ${now} is installed. Load it.`}>{now}</button>;
+  return now === OWN ? <small className="version label" title={`Bookhound ${now}`}>v{now}</small>
+    : <button className="plain version label fresh" onClick={() => location.reload()} title={`Bookhound ${now} is installed. Press to load it.`} aria-label={`Bookhound ${now} is installed. Load it.`}>v{now}, press to load</button>;
 }

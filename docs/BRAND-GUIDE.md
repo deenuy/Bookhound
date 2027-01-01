@@ -40,13 +40,15 @@ All are variables at the top of `web/app/globals.css`, with the dark value besid
 | Use | Colour |
 |---|---|
 | Navy, for the mark and initials | `#101B35` |
-| Royal blue, for links, buttons and the box in use | `#0B57D0` |
-| Soft blue, for the chosen item and chips | `#D3E3FD` |
-| Sidebar and cards, page, answers | `#FFFFFF`, `#F8F9FA`, `#F3F6FC` |
-| Text and icons | `#000000` |
-| Quoted passage | `#E7F2FF` |
-| Verified match | `#006C35` on `#DDF8D8` |
-| Borders | `#E3E3E3`, `#C4C7C5` |
-| Keyboard focus ring | `#000000` |
+| Blue, for links, buttons and the box in use | `#0066D6` |
+| Soft blue, for the chosen item and chips | `#E8F1FF` |
+| Page and cards, sidebar, quiet surface | `#FFFFFF`, `#F5F7FA`, `#F8FAFC` |
+| Text, and quieter text and icons | `#17181A`, `#626B78` |
+| Quoted passage | `#E8F1FF` |
+| Verified match, and a target that was met | `#16803C` on `#EDF8F1` |
+| Warning, and a target that was missed | `#A85B00` on `#FFF4E5` |
+| Error | `#C43232` on `#FDECEC` |
+| Borders | `#E3E7ED`, `#CDD4DD` |
+| Keyboard focus ring | `#0066D6` |
 
-Text has a contrast of at least 4.5 to 1. The typeface is Google Sans Flex, which comes with the app, and page numbers use figures of equal width.
+Text has a contrast of at least 4.5 to 1. The typeface is the one of the computer, such as San Francisco on a Mac, and figures have equal width. The lettering of the name and the text of books use Literata, which comes with the app.

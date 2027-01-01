@@ -36,21 +36,25 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-const NAV: { href: string; label: string; icon: IconName; on: (path: string, q: URLSearchParams) => boolean; owner?: boolean; /** Only when an agent that asks the reader questions is on */ asks?: boolean }[] = [
+type Entry = { href: string; label: string; icon: IconName; on: (path: string, q: URLSearchParams) => boolean; owner?: boolean; /** Only when an agent that asks the reader questions is on */ asks?: boolean };
+/** What a reader does, above the library, and how Bookhound itself is doing, below it. */
+const WORKSPACE: Entry[] = [
   { href: "/", label: "New search", icon: "search", on: (p) => p === "/" },
   { href: "/add", label: "Add documents", icon: "add", on: (p) => p === "/add" },
-  { href: "/ingestion", label: "Ingestion", icon: "flow", on: (p) => p === "/ingestion" },
   { href: "/online", label: "Find books online", icon: "globe", on: (p) => p === "/online" },
-  { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
   { href: "/practise", label: "Practise", icon: "checks", on: (p) => p === "/practise", asks: true },
-  { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" },
+];
+const MONITOR: Entry[] = [
+  { href: "/activity", label: "Activity", icon: "rows", on: (p) => p === "/activity" },
+  { href: "/ingestion", label: "Ingestion", icon: "flow", on: (p) => p === "/ingestion" },
+  { href: "/quality", label: "Quality", icon: "quality", on: (p) => p === "/quality" || p === "/review" },
   { href: "/usage", label: "AI usage", icon: "usage", on: (p) => p === "/usage" },
   { href: "/services", label: "Services", icon: "services", on: (p) => p === "/services" },
   { href: "/logs", label: "Logs", icon: "list", on: (p) => p === "/logs", owner: true },
 ];
 const at = (key: string, value: string) => (p: string, q: URLSearchParams) => p === "/library" && q.get(key) === value;
 const SPECIAL = ["shelf", "tag", "type", "format"];
-const LIBRARY: typeof NAV = [
+const LIBRARY: Entry[] = [
   { href: "/library", label: "All", icon: "cards", on: (p, q) => (p === "/library" && !SPECIAL.some((k) => q.get(k))) || p.startsWith("/doc/") },
   { href: "/library?shelf=want", label: "Want to read", icon: "want", on: at("shelf", "want") },
   { href: "/library?shelf=reading", label: "Reading now", icon: "recent", on: at("shelf", "reading") },
@@ -59,7 +63,7 @@ const LIBRARY: typeof NAV = [
   { href: "/library?type=paper", label: "Papers", icon: "paper", on: at("type", "paper") },
   { href: "/library?format=pdf", label: "PDFs", icon: "page", on: at("format", "pdf") },
 ];
-const SHOWN = 5, COLLECTIONS = 12;
+const SHOWN = 5, COLLECTIONS = 12; // the rest is one press away, so that the groups below stay in view
 
 function Sidebar() {
   const { me } = useMe();
@@ -76,6 +80,7 @@ function Sidebar() {
   useEffect(() => { if (!drawer) return; const f = (e: KeyboardEvent) => e.key === "Escape" && setDrawer(false); addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, [drawer]);
   const toggle = () => { const v = document.documentElement.dataset.nav === "rail" ? "open" : "rail"; setNav(v); if (!reading) savePref("nav", v); };
   const here = path + (params.size ? `?${params}` : "");
+  const entries = (list: Entry[]) => list.filter((n) => (!n.owner || me.owner) && (!n.asks || agents.some((a) => a.asks))).map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />);
   return (
     <>
       <header className="topbar"><button className="plain" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button><Link href="/" className="brand"><Logo size={28} /><Wordmark height={16} /></Link><Bell /></header>
@@ -83,36 +88,42 @@ function Sidebar() {
       <aside className={drawer ? "sidebar drawn" : "sidebar"} aria-label="Main menu" data-surface="menu">
         <div className="head">
           <Link href="/" className="brand" title="Bookhound"><Logo size={32} /><span className="label"><Wordmark /></span></Link>
-          <Version />
           <button className="plain toggle" onClick={toggle} aria-label="Open or close the sidebar" title="Open or close the sidebar"><Icon name="panel" /></button>
           <button className="plain shut" onClick={() => setDrawer(false)} aria-label="Close menu"><Icon name="close" /></button>
         </div>
         <nav>
-          {NAV.filter((n) => (!n.owner || me.owner) && (!n.asks || agents.some((a) => a.asks))).map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
-          <Branch id="library" label="Library" icon="library" href="/library" on={LIBRARY.some((n) => n.on(path, params))}>
-            {LIBRARY.map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
-          </Branch>
-          <Branch id="collections" label="My collections" icon="list" on={path === "/library" && !!params.get("tag")}>
-            {tags.data?.slice(0, allTags ? undefined : COLLECTIONS).map((t) => <Item key={t.tag} href={`/library?tag=${encodeURIComponent(t.tag)}`} label={t.tag} on={path === "/library" && params.get("tag") === t.tag} />)}
-            {(tags.data?.length ?? 0) > COLLECTIONS && <button className="item" onClick={() => setAllTags(!allTags)}><Icon name="more" /><span className="label">{allTags ? "Show fewer" : `Show all ${tags.data!.length}`}</span></button>}
-            {tags.data?.length === 0 && <p className="hint">Group documents your own way. Open one, or filter the library, and add it to a collection.</p>}
-          </Branch>
-          <Branch id="notebooks" label="Notebooks" icon="notebook" href="/notebooks" on={path.startsWith("/notebooks")}>
-            <button className="item" onClick={() => setCreating(true)}><Icon name="plus" /><span className="label">New notebook</span></button>
-            {notebooks.data?.slice(0, SHOWN).map((n) => <Item key={n.id} href={`/notebooks/${n.id}`} label={n.name} on={path === `/notebooks/${n.id}`} />)}
-            {(notebooks.data?.length ?? 0) > SHOWN && <Item href="/notebooks" label="All notebooks" icon="more" on={path === "/notebooks"} />}
-          </Branch>
-          {!!recent.data?.length && <Branch id="recent" label="Recent" icon="recent" start="open" on={recent.data.some((r) => here === recentHref(r))}
-            beside={<Link href="/recent" className="plain beside" aria-label="Filter and see all recent questions" title="Filter and see all"><Icon name="filter" /></Link>}>
-            {recent.data.map((r) => <RecentItem key={`${r.kind}${r.id}/${r.notebook_id}`} r={r} on={here === recentHref(r)} />)}
-          </Branch>}
+          <Group name="Workspace">{entries(WORKSPACE)}</Group>
+          <Group name="Library">
+            <Branch id="library" label="Library" icon="library" href="/library" on={LIBRARY.some((n) => n.on(path, params))}>
+              {LIBRARY.map((n) => <Item key={n.href} href={n.href} label={n.label} icon={n.icon} on={n.on(path, params)} />)}
+            </Branch>
+            <Branch id="collections" label="My collections" icon="list" on={path === "/library" && !!params.get("tag")}>
+              {tags.data?.slice(0, allTags ? undefined : COLLECTIONS).map((t) => <Item key={t.tag} href={`/library?tag=${encodeURIComponent(t.tag)}`} label={t.tag} on={path === "/library" && params.get("tag") === t.tag} />)}
+              {(tags.data?.length ?? 0) > COLLECTIONS && <button className="item" onClick={() => setAllTags(!allTags)}><Icon name="more" /><span className="label">{allTags ? "Show fewer" : `Show all ${tags.data!.length}`}</span></button>}
+              {tags.data?.length === 0 && <p className="hint">Group documents your own way. Open one, or filter the library, and add it to a collection.</p>}
+            </Branch>
+            <Branch id="notebooks" label="Notebooks" icon="notebook" href="/notebooks" on={path.startsWith("/notebooks")}>
+              <button className="item" onClick={() => setCreating(true)}><Icon name="plus" /><span className="label">New notebook</span></button>
+              {notebooks.data?.slice(0, SHOWN).map((n) => <Item key={n.id} href={`/notebooks/${n.id}`} label={n.name} on={path === `/notebooks/${n.id}`} />)}
+              {(notebooks.data?.length ?? 0) > SHOWN && <Item href="/notebooks" label="All notebooks" icon="more" on={path === "/notebooks"} />}
+            </Branch>
+            {!!recent.data?.length && <Branch id="recent" label="Recent" icon="recent" start="open" on={recent.data.some((r) => here === recentHref(r))}
+              beside={<Link href="/recent" className="plain beside" aria-label="Filter and see all recent questions" title="Filter and see all"><Icon name="filter" /></Link>}>
+              {recent.data.slice(0, SHOWN).map((r) => <RecentItem key={`${r.kind}${r.id}/${r.notebook_id}`} r={r} on={here === recentHref(r)} />)}
+              {recent.data.length > SHOWN && <Item href="/recent" label="All recent" icon="more" on={path === "/recent"} />}
+            </Branch>}
+          </Group>
+          <Group name="Monitor">{entries(MONITOR)}</Group>
         </nav>
-        <div className="foot"><AccountMenu /></div>
+        <div className="foot"><AccountMenu /><Version /></div>
       </aside>
       {creating && <NotebookDialog onClose={() => setCreating(false)} onSaved={(n) => router.push(`/notebooks/${n.id}`)} />}
     </>
   );
 }
+
+/** A part of the menu under its name. */
+const Group = ({ name, children }: { name: string; children: ReactNode }) => <section aria-label={name}><h2 aria-hidden="true">{name}</h2>{children}</section>;
 
 /** A menu item with a submenu, as the reader left it. While it is folded it takes over the highlight, so it stays clear where you are. `beside` is one more button in its row. */
 function Branch({ id, label, icon, href, on, start = "folded", beside, children }: { id: string; label: string; icon: IconName; href?: string; on: boolean; start?: "open" | "folded"; beside?: ReactNode; children: ReactNode }) {

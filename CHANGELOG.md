@@ -4,6 +4,23 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.17.0 - 2027-01-01
+
+### New Features
+
+- **Added the most important finding to the top of Quality.** It names a metric that missed its target, shows the result beside the target with its range, and opens the evidence with one press. Without such a metric it says what has not been measured yet.
+- **Added filters, sorting and details to the quality metrics.** Each metric opens to show what it means, how it was measured, on which version and models, why there is no verdict, and what to do next.
+- **Added conversation details beside the list of conversations.** The answer, its passages, the check of each claim, your feedback, the time and the tokens are in one place, and the list keeps its position.
+
+### UX Improvements
+
+- **Improved the look of the whole app.** It uses the letters of your computer, calmer colours and more even spacing. Text stays readable in the light and the dark theme.
+- **Improved the menu.** Its entries are in three groups: Workspace, Library and Monitor. The five newest questions are shown, with a link to all of them, and the version is at the bottom.
+- **Improved the other tabs of Quality.** Each part opens by itself, so there is less to scroll. Filters, the open part and the selected conversation stay in the address of the page.
+- **Improved the words on Quality.** Needs review, Repeated questions, Agent changes, Clarifications, Declined and Supported claims take the place of longer names.
+
+No figure, target or verdict is calculated in a new way. There is no change to the database or the settings.
+
 ## What's New in Bookhound 0.16.2 - 2027-01-01
 
 ### Bug Fixes

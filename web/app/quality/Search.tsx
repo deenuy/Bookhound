@@ -100,7 +100,7 @@ export function SearchesWithoutClicks({ q }: { q: Quality }) {
 export function CannotFind({ q }: { q: Quality }) {
   const open = (r: Quality["reports"][number]) => r.reported - r.fixed;
   return (
-    <Card id="reports" title="Documents people could not find">
+    <Card id="reports" title="Documents users couldn&rsquo;t find">
       {q.reports.length === 0 ? <p className="quiet">No one has reported a document they could not find.</p> : <>
         <div className="qp-scroll">
           <table className="qp-stack">
