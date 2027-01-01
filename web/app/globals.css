@@ -220,6 +220,7 @@ dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid va
 /* Quality page. Spaces, radii and type come from tokens.css, and every colour is a name from the palette above. */
 .qpage { max-width: var(--page-width); margin: 0 auto; }
 .qpage h2 { margin: var(--space-6) 0 var(--space-3); font: var(--type-section); font-weight: 600; }
+.qpage { font: var(--type-body); }
 .qpage h1 { font: var(--type-title); letter-spacing: -.02em; }
 /* The bell stands at the top right of every page. Here it scrolls away with the page, so that it never covers a figure, and the heading leaves room for it where the page is not wide enough to pass under it. */
 @media (min-width: 901px) {
@@ -227,12 +228,11 @@ dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid va
   .qp-title { padding-right: clamp(0px, calc(40px - (100vw - var(--nav) - 80px - var(--page-width)) / 2), 40px); }
 }
 .qp-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.qp-tabs { display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--separator); margin: var(--space-2) 0 0; }
+.qp-tabs { display: flex; gap: var(--space-6); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--separator); margin: var(--space-2) 0 0; }
 .qp-tabs::-webkit-scrollbar { display: none; }
-.qp-tabs button { flex: none; min-height: var(--control); padding: var(--space-2) var(--space-4); margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--label-secondary); font: var(--type-nav); white-space: nowrap; transition: color var(--move), border-color var(--move); }
+.qp-tabs button { flex: none; min-height: var(--control); padding: var(--space-2) 0; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--label-secondary); font: var(--type-nav); white-space: nowrap; transition: color var(--move), border-color var(--move); }
 .qp-tabs button:hover:not(:disabled) { background: none; color: var(--label-primary); } .qp-tabs button:active { opacity: .6; }
 .qp-tabs button[aria-selected="true"] { color: var(--accent); border-bottom: 2px solid var(--accent); }
-.qpage .qp-tabs button:first-child { padding-left: 0; } /* the first name stands under the title */
 .qp-tabs button:focus-visible { outline-offset: -2px; }
 .qp-panel { margin-top: var(--space-5); }
 .qp-card { margin-bottom: var(--space-5); padding: var(--space-4) 20px; background: var(--surface-raised); border: 1px solid var(--separator); border-radius: var(--radius-lg); }
@@ -318,7 +318,8 @@ dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid va
 .qpage th.qp-num { text-align: right; }
 .qp-sortbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 var(--space-2); }
 .qpage button.qp-sort[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
-button.qp-sort { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control); padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+button.qp-sort { display: inline-flex; align-items: center; gap: 0; min-height: var(--control); padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+button.qp-sort span:not(:empty) { margin-left: var(--space-1); }
 button.qp-sort:hover:not(:disabled) { background: none; text-decoration: underline; }
 .qpage th.qp-query-cell { min-width: 9rem; width: 40%; overflow-wrap: break-word; font-weight: 500; }
 .qp-query-cell a { overflow-wrap: break-word; }
@@ -349,7 +350,7 @@ button.qp-sort:hover:not(:disabled) { background: none; text-decoration: underli
 /* The first thing to know. */
 .qp-finding { margin-bottom: 20px; padding: var(--space-4) 20px; border: 1px solid light-dark(#f3dfc0, #5c3a17); border-radius: var(--radius-lg); background: light-dark(#fffaf2, #2a1d10); } .qp-finding.quiet-finding { border-color: var(--separator); background: var(--surface-hover); }
 .qpage .qp-finding h2 { margin: 0; } .qp-finding h3 { font: var(--type-strong); } .qp-finding-head { display: flex; align-items: center; gap: var(--space-3) var(--space-4); } .qp-finding-head > .qp-icon { width: 40px; height: 40px; border-radius: var(--radius-control); } .qp-finding-head > .qp-icon .icon { width: 20px; height: 20px; } .quiet-finding .qp-icon { background: var(--surface-raised); }
-.qp-finding-text { flex: 1; min-width: 0; } .qp-finding p { display: flex; flex-wrap: wrap; margin-top: 2px; font: var(--type-body); color: light-dark(#5a6370, #c4c7c5); font-variant-numeric: tabular-nums; } .qp-finding p span + span::before { content: "\b7"; margin: 0 var(--space-2); }
+.qp-finding-text { flex: 1; min-width: 0; } .qp-finding p { display: flex; flex-wrap: wrap; margin-top: 2px; font: var(--type-body); color: light-dark(#5a6370, #c4c7c5); font-variant-numeric: tabular-nums; } .qp-finding p span:not(:last-child)::after { content: "\b7"; margin: 0 var(--space-2); }
 .qpage .qp-go { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--control); font: var(--type-nav); text-decoration: none; } .qp-go:hover { text-decoration: underline; } .qp-go .icon { width: 14px; height: 14px; }
 .qp-finding details h3 { margin-top: var(--space-3); } .qp-finding .qp-all { margin-top: var(--space-2); }
 /* A bar for the result, a dark line for the target and a thin line for the range. Result and target are written on different sides of the bar, so that they never run into each other. */
@@ -358,8 +359,9 @@ button.qp-sort:hover:not(:disabled) { background: none; text-decoration: underli
 .qp-bullet-value, .qp-bullet-goal { position: absolute; left: clamp(28px, var(--at), calc(100% - 44px)); translate: -50%; white-space: nowrap; } .qp-bullet-value { --at: var(--value); top: 0; color: var(--status-warn); font-weight: 600; } .qp-bullet-goal { --at: var(--goal); bottom: -2px; color: var(--label-primary); }
 
 /* What needs attention, and how far the evaluations can be relied on. The link covers its row, and the note stays above it. */
-.qpage li.qp-row { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 48px; margin: 0 calc(var(--space-2) * -1); padding: 0 var(--space-2); border-radius: var(--radius-sm); transition: background-color var(--move); } li.qp-row:hover { background: var(--surface-hover); }
-.qp-row-name { flex: 1; min-width: 0; font: var(--type-nav); } .qp-row-name a { color: inherit; text-decoration: none; } .qp-row-name a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); } .qp-row-name button { position: relative; z-index: 1; } .qpage .qp-row-name a:focus-visible { outline: none; } .qp-row-name a:focus-visible::after { outline: 2px solid var(--bh-focus-ring); outline-offset: -2px; }
+.qpage li.qp-row { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0; isolation: isolate; }
+li.qp-row::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--space-2) * -1); border-radius: var(--radius-sm); transition: background-color var(--move); } li.qp-row:hover::before { background: var(--surface-hover); }
+.qp-row-name { flex: 1; min-width: 0; font: var(--type-nav); } .qp-row-name a { color: inherit; text-decoration: none; } .qp-row-name a::after { content: ""; position: absolute; inset: 0 calc(var(--space-2) * -1); border-radius: var(--radius-sm); } .qp-row-name button { position: relative; z-index: 1; } .qpage .qp-row-name a:focus-visible { outline: none; } .qp-row-name a:focus-visible::after { outline: 2px solid var(--bh-focus-ring); outline-offset: -2px; }
 .qp-row-count { font: 600 16px/20px var(--font-ui); font-variant-numeric: tabular-nums; } li.qp-row > .icon, .qp-cover summary > .icon, .qp-pick > .icon { flex: none; width: 15px; height: 15px; color: var(--label-tertiary); }
 .qp-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: light-dark(#98a1ad, #8e918f); } .qp-dot.ok { background: var(--status-ready); } .qp-dot.warn { background: var(--status-warn); } .qp-dot.problem { background: var(--status-error); }
 .qpage .qp-list li:has(> .qp-cover) { padding: 0; } .qp-cover summary { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; margin: 0 calc(var(--space-2) * -1); padding: 0 var(--space-2); border-radius: var(--radius-sm); list-style: none; cursor: pointer; transition: background-color var(--move); } .qp-cover summary::-webkit-details-marker { display: none; } .qp-cover summary:hover { background: var(--surface-hover); } .qp-cover[open] summary > .icon { rotate: 90deg; } .qp-cover summary > .icon { transition: rotate var(--move); }
@@ -373,7 +375,7 @@ button.qp-sort:hover:not(:disabled) { background: none; text-decoration: underli
 .qp-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 20px; padding: var(--space-4) 0; border: 1px solid var(--separator); border-radius: var(--radius-lg); } .qp-strip > div { padding: 0 20px; border-left: 1px solid var(--separator); } .qp-strip > :first-child { border-left: 0; } .qp-strip dt { font: var(--type-label); color: var(--label-secondary); } .qp-strip dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); margin: var(--space-1) 0 0; } .qp-strip dd span { font: var(--type-stat); letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; } .qp-strip small { font: var(--type-caption); color: var(--label-secondary); } .qp-strip .qp-skeleton { grid-column: 1 / -1; }
 .qp-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 20px; }
 .qpage .qp-picks li { padding: 0; } .qpage .qp-pick { display: flex; align-items: center; gap: var(--space-3); width: calc(100% + 2 * var(--space-2)); min-height: 60px; margin: 0 calc(var(--space-2) * -1); padding: var(--space-2); border: 0; border-radius: var(--radius-sm); color: var(--label-primary); font: var(--type-body); text-align: left; white-space: normal; transition: background-color var(--move); } .qpage .qp-pick:hover { background: var(--surface-hover); } .qpage .qp-pick[aria-pressed="true"] { background: var(--accent-tint); color: var(--label-primary); }
-.qp-pick-text { display: grid; gap: 2px; flex: 1; min-width: 0; } .qp-pick strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: var(--type-strong); overflow-wrap: anywhere; } .qp-pick small { display: flex; flex-wrap: wrap; font: var(--type-caption); color: var(--label-secondary); } .qp-pick small > * + *::before { content: "\b7"; margin: 0 6px; color: var(--label-secondary); } .qp-pick small .qp-bad { color: var(--status-warn); } .qp-pick-time { flex: none; font-variant-numeric: tabular-nums; }
+.qp-pick-text { display: grid; gap: 2px; flex: 1; min-width: 0; } .qp-pick strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: var(--type-strong); overflow-wrap: anywhere; } .qp-pick small { display: flex; flex-wrap: wrap; font: var(--type-caption); color: var(--label-secondary); } .qp-pick small > :not(:last-child)::after { content: "\b7"; margin: 0 6px; color: var(--label-secondary); } .qp-pick small .qp-bad { color: var(--status-warn); } .qp-pick-time { flex: none; font-variant-numeric: tabular-nums; }
 .qp-inspector { position: sticky; top: var(--space-4); max-height: calc(100vh - 2 * var(--space-4)); overflow-y: auto; overscroll-behavior: contain; animation: qp-in 160ms ease-out; } .qp-inspector > .qp-head, .qp-drawer .qp-head { align-items: center; flex-wrap: nowrap; } .qp-head .plain { width: 32px; height: 32px; margin: -4px -6px -4px 0; } .qp-head .plain .icon { width: 18px; height: 18px; }
 @keyframes qp-in { from { opacity: 0; } }
 .qpage .qp-drawer { width: min(560px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; border: 0; border-left: 1px solid var(--separator); border-radius: 0; } .qp-drawer[open] { animation: qp-slide 200ms ease-out; } .qp-drawer > div { min-height: 100%; padding: 20px; } .qp-drawer .qp-head h2 { margin: 0; }
@@ -407,7 +409,7 @@ button.qp-linkbutton:hover:not(:disabled) { background: none; text-decoration: u
 .qp-allbody > p { margin: var(--space-3) 0; }
 .qp-allbody > .qp-list { margin-top: var(--space-2); }
 .qp-allbody > .qp-scroll { margin-top: var(--space-2); }
-.qpage .qp-list li { padding: var(--space-2) 0; }
+.qpage .qp-list li:not(.qp-row) { padding: var(--space-2) 0; }
 .qpage td.qp-num { white-space: nowrap; }
 @media (max-width: 1000px) {
   .qp-about { grid-template-columns: minmax(0, 1fr); }
@@ -438,8 +440,7 @@ button.qp-linkbutton:hover:not(:disabled) { background: none; text-decoration: u
   .qp-chips { gap: 6px; }
   .qp-sortbar { gap: var(--space-2); }
   /* The tabs wrap onto more rows on a phone rather than scroll, so no tab name is cut off. */
-  .qp-tabs { flex-wrap: wrap; overflow: visible; row-gap: 0; }
-  .qp-tabs button { padding: var(--space-2) var(--space-3); }
+  .qp-tabs { flex-wrap: wrap; overflow: visible; gap: 0 var(--space-5); }
 }
 
 /* Activity. One colour, because there is one series */

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { useApi } from "@/components/ui";
 import { useAddress } from "./address";
@@ -22,10 +22,14 @@ export function Conversations() {
   const other = useApi<Data>(chosen && data && !listed ? `/quality/conversations?run=${encodeURIComponent(chosen)}` : null); // it stays selected when a filter or another page no longer lists it
   const selected = listed ?? other.data?.conversations.find((c) => c.id === chosen);
   const [folds, setFolds] = useState<Record<string, boolean>>({ answer: true }); // kept here, so that the same parts are open for the next conversation
-  const close = () => {
-    change({ pick: "none" });
-    requestAnimationFrame(() => document.getElementById(`pick-${chosen}`)?.focus({ preventScroll: true }));
-  };
+  // The keyboard goes back to the row, but only once the details are gone: as long as they lie over the page, nothing under them takes the focus.
+  const back = useRef<string | null>(null);
+  const close = () => { back.current = chosen; change({ pick: "none" }); };
+  useEffect(() => {
+    if (chosen || !back.current) return;
+    document.getElementById(`pick-${back.current}`)?.focus({ preventScroll: true });
+    back.current = null;
+  }, [chosen]);
   const details = chosen && data && (
     <Inspector title="Conversation details" wide={wide} onClose={close}>
       {selected ? <Inspect key={selected.id} c={selected} folds={folds} setFold={(key, on) => setFolds((f) => (f[key] === on ? f : { ...f, [key]: on }))} /> : other.error ? <Retry text="This conversation could not be opened." again={other.reload} /> : other.data ? <p className="quiet">This conversation is no longer kept.</p> : <Skeleton lines={6} what="the conversation" />}
