@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from starlette.routing import Match
 
-from . import db, errors, evals, lifecycle, log, measures, tracing
+from . import db, errors, evals, lifecycle, log, measures, record, tracing
 from .agent import ask, authors, coach, interviewer, live, personal, spelling, warmth
 from .config import settings
 from .ingestion import epub, flow, folders, ingest, pipeline
@@ -37,6 +37,9 @@ async def lifespan(_):
         if n := ingest.fill_in_records():
             _log.info("library.records_filled", n=n)
         online_store.sweep(0)
+        record.start()
+        if n := record.recover():
+            _log.warning("ask.cut_off", n=n)
     except Exception as e:
         _log.error("service.start_failed", exc=e)
         raise
@@ -185,7 +188,7 @@ def do_diagnose(body: DiagnoseIn, x_user: str = Header()):
 
 
 @app.post("/ask")
-def do_ask(body: AskIn, x_user: str = Header()):
+def do_ask(body: AskIn, x_user: str = Header(), x_device: str = Header("")):
     """Server-sent events. The answer is made to the end when the reader leaves, and `/runs/{run}/live` reads along again."""
     if body.once:
         _may_personalise()
@@ -198,6 +201,7 @@ def do_ask(body: AskIn, x_user: str = Header()):
     persona = by_name or body.persona or ("coach" if body.reply_to or practised else "")
     profile = personal.load(x_user)[0] if settings().personalise_ask else personal.Profile()
     notes = personal.compile(profile, body.once, persona)
+    record.device.set(x_device[:80])
     return _answering(x_user, lambda emit: ask(question, Scope(x_user, document_id=body.document_id, notebook_id=body.notebook_id), body.page, body.history, emit, body.thread_id, follow_ups=settings().follow_ups or bool(persona), notes=notes,
                                                   warm=warmth.of(profile, x_user), persona=persona, long=body.talk == "long", reply_to=body.reply_to or "", read_as=body.read_as or ("question" if by_name else ""), practised=practised))
 
@@ -276,6 +280,12 @@ def read_along(run: uuid.UUID, x_user: str = Header()):
     if not (r := live.find(str(run), x_user)):
         raise HTTPException(404, "This answer is not being made now.")
     return _events(r)
+
+
+@app.post("/conversations/{id}/close")
+def close_conversation(id: uuid.UUID, x_user: str = Header()):
+    """The reader left the page or went to another conversation. An answer that is being made goes on."""
+    return {"ok": record.close(str(id), x_user)}
 
 
 @app.post("/runs/{run}/stop")

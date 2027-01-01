@@ -532,7 +532,7 @@ def _credited_wrongly(c: dict, s: State) -> str:
     return ""
 
 
-def _claims(s: State) -> list[dict]:
+def cited_statements(s: State) -> list[dict]:
     """The statements to check, from the blocks and not from how they look."""
     out = []
     for b in blocks.read(s["answer_blocks"]):
@@ -548,7 +548,7 @@ def verify(s: State) -> State:
     A briefing has one more before the last: each number stands in a cited passage or in the words of the reader."""
     if s["answer"].startswith(NOT_FOUND):
         return {"checks": {"answered": False, "claims": 0, "unsupported": []}, "checked": time.monotonic()}
-    claims, n = [c for c in _claims(s) if c["refs"] or not GAP.match(c["text"])], len(s["evidence"])
+    claims, n = [c for c in cited_statements(s) if c["refs"] or not GAP.match(c["text"])], len(s["evidence"])
     astray = {k: v for b in blocks.read(s["answer_blocks"]) if b.type == "compare_table" for k, v in blocks.misplaced(b).items()}
     for c in claims:
         c["ok"], c["reason"] = True, ""

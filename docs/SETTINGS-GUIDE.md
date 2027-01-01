@@ -131,6 +131,8 @@ MCP_CLIENTS=your-project:the-64-character-hash-that-mcp-token-prints
 | `LANGFUSE_LINK` | empty | The address of your project in Langfuse, as your browser shows it, such as `http://localhost:3100/project/bookhound`. **Review answers** and the conversations on the Quality page then link each answer to its trace |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | off | Traces of each AI step. See the [tracing guide](TRACING-GUIDE.md) |
 | `TRACE_CONTENT` | `false` | `true` sends questions and passages to Langfuse too, and not only timings |
+| `RECORD_CONVERSATIONS` | `off` | Records what each conversation with Ask searched, found, cited and sent out, and how it ended. Restart all services after a change. See the [guide to the record](CONVERSATION-RECORD-GUIDE.md) |
+| `RECORD_KEEP_DAYS` | `0` | Deletes the details of that record after so many days. `0` keeps them for ever. What is deleted can not be brought back |
 | `NATS_URL`, `NATS_TOKEN` | off | Clicks through an event stream. See the [clicks guide](CLICKSTREAM-GUIDE.md) |
 | `ONLINE_SEARCH`, `ONLINE_SOURCES`, `ONLINE_CONTACT` | `off` | Finding books you do not have. See the [online search guide](ONLINE-SEARCH-GUIDE.md) |
 | `WEB_SEARCH_MCP_URL`, `WEB_SEARCH_KEY`, `SEARXNG_URL` | empty | The web search of that page, through a server you run. Add `web` to `ONLINE_SOURCES` |

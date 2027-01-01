@@ -34,7 +34,7 @@ class Client:
             headers["mcp-session-id"] = self.session
         _, heads, data = safe_http.call("POST", self.url, hosts=self.hosts, accept={"application/json", "text/event-stream"},
                                         max_bytes=MAX_BYTES, timeout=self.timeout, headers=headers, body=body,
-                                        allow_private=self.allow_private, follow=False, transport=self.transport)
+                                        allow_private=self.allow_private, follow=False, transport=self.transport, purpose="web_search")
         self.session = heads.get("mcp-session-id", self.session)
         if notify or not data:
             return None

@@ -17,6 +17,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from .. import record
 from ..config import settings
 from .errors import BadResponse, Blocked, RateLimited, TooLarge, Timeout, Unavailable
 
@@ -60,8 +61,9 @@ def _check_url(p, hosts: set[str], allow_private: bool) -> None:
 
 def call(method: str, url: str, *, hosts: set[str], accept: set[str], max_bytes: int, timeout: float,
          headers: dict | None = None, body: dict | None = None, allow_private: bool = False, follow: bool = True,
-         transport: httpx.BaseTransport | None = None, resolve: Resolver = check_address) -> tuple[int, dict, bytes]:
-    """One request. Returns (status, response headers in lower case, body). Raises a typed OnlineError on any refusal."""
+         transport: httpx.BaseTransport | None = None, resolve: Resolver = check_address, purpose: str = "book_metadata_api") -> tuple[int, dict, bytes]:
+    """One request. Returns (status, response headers in lower case, body). Raises a typed OnlineError on any refusal.
+    `purpose` is what the egress log calls the destination. A search server on this computer is noted too, because it passes the words on."""
     deadline = time.monotonic() + timeout
     current = url
     sent = {"user-agent": user_agent(), "accept": ", ".join(sorted(accept)), **(headers or {})}
@@ -73,6 +75,7 @@ def call(method: str, url: str, *, hosts: set[str], accept: set[str], max_bytes:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise Timeout()
+            record.sent(purpose, p.hostname or "", f"{method} {current}" + (f"\n{json.dumps(body, ensure_ascii=False)}" if body else ""), "ONLINE_SEARCH is on, and a reader searched online")
             try:
                 with client.stream(method, current, headers=sent, json=body, timeout=left) as r:
                     if follow and r.is_redirect:

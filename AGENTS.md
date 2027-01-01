@@ -62,6 +62,7 @@ These ports are for development and the server. The Mac app picks free ports at 
 | `server.py`, `cli.py` | The HTTP service and the command line |
 | `config.py`, `db.py` | Settings from `.env`, the connection pool and the migration |
 | `tracing.py` | The ledger of model calls in Postgres, the budget check, and optional Langfuse. A new feature gets its name in `FEATURES`. Wrap every graph node in `step` and every run in `trace` |
+| `record.py`, `spool.py`, `story.py` | The record of conversations: what writes it, how the connector's calls get into it, and what reads it. A new way out of the computer must call `record.sent` first |
 | `checkup.py` | What `make verify` runs: database, vectors, ingestion, search and an answer, each proved by doing it on the sample library |
 | `evals.py` | Every evaluation suite. The method is in `docs/EVALS-GUIDE.md` |
 | **`agent/`** | The LangGraph agent. `graph.py` has the order of the steps, the limits and `ask`. `nodes.py` has the six steps, `state.py` what moves between steps. The interview coach is `coach.py` (what is said aloud), `practice.py`, `questions.py` and `numbers.py` (the question with made-up data), `interviewer.py` and `rubric.py` (reading and marking a reply). The executive advisor is `executive.py`, and shares the last three. `personal.py` has the list of agents that the question box offers |

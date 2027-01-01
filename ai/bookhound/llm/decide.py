@@ -8,7 +8,7 @@ from functools import lru_cache
 
 import httpx
 
-from .. import db, log
+from .. import db, log, record
 from ..config import DOC_TYPES, settings
 from ..tracing import model_call, run_id
 
@@ -27,7 +27,7 @@ TYPE_HELP = {"book": "Cover, copyright page, contents, chapters", "paper": "Rese
 
 @lru_cache
 def _http() -> httpx.Client:
-    return httpx.Client(timeout=60)
+    return httpx.Client(timeout=60, event_hooks=record.outgoing("model_service", "DECISION_BASE_URL names a computer outside"))
 
 
 def enabled() -> bool:

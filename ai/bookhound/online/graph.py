@@ -13,6 +13,7 @@ give back is names of books and two more searches. Nothing the reader types is l
 the time and the count. The words and the books are kept in the reader's own list of searches (history.py).
 """
 import concurrent.futures as cf
+import contextvars
 import re
 import time
 from collections.abc import Callable
@@ -21,7 +22,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from .. import log, prompts, tracing
+from .. import log, prompts, record, tracing
 from ..config import settings
 from ..llm import models
 from . import covers, errors, history, limits, merge, owned, rank, sources, store
@@ -37,8 +38,16 @@ BUDGET = 9.0          # seconds for all sources together. Unfinished ones are re
 CONFIRM_BUDGET = 9.0  # seconds to look the names up. A book that is not confirmed in time is shown as the web named it
 COVER_BUDGET = 6.0    # seconds for all covers together
 MAX_NAMES = 15
-SEARCH_POOL = cf.ThreadPoolExecutor(max_workers=8, thread_name_prefix="online-search")
-COVER_POOL = cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="online-cover")
+
+
+class Pool(cf.ThreadPoolExecutor):
+    """Each job knows for whom it runs, as the code that started it does."""
+    def submit(self, fn, /, *args, **kwargs):
+        return super().submit(contextvars.copy_context().run, fn, *args, **kwargs)
+
+
+SEARCH_POOL = Pool(max_workers=8, thread_name_prefix="online-search")
+COVER_POOL = Pool(max_workers=6, thread_name_prefix="online-cover")
 NOTES = {
     "timeout": "{name} took too long to answer, so its results are not shown.",
     "rate_limited": "{name} asked us to slow down, so its results are not shown. Try again in a few minutes.",
@@ -339,7 +348,7 @@ def search(text: str, user: str, limit: int = 20, cache: bool = True, emit: Emit
     """The whole feature. `emit` hears about each step, for a page that shows them."""
     check(text)
     start = time.monotonic()
-    with tracing.trace("online search", "chain", user=user):
+    with tracing.trace("online search", "chain", user=user), record.about(user, text):
         state = GRAPH.invoke({"text": text, "user": user, "limit": limit, "cache": cache, "emit": emit}, config={"recursion_limit": 20})
     result = state["result"] | {"latency_ms": _ms(start)}
     _log.info("online.search", source="all", outcome="failed" if result["failed"] else "ok",
@@ -355,7 +364,9 @@ def reopen(user: str, id) -> dict | None:
     if not settings().online_search:
         raise errors.Disabled()
     books = found["books"]
-    return show(books, owned.mark(books, user), user, str(found["id"])) | {"query": found["query"], "sources": [], "notes": [], "failed": False}
+    with record.about(user, found["query"]):
+        shown = show(books, owned.mark(books, user), user, str(found["id"]))
+    return shown | {"query": found["query"], "sources": [], "notes": [], "failed": False}
 
 
 def status() -> dict:

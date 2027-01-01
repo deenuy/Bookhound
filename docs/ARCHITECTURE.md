@@ -319,6 +319,8 @@ The api writes notices and reminders to Postgres and sends them to the browser o
 
 New to LangGraph or Langfuse? Start with [TRACING-GUIDE.md](TRACING-GUIDE.md).
 
+With `RECORD_CONVERSATIONS=on`, Postgres also keeps what each conversation searched, found, cited and sent out, and how it ended. See [CONVERSATION-RECORD-GUIDE.md](CONVERSATION-RECORD-GUIDE.md).
+
 | Feature | Graph | Trace |
 |---|---|---|
 | Ingestion | `ingestion/ingest.py`: one graph with a start for each stage, a branch for scanned pages, and a loop over batches of passages. `ingestion/flow.py` is its picture, and a test compares the two | `ingest: identify`, `ingest: extract`, `ingest: embed`. One session holds all stages of a document |

@@ -2,11 +2,12 @@
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
 
 import typer
 
-from . import db, evals, lifecycle, log, logfiles, prompts, tracing
+from . import db, evals, lifecycle, log, logfiles, prompts, story, tracing
 from .agent import personal
 from .config import settings
 from .ingestion import folders, ingest
@@ -128,6 +129,25 @@ def prune_logs():
         raise typer.BadParameter("LOG_SEARCH is off. Set LOG_SEARCH=on in .env first.")
     gone = store.Store(settings().opensearch_url).prune(datetime.now(UTC).date(), settings().log_search_days)
     typer.echo(f"{len(gone)} daily indices deleted")
+
+
+@app.command()
+def conversation_story(id: str = typer.Argument(help="A conversation, or the turn or trace id that another app sent to the connector"), user: str = typer.Option(help="The login of the reader whose it is")):
+    """Everything that the record holds of one conversation. It can hold text of private books."""
+    try:
+        told = story.conversation(str(uuid.UUID(id)), user)
+    except ValueError:
+        told = None
+    told = told or story.calls(id, user)
+    if not told:
+        raise typer.BadParameter("This reader has no recorded conversation or call with that id. RECORD_CONVERSATIONS must be on while it happens.")
+    typer.echo(told)
+
+
+@app.command()
+def weekly_report(user: str = typer.Option(help="The login of the reader"), days: int = typer.Option(7, min=1)):
+    """The books searched most, the questions without a good answer, the answers that the books back least, and the slowest searches."""
+    typer.echo(story.report(user, days))
 
 
 @app.command()

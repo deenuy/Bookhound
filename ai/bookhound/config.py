@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     feature_warmth: bool = False  # a friendly line before and after each answer, written by code. Needs PERSONALISE_ASK, where a reader can turn it off
     feature_persona_agents: bool = False  # the agents of the question box: the interview coach and the executive advisor. Needs ANSWER_MODE=blocks
     quality_leave_out: str = ""  # test searches that the figures on the Quality page leave out, as from/to in ISO time, comma-separated. Nothing is deleted
+    record_conversations: bool = False  # what each conversation searched, found, cited and sent out, and how it ended: record.py
+    record_keep_days: int = 0  # details of that record older than this are deleted. 0 keeps them for ever
     judge_model: str = ""   # reads finished answers when the computer is free, and says whether they are right. Best from another family than CHAT_MODEL. Empty: off
     min_similarity: float = 0.5  # vectors always have a nearest neighbour, relevant or not. Fits EMBED_MODEL above, so tune it with evals after a change
     decision_base_url: str = "http://127.0.0.1:11434"

@@ -6,7 +6,7 @@ or by its own id, so a browser can never send a title or a link to be stored.
 import json
 import uuid
 
-from .. import db
+from .. import db, record
 from . import covers, store
 from .model import Book
 from .text import main_title, norm, surnames
@@ -38,7 +38,8 @@ def search(user: str, id: uuid.UUID) -> dict | None:
 
 
 def forget(user: str, id: uuid.UUID | None = None) -> None:
-    """One search, or all of them."""
+    """One search, or all of them, and what the record holds of the words that were sent."""
+    record.forget_online(user, id)
     db.rows("DELETE FROM online_searches WHERE user_id=%(u)s AND (%(i)s::uuid IS NULL OR id=%(i)s)", {"u": user, "i": id})
 
 
