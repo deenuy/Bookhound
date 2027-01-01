@@ -85,7 +85,7 @@ class Words:
     test: str
     tsquery: str
     params: dict
-    names: str = "0"  # how many of the names that end in a sign are in the text
+    names: tuple[str, ...] = ()  # for any word: one test for each name that ends in a sign
 
 
 def matching(q: str, fts: str = "c.fts", text: str = "c.section || ' ' || c.text", any_word: bool = False) -> Words:
@@ -126,22 +126,44 @@ def matching(q: str, fts: str = "c.fts", text: str = "c.section || ' ' || c.text
             one(normalise(rest), wanted, unwanted)
     if not queries:
         return Words("false", "''::tsquery", {})
-    return Words("(" + " OR ".join(f"({t})" for t in tests) + ")", "(" + " || ".join(queries) + ")", params, " + ".join(f"({spelled(n)})::int" for n in names) if any_word else "0")
+    return Words("(" + " OR ".join(f"({t})" for t in tests) + ")", "(" + " || ".join(queries) + ")", params, tuple(f"({spelled(n)})" for n in names) if any_word else ())
 
 
 def _keyword(q: str, scope: Scope, k: int) -> list[dict]:
-    """All words first. If that finds too little, any word, ranked by how many match."""
+    """All words first. If that finds too little, any word, and then a rare word counts for more than a common one."""
     where, params = scope.where()
-
-    def find(w: Words) -> list[dict]:
-        first = "" if w.names == "0" else f"{w.names} DESC, "
-        return db.rows(f"""SELECT {PASSAGE_COLUMNS} FROM chunks c JOIN documents d ON d.id=c.document_id
-              WHERE {w.test} AND {where} ORDER BY {first}ts_rank_cd(c.fts, {w.tsquery}, 1) DESC, c.id LIMIT %(k)s""", params | w.params | {"k": k})
-    hits = find(matching(q))
+    w = matching(q)
+    hits = db.rows(f"""SELECT {PASSAGE_COLUMNS} FROM chunks c JOIN documents d ON d.id=c.document_id
+              WHERE {w.test} AND {where} ORDER BY ts_rank_cd(c.fts, {w.tsquery}, 1) DESC, c.id LIMIT %(k)s""", params | w.params | {"k": k})
     if len(hits) < 10 and not is_exact(q):
         seen = {h["id"] for h in hits}
-        hits += [h for h in find(matching(q, any_word=True)) if h["id"] not in seen]
+        hits += [h for h in _any_word(q, scope, k) if h["id"] not in seen]
     return hits[:k]
+
+
+def _any_word(q: str, scope: Scope, k: int) -> list[dict]:
+    """Passages with any of the words, scored as in BM25: how often a word is in the passage, times how rare the word is.
+
+    Postgres has no such weight. Without it, a page that repeats "new" beats the only page on minReadySeconds. Rarity is counted among the passages
+    found, which are the ones this reader may see, so a hidden document changes nothing. A word that no passage has tells nothing and is left out.
+    Names such as C++ still come before all else. `share` is how much of the rarity in the query a passage holds, from 0 to 1, and `fuse` counts the passage by it."""
+    where, params = scope.where()
+    w = matching(q, any_word=True)
+    words = db.one("SELECT tsvector_to_array(to_tsvector('english', %s)) AS l", (" ".join(re.findall(r"[^\W_]+", SIGNED.sub(" ", q))),))["l"]
+    values = {f"t{i}": x for i, x in enumerate(words)}
+    terms = {t: f"ts_rank(c.fts, quote_literal(%({t})s)::tsquery, 1)" for t in values} | {f"n{i}": f"{name}::int" for i, name in enumerate(w.names)}
+    if not terms:
+        return []  # nothing but words that are never indexed
+    names = " + ".join(f"found.n{i}" for i in range(len(w.names))) or "0"
+    often = ", ".join(f"{test} AS {t}" for t, test in terms.items())
+    rare = ", ".join(f"CASE WHEN max({t}) > 0 THEN ln(1 + (count(*) FILTER (WHERE {t} = 0) + 0.5) / (count(*) FILTER (WHERE {t} > 0) + 0.5)) ELSE 0 END AS {t}" for t in terms)
+    score = " + ".join(f"found.{t} * rare.{t}" for t in terms)
+    share = f"coalesce(({' + '.join(f'(found.{t} > 0)::int * rare.{t}' for t in terms)}) / nullif({' + '.join(f'rare.{t}' for t in terms)}, 0), 1)"
+    return db.rows(f"""WITH found AS MATERIALIZED (SELECT c.id, {often} FROM chunks c JOIN documents d ON d.id=c.document_id WHERE {w.test} AND {where}),
+              rare AS (SELECT {rare} FROM found),
+              best AS (SELECT found.id, {names} AS names, {score} AS score, ({share})::float AS share FROM found, rare ORDER BY names DESC, score DESC, found.id LIMIT %(k)s)
+              SELECT {PASSAGE_COLUMNS}, best.share FROM best JOIN chunks c ON c.id=best.id JOIN documents d ON d.id=c.document_id ORDER BY names DESC, score DESC, c.id""",
+                   params | w.params | values | {"k": k})
 
 
 def _meaning(q: str, scope: Scope, k: int) -> list[dict]:
@@ -157,11 +179,12 @@ def _meaning(q: str, scope: Scope, k: int) -> list[dict]:
 
 
 def fuse(lists: dict[str, list[dict]]) -> list[tuple[float, dict, dict]]:
-    """Reciprocal rank fusion. Ranks are comparable across retrievers, raw scores are not."""
+    """Reciprocal rank fusion. Ranks are comparable across retrievers, raw scores are not.
+    A passage with only some of the words counts by its `share`. First by words is strong evidence when it has the rare ones, and none when it has "new"."""
     score, item, ranks = {}, {}, {}
     for name, hits in lists.items():
         for r, h in enumerate(hits, 1):
-            score[h["id"]] = score.get(h["id"], 0) + 1 / (RRF_K + r)
+            score[h["id"]] = score.get(h["id"], 0) + h.get("share", 1) / (RRF_K + r)
             item[h["id"]] = h
             ranks.setdefault(h["id"], {})[name] = r
     return sorted(((s, item[i], ranks[i]) for i, s in score.items()), key=lambda x: -x[0])
@@ -189,7 +212,7 @@ def by_meaning(s: Search) -> dict:
 
 def combine(s: Search) -> dict:
     lists = {name: s[name] for name in ("keyword_rank", "meaning_rank") if name in s}
-    return {"found": [Passage(**h, score=score, why=dict(r)) for score, h, r in fuse(lists)]}
+    return {"found": [Passage(**{c: v for c, v in h.items() if c != "share"}, score=score, why=dict(r)) for score, h, r in fuse(lists)]}
 
 
 def rerank(s: Search) -> dict:

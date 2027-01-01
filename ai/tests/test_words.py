@@ -6,7 +6,7 @@ import pytest
 from bookhound import db
 from bookhound.config import Settings, settings
 from bookhound.retrieval.diagnose import retrieval_trace
-from bookhound.retrieval.search import Scope, describe_matches, matching, search_library, search_passages, signed
+from bookhound.retrieval.search import Scope, _keyword, describe_matches, matching, search_library, search_passages, signed
 
 ME = Scope("me")
 SHELF = "Languages"
@@ -17,6 +17,7 @@ BOOKS = {  # title: (summary, passages)
     "Harbour Life": ("An essay that mentions sailing knots in passing.", ["The harbour wakes early."]),
     "Systems Programming": ("Compiled languages.", ["Vitamin C is an acid, and so is plan C.", "Templates in C++ are checked late.", "Written in C/C++ for speed.", "Delegates in C# hold a method.", "Templates for letters.", "The C++17 standard adds folds."]),
     "Machine Models with C++": ("Hands-on.", ["Compile it."]),
+    "Rolling Out": ("Releases.", ["A new team, a new plan, a new start and a new version of the new version.", "Set minReadySeconds before a release.", "The new version fails.", "A new day."]),
 }
 
 
@@ -60,6 +61,35 @@ def test_a_sign_is_part_of_the_name(shelf):
 def test_all_words_come_before_any_word(shelf):
     found = texts("C++ templates")
     assert found[0] == "Templates in C++ are checked late." and "Templates for letters." in found and not any("Vitamin" in t for t in found)
+
+
+def test_a_rare_word_counts_for_more_than_a_common_one_that_is_repeated(shelf):
+    book = Scope("me", document_id=shelf["Rolling Out"])
+    hits = _keyword("what does minReadySeconds do to a new version", book, 10)
+    assert hits[0]["text"].startswith("Set minReadySeconds")
+    share = {h["text"]: h["share"] for h in hits}
+    assert len(hits) == 4 and all(0 < s < 1 for s in share.values()) and share["A new day."] == min(share.values())
+
+
+def test_a_passage_with_every_word_has_no_share_and_comes_first(shelf):
+    hits = _keyword("new version", Scope("me", document_id=shelf["Rolling Out"]), 10)
+    assert "share" not in hits[0] and "share" not in hits[1] and [h["text"] for h in hits if "share" in h] == ["A new day."]
+
+
+def test_a_word_that_is_nowhere_takes_no_weight_from_the_others(shelf):
+    book = Scope("me", document_id=shelf["Rolling Out"])
+    share = lambda q: [round(h["share"], 6) for h in _keyword(q, book, 10)]
+    assert share("minReadySeconds quokkazyx") == [1]
+    assert share("new minReadySeconds quokkazyx") == share("new minReadySeconds")
+
+
+def test_a_name_with_a_sign_has_its_part_of_the_share(shelf):
+    found = {h["text"]: h["share"] for h in _keyword("C++ templates quokkazyx", ME, 20) if h["document_id"] == shelf["Systems Programming"]}
+    assert found["Templates in C++ are checked late."] == 1 and 0 < found["Written in C/C++ for speed."] < 1 and 0 < found["Templates for letters."] < 1
+
+
+def test_words_that_are_never_indexed_find_nothing(shelf):
+    assert _keyword("what is the", ME, 10) == []
 
 
 def test_exact_syntax_works_with_a_sign(shelf):

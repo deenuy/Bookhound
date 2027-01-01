@@ -79,7 +79,7 @@ type Trace = {
   passages: number; page: number; in_reach_of_reranker: boolean; positions: Record<"keyword" | "meaning" | "hybrid", number | null>;
   lexical: { terms: { word: string; lexemes: string[]; passages: number | null; idf: number | null; in_document: boolean | null }[]; all_words: number; any_word_used: boolean; rank: number | null };
   semantic: { model: string; cosine: number; page: number; rank: number; best_cosine: number; best_title: string; z: number; floor: number; candidate: boolean } | null;
-  fusion: { k: number; from_keyword: number; from_meaning: number; score: number; page_needs: number | null; exact_syntax: boolean };
+  fusion: { k: number; keyword_share: number; from_keyword: number; from_meaning: number; score: number; page_needs: number | null; exact_syntax: boolean };
 };
 
 /** Traces one missing document through every stage and names the first one that lost it. */
@@ -114,11 +114,11 @@ function Evidence({ t }: { t: Trace }) {
       <h3>Exact words</h3>
       <table><thead><tr><th>Word</th><th>Indexed as</th><th>Passages with it</th><th>Rarity (IDF)</th><th>In this document</th></tr></thead>
         <tbody>{l.terms.map((x) => <tr key={x.word}><td>{x.word}</td><td>{x.lexemes.join(", ") || "ignored"}</td><td>{x.passages ?? ""}</td><td>{x.idf ?? ""}</td><td>{x.in_document == null ? "" : x.in_document ? "yes" : "no"}</td></tr>)}</tbody></table>
-      <p>{l.all_words} of {t.passages.toLocaleString()} passages contain every word.{l.any_word_used && " That is few, so passages with any of the words were added below them."} Rank by words: {place(l.rank)}.</p>
+      <p>{l.all_words} of {t.passages.toLocaleString()} passages contain every word.{l.any_word_used && " That is few, so passages with any of the words were added below them, those with the rarest words first."} Rank by words: {place(l.rank)}.</p>
       <h3>Meaning</h3>
       {s ? <p>Its closest passage is on page {s.page} with cosine similarity {s.cosine}, rank {s.rank}. The closest passage overall scores {s.best_cosine}, in {s.best_title}. {s.candidate ? "It is close enough to be considered." : s.cosine < s.floor ? `It is below the floor of ${s.floor}, so it was dropped.` : "It is too far down to be considered."}</p> : <p>This document has no vectors.</p>}
       <h3>Combined</h3>
-      <p>{f.exact_syntax ? "The query uses exact syntax, so meaning was not used. " : ""}Score = 1/({f.k} + rank) from each method = {f.from_keyword} + {f.from_meaning} = {f.score}.{f.page_needs != null && ` The last result on the first page has ${f.page_needs}.`}</p>
+      <p>{f.exact_syntax ? "The query uses exact syntax, so meaning was not used. " : ""}Score = 1/({f.k} + rank) from each method = {f.from_keyword} + {f.from_meaning} = {f.score}.{f.keyword_share < 1 && ` Its best passage by words does not have every word. Weighed by how rare they are, it has ${Math.round(f.keyword_share * 100)}% of them, so its rank by words counts for that much.`}{f.page_needs != null && ` The last result on the first page has ${f.page_needs}.`}</p>
       {t.positions.hybrid && t.positions.hybrid > t.page && <p>{t.in_reach_of_reranker ? "A reranker would see this document and could move it up." : "It is too low for a reranker to see."}</p>}
     </details>
   );

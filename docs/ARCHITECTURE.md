@@ -307,7 +307,7 @@ The api writes notices and reminders to Postgres and sends them to the browser o
 
 - How far the two evaluators of finished answers agree with a person is not known yet. The experiment is in [EVALUATION-PIPELINE-DESIGN.md](EVALUATION-PIPELINE-DESIGN.md).
 - Numbered sets of test questions that never change. Until about 20 are approved, a fingerprint says whether two runs used the same ones. [FEEDBACK-LOOP-DESIGN.md](FEEDBACK-LOOP-DESIGN.md).
-- No BM25. Decision 2 explains why it is next.
+- No BM25 extension. Rare words get a weight only where a passage has some of the words and not all. Decision 2 has the measurements.
 - The services run on one Mac mini, and the tests run on Linux. The full desktop app has had little testing.
 - No learned ranker. There is not enough click data to train one.
 - No live comparison of two rankers. Interleaving is the right method at low traffic.

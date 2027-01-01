@@ -4,6 +4,18 @@ Changes that a person who runs Bookhound would notice, newest first. Versions fo
 
 Sections are New Features, UX Improvements, Bug Fixes and Changed. Small changes are left out, and the history of the commits has them all. While the version starts with 0, a new feature or a breaking change raises the second number and a fix raises the third. An entry says plainly when a release needs a database or settings change.
 
+## What's New in Bookhound 0.16.2 - 2027-01-01
+
+### Bug Fixes
+
+- **Fixed the order of results for a full question.** When few pages have every word, a rare word such as a name or a technical term now counts for more than common words, so the right document comes first more often. It does not find more documents than before.
+
+### UX Improvements
+
+- **Improved the explanation in "Trace it".** It shows how much of the question's rare words a page has, and how that changes its place.
+
+Some searches take 0.1 to 0.2 seconds longer. There is no change to the database or the settings.
+
 ## What's New in Bookhound 0.16.1 - 2026-12-30
 
 ### Bug Fixes
